@@ -9,7 +9,7 @@ from nora.agent.toolkit.media import _MEDIA_READ
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.ports import OutboundQuote
 from nora.domain.time_text import read_time
-from nora.memory import ACTED_INSTEAD, STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED, BarredAs
 
 log = logging.getLogger("nora.tools")
 
@@ -56,6 +56,33 @@ NOBODY_WAITS = (
     "Nothing was sent. Nobody asked for the action you took here, so nobody is waiting to hear "
     "of it. End now, without a message."
 )
+
+
+#: What kept a text back, in words she can act on. Each part is quoted from her own text.
+_REPEATS: Mapping[BarredAs, str] = {
+    "plan": "It repeats your own plan, which is marked Do not share",
+    "draft": "It repeats an earlier text of yours that this room has not read",
+    "record": "It repeats what you kept of an earlier pass for yourself",
+    "other": "It repeats something you may not tell here",
+}
+_PART_CHARS = 120
+
+
+def guard_note(deliverer: Any, note: str) -> str:
+    """`note` for a text a guard blocked, or which parts of it repeat what, where that is why."""
+    repeats: Mapping[BarredAs, tuple[str, ...]] = getattr(deliverer, "repeats", None) or {}
+    if not repeats or getattr(deliverer, "last_outcome", None) != "egress_block":
+        return note
+    told = " ".join(
+        f"{why}: " + ", ".join(f"“{_short(part)}”" for part in repeats[what]) + "."
+        for what, why in _REPEATS.items() if what in repeats)
+    return (f"A guard blocked the message. {told} Leave out what the people here may not know, "
+            "and say the rest without these words.")
+
+
+def _short(part: str) -> str:
+    part = part.lstrip(" .,;:").rstrip()
+    return part if len(part) <= _PART_CHARS else part[:_PART_CHARS] + "…"
 
 
 class _Holds(Protocol):

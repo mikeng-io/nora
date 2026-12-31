@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import cast
+from typing import Any, cast
 
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
@@ -17,6 +17,7 @@ from nora.agent.toolkit.results import (
     NOT_FOR_ALL_HERE,
     _record,
     _send_status,
+    guard_note,
     send_message_text,
 )
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
@@ -393,7 +394,7 @@ def _make_message_send(deps):
             return await send_media(media, caption or "", resolve_quote(reply_to))
         status = await send_local_text(
             cast(str, text), reply_to, fulfils=not heads_up, record=record)
-        return _text_result(status, deps.deliverer.last_outcome)
+        return _text_result(status, deps.deliverer)
 
     carded = with_cards(deps, message_send, act)
     return message_send if carded is None else carded
@@ -420,7 +421,8 @@ _NOT_SENT = {
 }
 
 
-def _text_result(status: str, outcome: str) -> dict:
+def _text_result(status: str, deliverer: Any) -> dict:
+    outcome = deliverer.last_outcome
     if status == "sent":
         return {"status": "ok"}
     if status == "refused" and (note := _MAY_NOT.get(outcome)):
@@ -431,7 +433,8 @@ def _text_result(status: str, outcome: str) -> dict:
         "status": status,
         "note": {
             HELD: "The message was held. Do not resend it.",
-            "refused": "A guard blocked the message. Do not repeat the same text.",
+            "refused": guard_note(
+                deliverer, "A guard blocked the message. Do not repeat the same text."),
             "unavailable": "This pass cannot deliver a reply.",
         }[status],
     }

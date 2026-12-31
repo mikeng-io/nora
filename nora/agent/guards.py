@@ -28,10 +28,11 @@ from ..domain.models import (
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..domain.room_hold import CURRENT_HOLD
-from ..memory import STOPPED, ActRefused
+from ..memory import STOPPED, ActRefused, BarredAs
 from ..obs.metrics import Metrics
 from .egress import (
     LeakGuard,
+    barred_parts,
     has_position,
     internal_span,
     rows_behind,
@@ -163,6 +164,8 @@ class Deliverer(PollActs):
         self._sent_texts: list[str] = []
         # A false result alone cannot distinguish guard refusal from a failed platform send.
         self._last_outcome = ""
+        #: The parts of what she wrote that repeat barred words she was shown, by what barred them.
+        self.repeats: Mapping[BarredAs, tuple[str, ...]] = {}
         # The room hold this pass speaks under; none outside a room's slot.
         self._hold = CURRENT_HOLD.get()
     @property
@@ -278,6 +281,10 @@ class Deliverer(PollActs):
                         ", ".join(rows_behind(form, drawn=drawn, said=said)))
         return kind
 
+    def _explain(self, kind: str, written: str, said: str) -> None:
+        """Keep which parts of `written` were barred: her own words, never a link code added."""
+        self.repeats = barred_parts(written, said=said) if kind == "internal_exposure" else {}
+
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
@@ -298,6 +305,7 @@ class Deliverer(PollActs):
             failure = "doctrine_leak"
         elif kind := next((k for k in kinds if k), ""):
             self._metrics.inc("nora_egress_blocks_total", kind=kind)
+            self._explain(kind, "\n".join(texts), said)
             failure = "egress_block"
         if failure:
             self._metrics.inc("nora_silent_failures_total", reason=failure,
@@ -615,6 +623,7 @@ class Deliverer(PollActs):
         )
         if kind:
             self._metrics.inc("nora_egress_blocks_total", kind=kind)
+            self._explain(kind, drafted, said)
             self._record_block("egress_block", "egress_blocked: %s (tag=%s)", kind)
             return False
         # The room's hold first: the decision after it may use up the one try a draft has.

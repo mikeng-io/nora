@@ -63,6 +63,13 @@ def _without_rows(value: Any) -> Any:
     return [_without_rows(item) for item in value] if isinstance(value, list) else value
 
 
+def is_send(output: Mapping[str, Any]) -> bool:
+    """Whether a kept pass output is a call that was to send a message."""
+    held = output.get("content")
+    return (output.get("output_kind") == "tool_call" and isinstance(held, list) and bool(held)
+            and str(held[0]).startswith('{"tool": "message_send"'))
+
+
 def shown_tool_call(content: object, limit: int) -> object:
     """A kept call as a read shows it, in at most `limit` bytes: what was used and how it ended
     first, then the arguments and the answer, so a cut takes their end. An older record may hold

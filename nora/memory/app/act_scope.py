@@ -83,6 +83,19 @@ class WakeWrites:
         return not self.pending
 
 
+#: What a barred row is to Nora: what she holds open, a text of hers this room has not read, what
+#: else an earlier pass kept, or something that is not hers.
+BarredAs = Literal["plan", "draft", "record", "other"]
+
+
+@dataclass(frozen=True, slots=True)
+class Barred:
+    """The row that held words no room may hear. `what`: none where she may not have read it all."""
+
+    row: str
+    what: BarredAs | None = None
+
+
 @dataclass(slots=True)
 class ActPass:
     authority: ActAuthority
@@ -94,8 +107,8 @@ class ActPass:
     handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
-    #: Words no room may hear, each with the id of the row that held them.
-    internal: dict[str, str] = field(default_factory=dict)
+    #: Words no room may hear, each with the row that held them.
+    internal: dict[str, Barred] = field(default_factory=dict)
     #: What may be said in this pass's room and not in every other: true where only a room
     #: without location is closed to it.
     kept_here: dict[str, bool] = field(default_factory=dict)
@@ -146,11 +159,11 @@ def pass_started_by() -> str | None:
     return active.started_by if active is not None else None
 
 
-def remember_internal(text: str, row: str) -> None:
+def remember_internal(text: str, row: str, what: BarredAs | None = None) -> None:
     """Note words no room may hear, which `row` held."""
     active = _active_pass.get()
     if active is not None and text:
-        active.internal.setdefault(text, row)
+        active.internal.setdefault(text, Barred(row, what))
         active.saw_do_not_share = True
 
 
@@ -273,8 +286,8 @@ def internal_corpus() -> frozenset[str]:
     return frozenset(active.internal) if active is not None else frozenset()
 
 
-def internal_rows() -> Mapping[str, str]:
-    """The words of `internal_corpus`, each with the id of the row that held them."""
+def internal_rows() -> Mapping[str, Barred]:
+    """The words of `internal_corpus`, each with the row that held them."""
     active = _active_pass.get()
     return dict(active.internal) if active is not None else {}
 

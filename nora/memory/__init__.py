@@ -2,6 +2,8 @@ from importlib import import_module
 from typing import Any
 
 from nora.memory.app.act_scope import ActRefused as ActRefused
+from nora.memory.app.act_scope import Barred as Barred
+from nora.memory.app.act_scope import BarredAs as BarredAs
 from nora.memory.app.act_scope import act_event as act_event
 from nora.memory.app.act_scope import act_pass as act_pass
 from nora.memory.app.act_scope import active_act_authority as active_act_authority
