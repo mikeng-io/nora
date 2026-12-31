@@ -15,8 +15,10 @@ _TALKS = sa.text("""
     SELECT text FROM graph_search
      WHERE unit = :unit AND table_name = 'graph_exchange' AND state = 'live'
        AND (CAST(:at AS timestamptz) IS NULL OR coalesce(occurred_at, asserted_at) <= :at)
-       AND (:every_room OR lineage_room <> '' AND lineage IN (
+       AND (:every_room OR origin_room IS NOT NULL AND lineage = '{}' OR
+            origin_room IS NOT NULL AND lineage_room <> '' AND lineage IN (
             jsonb_build_array(jsonb_build_array('message', NULL, lineage_room)),
+            jsonb_build_array(jsonb_build_array('message', 'said', lineage_room)),
             jsonb_build_object('row', jsonb_build_array(
                 jsonb_build_array('message', NULL, lineage_room)))))
      ORDER BY coalesce(occurred_at, asserted_at) DESC, graph_id LIMIT :newest
