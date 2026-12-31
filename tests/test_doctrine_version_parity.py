@@ -32,7 +32,7 @@ PINNED: dict[str, tuple[int, str]] = {
     "voice": (30, "f597831b60aa2f96de18f1660451a166e97b8559eff3b33fb2229cdd77ecc7d1"),
     "call": (3, "3d100876020a7d5fb3140fa2106e276181007e7c528277a6a5de737ec3eee27b"),
     "conduct": (70, "68f7b975fb52c1cac8e7f9677fab9d0612a486f556150c82652fe67b74e50bb4"),
-    "room-constraints": (13, "76093c24f793c157bbe343ac816fd628cb8b328aba055982695974a016b0a4dd"),
+    "room-constraints": (14, "09f4dba1748da17195386bb30ccc5da64b7639d7cbe8a7846b680ea3920bb302"),
     "reaction": (8, "0b1621395101e5f27f54b38d1bcd6943aa4e4236c54b0ada53b3ab65210c005e"),
     "speech-format": (4, "f42ae8158fdd5ebc3827f63d6040dd5966fd1081b244100489538a72ae8b3713"),
     # The public summons files: loaded only on `applies_to="summons"`.
