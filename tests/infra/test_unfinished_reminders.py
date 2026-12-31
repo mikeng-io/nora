@@ -11,7 +11,12 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_poller import ProactivePoller
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_DEED,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
+    NORA_PASS_OUTPUT,
+)
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory import record_pass_tool
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -19,7 +24,7 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.obs.metrics import Metrics
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import moving_semantic_clock
-from nora.subject.window_run import run_window
+from nora.subject.window_run import left_undone, run_window
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
@@ -269,3 +274,77 @@ async def test_a_window_moves_on_to_a_failed_reminders_next_try_and_never_ends_w
             advance=lambda at, _r: clock.advance_to(at),
         )
     assert tried == [AT + timedelta(minutes=minute) for minute in tries]
+
+
+class _TimesOut(ScriptedRunner):
+    """The first turn runs into its time limit, `after` it has done something."""
+
+    def __init__(self, *turns, after=None):
+        super().__init__(*turns)
+        self.after = after
+
+    async def invoke(self, **call):
+        if self.calls:
+            return await super().invoke(**call)
+        self.calls.append(call)
+        if self.after is not None:
+            await self.after()
+        raise TimeoutError
+
+
+async def _owed(scenario, *, minutes):
+    """The proactive work that a part which ends so long after `NOW` has left undone."""
+    until = NOW + timedelta(minutes=minutes)
+    driver = _driver(scenario, lambda: until, _ScriptedWakePass([]), config=_config())
+    driver.subject.cfg.heartbeat.enabled = True
+    undone = await left_undone(driver, lambda: until, since=AT, until=until)
+    return [one for one in undone if one.startswith("proactive")]
+
+
+@pytest.mark.parametrize("then", ["ended", "done"])
+async def test_a_part_owes_nothing_for_a_timed_out_turn_whose_plan_was_ended_or_done(
+    scenario, then,
+):
+    """Ended: the turn moved its plan to a later time before its limit, so a new plan stands in
+    the old one's place and the old occurrence is never tried again."""
+    async def moved():
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.update(INTENTION).values(state="superseded"))
+
+    await seed_due(scenario)
+    now, runner = NOW, _TimesOut((_SEND,), after=moved if then == "ended" else None)
+    poller, sender, _ = setup(scenario, runner, now=lambda: now)
+    for minutes in (0, 1):
+        now = NOW + timedelta(minutes=minutes)
+        await poller.poll()
+
+    [claim] = await claim_rows(scenario)
+    assert (claim["state"], len(runner.calls), len(sender.sent)) == (
+        ("released", 1, 0) if then == "ended" else ("closed", 2, 1))
+    assert await _owed(scenario, minutes=60) == []
+
+
+async def test_a_part_names_the_plan_that_is_due_and_unsaid_at_its_end(scenario):
+    await seed_due(scenario)
+    due = f"proactive due: scheduled, since {DUE.isoformat()}"
+    assert await _owed(scenario, minutes=0) == [due]
+
+    poller, _, _ = setup(scenario, _TimesOut())
+    await poller.poll()
+
+    again = NOW + timedelta(minutes=1)
+    assert await _owed(scenario, minutes=1) == [f"{due}, to be tried again {again.isoformat()}"]
+    assert await _owed(scenario, minutes=0.5) == []  # the next part has its next try
+
+
+@pytest.mark.parametrize("state", ["claimed", "parked"])
+async def test_a_part_names_the_plan_whose_turn_never_ended_or_was_given_up(scenario, state):
+    await seed_due(scenario)
+    poller, _, _ = setup(scenario, _TimesOut())
+    await poller.poll()
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).values(
+            state=state, **({"settled": None} if state == "claimed" else {})))
+
+    assert await _owed(scenario, minutes=60) == [
+        f"proactive {state}: scheduled, taken up {NOW.isoformat()}"]

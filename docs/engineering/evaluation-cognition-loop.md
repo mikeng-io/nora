@@ -135,7 +135,10 @@ what the outside world answers.
   each by who said it, in the same words, with the words of a voice message.
   Every position must be there and folded. Nothing that Nora's own rules owed by
   then may be undone: a reflection that was put back must have closed since, and
-  one given up is a fault. No state is kept of a part that fails.
+  one given up is a fault. A plan of hers is undone when it is still open and due,
+  or its next try falls before the end, and the error names it with its time; a
+  try cut short owes nothing once its plan has ended or was moved past the end. No
+  state is kept of a part that fails.
 - A picture without a file enters with its description as its reading; one with a
   file is read once, by the media model of a live plan, while the story is lived.
 - The outside answers from the story on the trial's own clock. What it does not
