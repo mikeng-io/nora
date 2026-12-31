@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,11 +29,12 @@ from nora.app.service_credentials import add_auth_subcommand
 from nora.app.set_up_cli import add_set_up_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
+    add_call_subcommands,
     add_sign_in_subcommands,
-    run_get,
+    do_command,
+    get_command,
     run_login,
     run_logout,
-    signed_in_token,
 )
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
@@ -208,7 +210,7 @@ def add_subcommands(
     # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
     # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
-    _add_get_subcommand(subparsers, parent)
+    _add_api_subcommands(subparsers, parent)
     add_price_subcommand(subparsers, parent, _config, _database_url)
     # OAuth bootstrap writers; current chains remain in state/.
     xai_login = subparsers.add_parser(
@@ -237,26 +239,13 @@ def add_subcommands(
     codex_login.set_defaults(func=cmd_openai_codex_login)
 
 
-def _add_get_subcommand(
+def _add_api_subcommands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register `nora get <collection> [id]`, sign-in and `nora auth`: Nora's API commands."""
-    get_cmd = subparsers.add_parser(
-        "get", parents=[parent],
-        help="read a collection or item through Nora's API",
-    )
-    get_cmd.add_argument("collection", help="stable collection name from /v1/contract")
-    get_cmd.add_argument("item_id", nargs="?", default=None, help="optional item id")
-    get_cmd.add_argument(
-        "--json", action="store_true", dest="as_json",
-        help="print the raw API answer as JSON",
-    )
-    get_cmd.add_argument(
-        "--url", default=PRIVATE_API_BASE_URL,
-        help=f"Nora API base address (default {PRIVATE_API_BASE_URL})",
-    )
-    get_cmd.set_defaults(func=cmd_get)
+    """Register Nora's API commands: `nora get`, `nora do`, sign-in and `nora auth`."""
+    add_call_subcommands(
+        subparsers, parent, private_url=PRIVATE_API_BASE_URL, get=cmd_get, do=cmd_do)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
     add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
 
@@ -285,7 +274,7 @@ async def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 async def cmd_login(args: argparse.Namespace) -> int:
-    return await asyncio.to_thread(run_login, server=str(args.server))
+    return await asyncio.to_thread(run_login, server=str(args.server), instance=args.instance)
 
 
 async def cmd_logout(args: argparse.Namespace) -> int:
@@ -297,29 +286,25 @@ def _read_operator_token(config_arg: str) -> str:
     return operator_token(Path(config_arg).expanduser().resolve().parent / "secret.toml")
 
 
-async def cmd_get(args: argparse.Namespace) -> int:
-    """Read a collection or one item through Nora's API without loading config.toml, with this
-    device's sign-in at that address when there is one, else the operator credential."""
-    signed_in, why, code = await asyncio.to_thread(signed_in_token, str(args.url))
-    if why is not None:
-        print(f"not signed in: {why}" if code == EXIT_NOT_SIGNED_IN else f"unavailable: {why}",
-              file=sys.stderr)
-        return code
+async def _call_api(args: argparse.Namespace, command: Callable[..., int]) -> int:
+    """Run one API command without loading config.toml, off the event loop."""
     try:
-        token = (signed_in if signed_in is not None
-                 else await asyncio.to_thread(_read_operator_token, str(args.config)))
+        return await asyncio.to_thread(
+            command, args, private_url=PRIVATE_API_BASE_URL,
+            operator_token=lambda: _read_operator_token(str(args.config)))
     except SecretError as exc:
         print(f"not signed in: {exc}", file=sys.stderr)
         return EXIT_NOT_SIGNED_IN
-    return await asyncio.to_thread(
-        run_get,
-        base_url=str(args.url),
-        token=token,
-        collection=str(args.collection),
-        item_id=args.item_id,
-        as_json=bool(args.as_json),
-        signed_in=signed_in is not None,
-    )
+
+
+async def cmd_get(args: argparse.Namespace) -> int:
+    """`nora get`: read a collection or one item through Nora's API."""
+    return await _call_api(args, get_command)
+
+
+async def cmd_do(args: argparse.Namespace) -> int:
+    """`nora do`: submit one operation through Nora's API and exit by its outcome."""
+    return await _call_api(args, do_command)
 
 
 def run(args: argparse.Namespace) -> int:

@@ -22,7 +22,14 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from nora.app.api import build_public_door
-from nora.clients.login import _file_for, _save, run_logout, signed_in_token
+from nora.clients.login import (
+    _file_for,
+    _save,
+    kept_sign_ins,
+    run_login,
+    run_logout,
+    signed_in_token,
+)
 from nora.domain.api import Caller, CallerKind
 from nora.domain.authentication import App, Approval, ConsentRequest
 from nora.domain.managed import (
@@ -75,7 +82,7 @@ def test_only_a_public_device_client_of_default_lifetimes_is_approvable(
 
 
 @contextmanager
-def _answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, list[str]]]:
+def answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, list[str]]]:
     """One server standing for Nora and her issuer, with the requests it was sent."""
     asked: list[str] = []
 
@@ -124,7 +131,7 @@ def test_logout_asks_only_the_issuer_and_keeps_a_sign_in_it_could_not_end(
     said: str,
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with _answering({"DELETE /register/c": (removal, {})}) as (server, asked):
+    with answering({"DELETE /register/c": (removal, {})}) as (server, asked):
         path, out = _keep(server), io.StringIO()
         before = path.read_bytes()
         assert run_logout(server=server, stderr=out) == code
@@ -138,7 +145,7 @@ def test_logout_run_again_after_an_issuer_was_unreachable_ends_the_sign_in(
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
     gone = f"http://127.0.0.1:{lease_port()}"  # nothing listens here
-    with _answering({"DELETE /register/c": (204, None)}) as (server, _):
+    with answering({"DELETE /register/c": (204, None)}) as (server, _):
         path = _keep(server, registration_client_uri=f"{gone}/register/c")
         assert run_logout(server=server, stderr=io.StringIO()) == 3 and path.exists()
         _keep(server)
@@ -149,7 +156,7 @@ def test_logout_calls_nothing_named_by_a_file_others_can_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with _answering({}) as (server, asked):
+    with answering({}) as (server, asked):
         path, out = _keep(server), io.StringIO()
         path.chmod(0o620)
         assert run_logout(server=server, stderr=out) == 3
@@ -182,7 +189,7 @@ def test_a_damaged_sign_in_is_renewed_and_keeps_its_refresh_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: dict[str, object],
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with _answering({"POST /token": (200, {"access_token": "new", "expires_in": 60})}) as (
+    with answering({"POST /token": (200, {"access_token": "new", "expires_in": 60})}) as (
             server, _):
         path = _keep(server, **kept)
         assert signed_in_token(server) == ("new", None, 0)
@@ -200,6 +207,53 @@ def test_no_sign_in_is_answered_without_creating_or_locking_anything(
         assert list(sealed.iterdir()) == []
     finally:
         sealed.chmod(0o700)
+
+
+def _issuer(server: str) -> dict[str, tuple[int, object]]:
+    """The answers of a Nora that is her own issuer and approves at once."""
+    return {
+        "GET /.well-known/oauth-protected-resource": (
+            200, {"resource": server, "authorization_servers": [server]}),
+        "GET /.well-known/oauth-authorization-server": (200, {
+            "issuer": server, "registration_endpoint": f"{server}/register",
+            "device_authorization_endpoint": f"{server}/device",
+            "token_endpoint": f"{server}/token"}),
+        "POST /register": (201, {"client_id": "c"}),
+        "POST /device": (200, {"device_code": "d", "user_code": "ABCD"}),
+        "POST /token": (200, {"access_token": "new", "expires_in": 3600})}
+
+
+def test_a_sign_in_is_kept_under_the_name_given_else_its_servers_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    first: dict[str, tuple[int, object]] = {}
+    second: dict[str, tuple[int, object]] = {}
+    with answering(first) as (home, _), answering(second) as (work, asked):
+        first |= _issuer(home)
+        second |= _issuer(work)
+
+        def login(server: str, name: str | None) -> tuple[int, str]:
+            out = io.StringIO()
+            return run_login(server=server, instance=name, stderr=out,
+                             sleep=lambda _: None), out.getvalue()
+
+        assert login(home, "home")[0] == 0
+        code, said = login(work, "home")  # a name leads to one server
+        assert code == 2 and home in said and asked == []
+        assert login(work, None)[0] == 0
+        assert kept_sign_ins() == {"home": home, work.removeprefix("http://"): work}
+        assert signed_in_token(home)[0] == "new"
+
+
+def test_a_kept_file_speaks_only_for_the_server_it_is_named_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    _save("https://nora.example", {"server": "https://evil.example", "instance": "home"})
+    assert kept_sign_ins() == {}
+    _save("https://nora.example", {"server": "https://nora.example"})
+    assert kept_sign_ins() == {"nora.example": "https://nora.example"}
 
 
 class _Waiting:
