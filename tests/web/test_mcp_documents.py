@@ -7,6 +7,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from nora.app.api import public_operations, public_routes
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.resource_registry import unit_address
+from nora.people import AuthorityService
+from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.web.document_readers import managed_readers
@@ -32,11 +36,19 @@ async def _asked_outside(
     aiohttp_client: Any, *kinds: str,
 ) -> tuple[Outside, Any, dict[str, UUID]]:
     """An MCP client of Alice's, with a document of each kind of place."""
-    _, store, bindings, _, _, authority, _ = await _setup_world()
+    _, store, bindings, statements, grants, _, _ = await _setup_world()
     topology = FakeTopologySource(
-        rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)}, units={UNIT.id})
-    readers = managed_readers((ROOM_A, ROOM_B), bindings=bindings, topology=topology,
-                              authority=authority, unit=UNIT.id)
+        rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)}, units={UNIT.id},
+        primary_unit=UNIT.id)
+    authority = AuthorityService(bindings, statements, grants, topology)
+    await statements.change(operation_id="op-direct", add=(Statement(
+        Identity("alice"), Action.DIRECT, unit_address(UNIT.id), Effect.ALLOW, authored()),))
+    rooms = tuple(Conversation(platform, frozenset({key}), frozenset(), primary_id=key,
+                               unit=UNIT.id) for platform, key in (ROOM_A, ROOM_B))
+    readers = managed_readers(
+        bindings=bindings, topology=topology, authority=authority,
+        policy=Policy(rooms, _primary=UNIT.id, _by_id={
+            (room.platform, room.primary_id): room for room in rooms}))
     common: Any = {"documents": store, "document_readers": readers, "topology": topology,
                    "authority": authority}
     made = {}
@@ -45,6 +57,9 @@ async def _asked_outside(
         made[name] = uuid4()
         await store.create(document_id=made[name], platform=room[0], conversation_id=room[1],
                            created_by=of, revision=_rev(f"Title {name}", spec=MAP))
+    own = await readers.oneself("alice")
+    assert [name for name, key in made.items() if await store.get_visible(
+        document_id=key, reader=own)] == ["shared", "chat"], "her own session reads both"
     door = await outside(
         aiohttp_client, "alice", kinds=kinds, operations=public_operations(**common),
         routes=public_routes(bindings=bindings, sessions=FakeSessionAuthority(), **common))
