@@ -13,6 +13,9 @@ from nora.__main__ import build_parser
 from nora.app import cli
 from nora.host_cli import main
 from nora.host_cli.files import compose_template
+from nora.platform.discord import directory as discord_directory
+from nora.platform.signal import directory as signal_directory
+from tests.builders import copy_example_config
 from tests.unit.test_host_cli import FakeHost, edit, made
 
 
@@ -243,3 +246,31 @@ def test_the_nora_command_has_them_too(tmp_path):
     folder = tmp_path / "nora"
     args = build_parser().parse_args(["init", "--non-interactive", "--dir", str(folder)])
     assert cli.run(args) == 0 and (folder / "compose.yaml").exists()
+
+
+@pytest.mark.parametrize("signal_on", [False, True])
+async def test_groups_asks_signal_only_where_it_is_on(tmp_path, monkeypatch, capsys, signal_on):
+    path = copy_example_config(tmp_path)
+    for name in ("identity", "policy"):
+        (path.parent / f"{name}.toml").write_text("")
+    edit(path, r"^enabled = true +# without SIGNAL_ACCOUNT.*",
+         f"enabled = {str(signal_on).lower()}")
+    edit(path, r"^enabled = false +# off by default$", "enabled = true")
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "generated")
+    asked = []
+
+    async def unreachable(**_):
+        asked.append("signal")
+        raise signal_directory.DirectoryError("could not reach the signal-cli daemon")
+
+    async def guilds(**_):
+        return [discord_directory.DiscordGuild(id="1", name="Ridgeline")]
+
+    monkeypatch.setattr(signal_directory, "list_groups", unreachable)
+    monkeypatch.setattr(discord_directory, "list_guilds", guilds)
+    code = await cli.execute(build_parser().parse_args(["groups", "--config", str(path)]))
+    said = capsys.readouterr()
+    if signal_on:
+        assert (code, asked) == (1, ["signal"]) and "Ridgeline" not in said.out
+    else:
+        assert (code, asked) == (0, []) and "Ridgeline" in said.out

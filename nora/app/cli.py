@@ -68,9 +68,7 @@ from nora.platform.signal import directory
 from nora.policy import Policy, PolicyError, load_policy
 from nora.secret import SecretError
 
-# Deliberately larger than `nora.app.adoption.DEFAULT_SCAN_LIMIT`: adoption is a
-# recurring chore competing for SQLite's single writer, while this is one
-# operator-initiated read that should cover the whole retained backlog.
+# Larger than adoption's, which recurs: one read by the operator covers the whole backlog.
 DEFAULT_SCAN_LIMIT = 5000
 #: Commands that are given how to read the configuration and where the database is.
 _WITH_DATABASE = (add_bridges_subcommand, add_registry_subcommand,
@@ -89,8 +87,7 @@ def add_subcommands(
 ) -> None:
     """Register commands on the daemon parser while preserving its global configuration option."""
     groups = subparsers.add_parser("groups", parents=[parent],
-        help="every group signal-cli knows, with its id and policy verdict",
-    )
+        help="every group signal-cli knows, with its id and policy verdict")
     groups.set_defaults(func=cmd_groups)
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
@@ -154,8 +151,7 @@ def add_subcommands(
     lessons_retire.add_argument("--why", required=True, help="reason shown in the command result")
     lessons_retire.add_argument("--apply", action="store_true", help="write")
     lessons_retire.set_defaults(func=cmd_lessons_retire)
-    # The lessons the doctrine check refused, with the law each pulled
-    # against. Operator-only by design.
+    # The lessons the doctrine check refused, with the law each pulled against.
     lessons_tensions = lessons_sub.add_parser(
         "tensions", parents=[parent],
         help="lessons refused for loosening a law rule, newest first",
@@ -211,8 +207,7 @@ def add_subcommands(
         "--no-record", action="store_true", help="print the report without writing it")
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
-    # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
-    # config_cli.py for the atomic-write and double-validation guarantees.
+    # The operator's safe way to change config.toml: written whole and validated twice.
     config_cli.add_config_subcommands(subparsers, parent)
     _add_api_subcommands(subparsers, parent)
     add_price_subcommand(subparsers, parent, _config, _database_url)
@@ -444,8 +439,17 @@ async def cmd_openai_codex_login(args: argparse.Namespace) -> int:
 
 async def cmd_groups(args: argparse.Namespace) -> int:
     cfg = _config(args)
-    signal = cfg.platforms.signal
     policy = _policy(cfg)
+    if cfg.platforms.signal.enabled:
+        await _print_signal_groups(cfg, policy)
+    else:
+        print("signal is off in config.toml, so its groups are not asked for")
+    await _print_discord_guilds(cfg, policy)
+    return 0
+
+
+async def _print_signal_groups(cfg: Config, policy: Policy) -> None:
+    signal = cfg.platforms.signal
     try:
         groups = await directory.list_groups(
             base_url=signal.base_url, account=signal.account,
@@ -465,7 +469,9 @@ async def cmd_groups(args: argparse.Namespace) -> int:
     ):
         print(line)
 
-    # Reload policy against these same REST results so channel modes reflect live guild expansion.
+
+async def _print_discord_guilds(cfg: Config, policy: Policy) -> None:
+    """Reload policy against these same REST results, so channel modes reflect the live guilds."""
     discord_cfg = cfg.platforms.discord
     if discord_cfg.enabled:
         token = cfg.credentials.get(discord_cfg.token_env, "")
@@ -504,7 +510,6 @@ async def cmd_groups(args: argparse.Namespace) -> int:
             guilds=guilds, channels=by_guild, policy=policy, error=error,
         ):
             print(line)
-    return 0
 
 
 def _policy_with(cfg: Config, channels: ChannelDirectory) -> Policy:
