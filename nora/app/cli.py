@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import signal
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -30,11 +31,13 @@ from nora.app.set_up_cli import add_set_up_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
     add_call_subcommands,
+    add_mcp_subcommand,
     add_sign_in_subcommands,
     do_command,
     get_command,
     run_login,
     run_logout,
+    run_mcp,
 )
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
@@ -243,10 +246,11 @@ def _add_api_subcommands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register Nora's API commands: `nora get`, `nora do`, sign-in and `nora auth`."""
+    """Register Nora's API commands: `nora get`, `nora do`, `nora mcp`, sign-in and `nora auth`."""
     add_call_subcommands(
         subparsers, parent, private_url=PRIVATE_API_BASE_URL, get=cmd_get, do=cmd_do)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
+    add_mcp_subcommand(subparsers, parent, mcp=cmd_mcp)
     add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
 
 
@@ -279,6 +283,12 @@ async def cmd_login(args: argparse.Namespace) -> int:
 
 async def cmd_logout(args: argparse.Namespace) -> int:
     return await asyncio.to_thread(run_logout, server=str(args.server))
+
+
+async def cmd_mcp(args: argparse.Namespace) -> int:
+    """`nora mcp`: serve MCP until its client leaves; an interrupt ends it while it waits."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    return await asyncio.to_thread(run_mcp, url=str(args.url), token_env=str(args.token_env))
 
 
 def _read_operator_token(config_arg: str) -> str:
