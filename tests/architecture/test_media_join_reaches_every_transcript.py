@@ -242,6 +242,7 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
+    "nora/app/proactive_fire.py": "proactive",
     "nora/app/wake_floor.py": "wake",
     # The eval seam's JUDGE source: the seeded window, rendered as she
     # was shown it, for a model that grades her reply against it.

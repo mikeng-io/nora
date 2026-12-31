@@ -61,6 +61,10 @@ async def test_with_no_bridge_the_app_answers_a_portal_turn(env):
         assert (runtime.accounts, runtime.inspector) == ({}, None)
         assert (await runtime.health())["ok"] is True
         assert runtime.runner._adapters[PORTAL].record_step == runtime.store.record_step
+        fire = app.deps.proactive_poller._proactive._room  # what is due reaches a portal room too
+        assert fire.adapters[PORTAL].platform == PORTAL and fire.portal_lines is not None
+        assert fire.media_join is not None
+        assert fire.adapters["signal"] is app.deps.registry.adapters["signal"]
         app.deps.engagement._runner = model = Echo()  # the model is the one thing scripted
         turn_id = await owe_on(app.deps.record_store, runtime.store, "Fixture question",
                                person="miles", at_ms=MS, operation=str(uuid.uuid4()),

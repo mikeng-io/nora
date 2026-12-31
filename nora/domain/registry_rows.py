@@ -46,6 +46,7 @@ class UnitRow:
     key: str
     name: str | None = None
     is_primary: bool = False
+    tells_across_rooms: bool = False
     state: State = "active"
 
 

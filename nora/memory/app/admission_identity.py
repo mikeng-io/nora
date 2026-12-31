@@ -121,10 +121,20 @@ class AdmissionIdentity:
 
     async def may_speak(self, platform: str, conversation_id: str, person: str) -> bool:
         """Whether this identity may speak in the room now; raises when it cannot be told."""
+        return await self._may(Action.SPEAK, platform, conversation_id, person)
+
+    async def may_see(self, room: str, person: str) -> bool:
+        """Whether the room is this identity's portal room or one it may read now."""
+        platform, conversation_id = split_room(room)
+        if platform is None or platform == PORTAL:
+            return platform is not None and conversation_id == person
+        return await self._may(Action.VIEW, platform, conversation_id, person)
+
+    async def _may(self, act: Action, platform: str, conversation_id: str, person: str) -> bool:
         try:
             verdict = (await self._access.permitted(
                 platform=platform, conversation_id=conversation_id, person_id=person,
-                permit=Action.SPEAK)).verdict
+                permit=act)).verdict
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         if verdict is Verdict.UNAVAILABLE:
@@ -215,7 +225,9 @@ class AdmissionIdentity:
             if not all(
                 entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
-            ):
+            ) and not (target.room is not None and target.room.tells_across_rooms and any(
+                one.permits(row.lineage.to_json(), origin=row.origin_room, source=row.kind)
+                for one in await self.clearances(row.unit, (destination.id,)))):
                 return False
             subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)

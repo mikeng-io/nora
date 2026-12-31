@@ -97,6 +97,8 @@ def policy_from_rows(
         _primary=primary,
         _direct_tools=_allowed(tools["unit", primary or "", "private"]),
         _unit_names={key: unit.name for key, unit in units.items() if unit.name},
+        _telling_units=frozenset(
+            key for key, unit in units.items() if unit.tells_across_rooms),
         _recorded=frozenset(statements),
     )
 

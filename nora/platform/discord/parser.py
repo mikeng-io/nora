@@ -131,6 +131,15 @@ def _body_parts(message: _DiscordMessage, refs: tuple[MediaRef, ...]) -> list[st
     return parts
 
 
+def _typed(message: _DiscordMessage) -> bool:
+    """Whether a person typed the text; an app, Discord itself or who passes one on did not."""
+    kind = getattr(getattr(message, "type", None), "name", None)
+    return (kind in ("default", "reply") and bool((message.content or "").strip())
+            and not is_bot(message.author) and getattr(message.author, "system", False) is not True
+            and getattr(message, "poll", None) is None
+            and not getattr(message, "message_snapshots", None))
+
+
 def _quoted(reference: _DiscordMessageReference | None) -> Quote | None:
     """Return None when Discord supplies no usable parent, including a deleted message."""
     if reference is None:
@@ -195,6 +204,7 @@ def parse_discord_message(
             # use them; the text alone never counts.
             tags_everyone=getattr(message, "mention_everyone", False) is True,
             by_bot=is_bot(message.author), quote=_quoted(message.reference),
+            typed_words=_typed(message),
             media=refs,
             thread="" if parent_id is None else str(message.channel.id),
             # The snowflake, which is the ONLY way Discord's reaction endpoint

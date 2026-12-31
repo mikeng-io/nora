@@ -30,16 +30,18 @@ for its own part, by [one standard](README.md#one-standard-many-servers).
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
 | `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, the operator at instance level |
-| `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
+| `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; MCP for read-only status and capabilities; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app, the [projection publisher](../platform/README.md#inbound) for `own-accounts` and `rooms` alone |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
 | `voice` | a voice connection, what it plays and what it reports ([voice](../voice/README.md)); the [player](../voice/music.md) on it; a [venue](../web/venue.md) session | each audio controller, and the process that owns its connection and its player | the app, the process that owns the connection, the controller for its reports only, people for their own part in a venue only |
-| `music` | the [music a group plays](../web/music.md): its list, the songs it has played, finding one and its sound | the app | people |
+| `music` | the [music a group plays](../web/music.md): its list, the songs it has played, finding one and its sound | the app | people, MCP where allowed |
 | `computer` | the [computer](../computer/README.md)'s commands, files and browser | the computer's own service | the app |
 
 **People** means a signed-in person, through the portal, the command line or any other
-client: the contract does not know which. What they reach is decided by
-[access](../identity/access.md), never by the client.
+client. What they are allowed is decided by [access](../identity/access.md); a client's
+credential and [client class](callers.md#client-sign-in) can only narrow it (such as refusing
+acts that need [fresh proof](../web/sign-in.md#fresh-proof), or applying
+[MCP limits](clients.md#mcp)).
 
 ## Who owns what
 
@@ -140,6 +142,17 @@ holds each one's shape.
   It names no setting, inner host or version, and never says whether a credential is there. Ways to
   sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
+- For an [MCP client](clients.md#mcp), reads are closed unless opened and follow non-private
+  views: in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
+  no `interruptions`, and neither the location nor online-activity parts), `installations`
+  without other agents, `tools`, and `skills` (authored, plus learned only within the person's
+  clearance, narrowed by the MCP limits);
+  `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`,
+  MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md));
+  `references` stay person-only and picture `marks` stay browser-session-only
+  ([recognition](../media/recognition.md#where-references-come-from)). In `music`, MCP reads the
+  list without which device is playing, never reads song audio blobs, and may be granted list
+  operations alone (`play_on`, `stop_on` and `report` stay closed).
 - *Setups* has one item, for whoever holds a management action on the instance: what is
   still [missing](../system/connections.md#set-up-from-nothing), which optional parts are on, the host facts that may be
   told, and the version that runs. *Connections* are read by whoever may manage credentials and *settings*,
@@ -202,8 +215,12 @@ where it lands, never from the operation.
   durable queue; the route changes how surely it arrives, never what it means.
 - What another system sent is translated into Nora's own typed event before it is
   submitted. Its native shape goes no further than the process that received it.
-- A caller may submit only the kinds it is registered for. A person submits only as
-  themselves. A [service](callers.md#her-services) submits only events of its own source
+- A caller may submit only the kinds it is registered or granted for. A person submits only as
+  themselves. Each operation kind declares whether an [MCP client](clients.md#mcp) may be
+  granted it; silence means no, and `message`, `approval`, `pick`, `forget`, `correction`,
+  `name_own_face`, `refuse_name`, `remove_reference` and all of `management` stay closed to MCP.
+  Marked [chat administration](../identity/administration.md#where-it-is-asked) is never carried
+  out from the portal room. A [service](callers.md#her-services) submits only events of its own source
   and never a person's kind: its event names the platform account that acted, and Nora
   resolves who that is. A correction is the operator's alone: it retires a
   [lesson](../cognition/learning.md), and is recorded as theirs.

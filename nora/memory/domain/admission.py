@@ -66,7 +66,8 @@ WriteRefusal = Literal[
     "stale_base", "credential", "doctrine", "content", "unsafe_page_reference", "not_a_speaker",
     "unresolved_match", "unrecorded_match", "not_open", "closing_evidence_not_met", "series_over",
     "untyped_condition", "duplicate_delivery", "already_delivered", "uncertain_prior",
-    "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
+    "not_this_delivery", "passive_commit_only", "citation_outside_pass", "not_asked_here",
+    "names_another_chat",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here", "no_weekday",
     "no_day", "asked_aloud",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
@@ -748,7 +749,7 @@ class _Admission:
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder
             if exposure.index(source.exposure) < exposure.index(target.exposure) or (
-                row_lineage(source).union(row_lineage(target)) != row_lineage(source)
+                (held := row_lineage(source).plain()).union(row_lineage(target)) != held
                 or (target.room_is_dm and source.origin_room != target.origin_room)
             ):
                 raise _RefusalError("scope_widening", "source")

@@ -193,7 +193,7 @@ def envelope(
         message_id=str(stamp), mentions=frozenset(map(account, event.mentions)),
         quote=None if quoted is None else Quote(
             account(quoted.who), body(quoted), quoted.stamp_ms),
-        media=_media(event))
+        media=_media(event), typed_words=event.who != NORA and bool(event.text))
     reader = accounts[platform]
     preview = None if event.link is None else Observation(
         object_kind="artifact", scope=SourceScope(platform, reader, where),

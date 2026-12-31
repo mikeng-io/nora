@@ -81,7 +81,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 ## Added and discovered
 
 Units, spaces and rooms are **added** by somebody who manages rooms there: in the [control
-panel](../web/control-panel.md), on the command line or, for a room, [from inside
+panel](../web/control-panel.md), on the operator's command line at the host or, for a room, [from inside
 it](administration.md#registering-a-room). It is one operation wherever it is asked for, and it records who
 asked. A space's rooms can also be **discovered**: its platform adapter reports the channels the
 container holds, and each becomes a room of the space keyed by its channel id.
@@ -179,6 +179,7 @@ room carries none of its own and takes its tools from the primary unit.
 | takes new channels | space | whether a channel that appears becomes a room by itself |
 | excluded channels | space | channels selected by channel id for exclusion from registration |
 | primary | unit | the unit that holds the direct rooms |
+| tells across rooms | unit | whether Nora may tell all of it what is said in its groups ([principle 10](../principles.md#who-may-know-what)); off unless set |
 | direct-room tools | primary unit | the tool servers its direct rooms may use |
 
 A space's settings are the defaults of its rooms. A room that has a setting of its own keeps it, whatever

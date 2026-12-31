@@ -158,6 +158,15 @@ def _media(message: dict[str, Any]) -> tuple[MediaRef, ...]:
     return tuple(r for r in refs if r is not None)
 
 
+def _typed(message: dict[str, Any]) -> bool:
+    """Whether a person typed the text: no caption, bot or chat, and nothing passed on."""
+    user = message.get("from")
+    return (bool(str(message.get("text") or "").strip())
+            and isinstance(user, dict) and user.get("is_bot") is False
+            and not any(key in message for key in (
+                "forward_origin", "is_automatic_forward", "sender_chat", "via_bot")))
+
+
 def _refusal(message: dict[str, Any]) -> PassReason | None:
     chat = message.get("chat")
     if not isinstance(chat, dict) or not isinstance(chat.get("id"), int):
@@ -227,6 +236,7 @@ def parse_update(update: Any, me: BotSelf) -> Captured | Passed:
         quote=_quote(message),
         media=media,
         by_bot="sender_chat" not in message and message.get("from", {}).get("is_bot") is True,
+        typed_words=_typed(message),
         message_id=str(message["message_id"]),
         thread=(str(message["message_thread_id"])
                 if message.get("is_topic_message")

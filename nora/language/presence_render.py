@@ -82,7 +82,7 @@ def _handles_line(presence: Presence) -> str:
 def _transport_line(presence: Presence) -> str:
     """Show one state per network because its rooms share an adapter."""
     states: dict[str, TransportState] = {}
-    if presence.here_state is not None:
+    if presence.here_state is not None and presence.platform != PORTAL:  # it has no connection
         states[presence.platform] = presence.here_state
     for room in presence.unit_rooms or ():
         states.setdefault(room.platform, room.state)

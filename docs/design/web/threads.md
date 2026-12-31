@@ -178,7 +178,7 @@ engine owns that rule. A thread adds these:
   its own limits; the link to what closed it stays internal. Its account, its own
   sentence and event, who it concerned, how it ended and when, and never anything else a
   model wrote, is shown by those limits like any row: to people who may view its room, a
-  direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
+  direct room's to its holder alone, and none to an [MCP client](../api/clients.md#mcp).
   One internal while open or closed by something internal stays hidden, and one ended by words
   said in another room is shown only to who may view both. Nora's own delivery into its room closes it at its own
   exposure: that room heard nothing new. A person's stop is recorded at the intention's own

@@ -608,17 +608,26 @@ def publish_image(args, commit: str, previous: dict) -> None:
             identity = f'sha-{commit}' if args.channel == 'master' else args.version
             # Separate mutable cache manifests from immutable deployment artifacts.
             cache = f'{REGISTRY}{name}:buildcache-{inputs["platform"].replace("/", "-")}'
-            subprocess.run(  # noqa: S603 -- clean Git export, validated identity, fixed CLI
-                ['docker', 'buildx', 'build', '--network=host', '--pull',  # noqa: S607
-                 '--allow', 'network.host', '--platform', inputs['platform'], '--push',
-                 '--cache-from', f'type=registry,ref={cache}',
-                 '--cache-to', f'type=registry,ref={cache},mode=max',
-                 '--metadata-file', str(metadata),
-                 '--label', f'org.opencontainers.image.revision={commit}',
-                 '--label', f'org.opencontainers.image.version={args.version}',
-                 '--label', 'org.opencontainers.image.source=https://github.com/mikeng-io/nora',
-                 *extra, '-f', str(root / dockerfile), '-t', f'{REGISTRY}{name}:{identity}',
-                 str(root / context)], check=True)
+            command = [
+                'docker', 'buildx', 'build', '--network=host', '--pull',
+                '--allow', 'network.host', '--platform', inputs['platform'], '--push',
+                '--cache-from', f'type=registry,ref={cache}',
+                '--metadata-file', str(metadata),
+                '--label', f'org.opencontainers.image.revision={commit}',
+                '--label', f'org.opencontainers.image.version={args.version}',
+                '--label', 'org.opencontainers.image.source=https://github.com/mikeng-io/nora',
+                *extra, '-f', str(root / dockerfile), '-t', f'{REGISTRY}{name}:{identity}',
+                str(root / context)]
+            cache_to = ['--cache-to', f'type=registry,ref={cache},mode=max']
+            try:
+                # A clean Git export, a validated identity and a fixed CLI.
+                subprocess.run([*command[:3], *cache_to, *command[3:]], check=True)  # noqa: S603
+            except subprocess.CalledProcessError:
+                # The registry once refused an image whose layers the cache was writing beside it.
+                # The builder still has every layer, so this try only pushes, and pushes alone.
+                print(f'{name}: once more, without writing the cache', flush=True)
+                metadata.unlink(missing_ok=True)
+                subprocess.run(command, check=True)  # noqa: S603 -- the same command
             digest = json.loads(metadata.read_text())['containerimage.digest']
             if not DIGEST.fullmatch(digest):
                 raise ValueError('build returned no immutable digest')

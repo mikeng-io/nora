@@ -89,11 +89,12 @@
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | clasp emblem | the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | Clearance | the one part that decides who may know what, by the golden principles; it holds no data and opens no store |  | [design/system/read-path.md](design/system/read-path.md) |
+| client engine | the shared contract-driven core (`clients/`) that reads `/v1/contract` and serves both the command line and the MCP server without importing Nora |  | [design/api/clients.md](design/api/clients.md) |
 | client sign-in | what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there |  | [design/api/callers.md](design/api/callers.md) |
 | cognition | the whole of it: the Cognitive Graph, which is the state, and the Cognitive Cycle, which moves it, run by two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
 | Cognitive Cycle | how what happens and what Nora wants change what she knows and does, and how what comes of it returns; the loops run it, the graph is its state |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |
-| command line | the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running |  | [design/api/callers.md](design/api/callers.md) |
+| command line | the `nora` command: a caller of Nora's API driven by `/v1/contract`, with a small hand-written set of host commands for when Nora is not running |  | [design/api/clients.md](design/api/clients.md) |
 | comment and docstring standard | limits and content rules for comments and docstrings a change adds or edits |  | [engineering/comments.md](engineering/comments.md) |
 | comparability keys | the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | computer | the machine where model-influenced commands, files and browser actions run, outside Nora's trust |  | [design/computer/README.md](design/computer/README.md) |
@@ -249,8 +250,8 @@
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
 | master key | the one key, kept outside the database, that opens the key of each credential |  | [design/system/connections.md](design/system/connections.md) |
-| MCP grant | an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed |  | [design/api/callers.md](design/api/callers.md) |
-| MCP server | an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person |  | [design/api/callers.md](design/api/callers.md) |
+| MCP grant | an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed |  | [design/api/clients.md](design/api/clients.md) |
+| MCP server | an entry point over the shared client engine that offers allowed parts of Nora's API to an outside model as MCP tools, on behalf of one person |  | [design/api/clients.md](design/api/clients.md) |
 | mechanics check | a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | media for her, not an inventory | shared media is not retold to the person who shared it |  | [design/media/presentation.md](design/media/presentation.md) |
 | media handle | the short prefix of an item's hash that a transcript cites it by |  | [design/media/custody.md](design/media/custody.md) |

@@ -117,7 +117,7 @@ or several side by side. Everything else on this page describes one instance.
 - **An account belongs to one instance.** Nothing looks across two databases, so an account given to two is
   noticed only where the platform tells its bridge of a second reader.
 - **A name chooses the instance**, as a named profile does in other command lines. Every command takes one,
-  at the host and [from elsewhere](../api/callers.md#the-command-line); without one it means the default instance.
+  at the host and [from elsewhere](../api/clients.md#the-command-line); without one it means the default instance.
 - **Each has an address of its own, on a host name of its own.** A port is not enough, because a browser gives
   a cookie to every port of a host. A session or a token of one is nobody at another: its cookies
   name the host alone, a cookie set for the domain above it is not read, and a passkey is made for that host and not for the domain above it.

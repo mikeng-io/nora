@@ -1,0 +1,138 @@
+---
+class: design
+subject: "the derived clients of Nora's API: the portal, the shared contract-driven client engine, the command line and the MCP server"
+owns:
+  - client engine: "the shared contract-driven core (`clients/`) that reads `/v1/contract` and serves both the command line and the MCP server without importing Nora"
+  - command line: "the `nora` command: a caller of Nora's API driven by `/v1/contract`, with a small hand-written set of host commands for when Nora is not running"
+  - MCP grant: "an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed"
+  - MCP server: "an entry point over the shared client engine that offers allowed parts of Nora's API to an outside model as MCP tools, on behalf of one person"
+area: web
+links:
+  - {to: docs/design/api/callers.md, rel: uses}
+  - {to: docs/design/api/contracts.md, rel: uses}
+  - {to: docs/design/api/conventions.md, rel: uses}
+  - {to: docs/design/web/sign-in.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+---
+
+# Derived clients
+
+Every client of [Nora's API](README.md) derives from `/v1/contract` and adds no route and no
+rule. What separates daily use, host operations and outside models is the
+[door and caller](callers.md#two-doors-one-api) behind the request, never duplicated client logic.
+
+| client | door and caller | built from | for |
+|---|---|---|---|
+| **portal** (`portal/`) | public door, browser session and [fresh proof](../web/sign-in.md#fresh-proof) | generated from `/v1/contract` | daily human use, [live changes](conventions.md#live-changes), the [control panel](../web/control-panel.md) and every act that needs fresh proof |
+| **command line** (`nora`) | private door (operator credential) or public door (person's [client sign-in](callers.md#client-sign-in)); plus offline host commands (`app/`) | [client engine](#the-client-engine) (`clients/`) | host operations, maintenance, scripting and host bootstrap when Nora is stopped |
+| **MCP server** | public door (person's [MCP grant](#mcp)) | [client engine](#the-client-engine) (`clients/`) | outside models and agents: application usage, data reads and writes, and granted control |
+
+## The client engine
+
+The command line and the MCP server share one contract-driven **client engine** (`clients/`),
+which imports nothing of Nora's.
+
+- **One discovery path.** At runtime it fetches `/v1/contract` from the server it talks to,
+  reads the `x-nora-*` metadata and schemas ([conventions](conventions.md#versions)), and
+  resolves reads, queries and [operations](conventions.md#paths-and-methods).
+- **Two thin skins over what the door opens.** The command line turns discovered routes into
+  `nora get` and `nora do`; the MCP server turns the routes and kinds opened to its
+  [MCP grant](#mcp) into MCP tools. Each skin offers only what the server's contract document
+  opens to its caller.
+- **Role follows the door and credential.** The engine holds no authorization or egress rules.
+  Nora's door decides what a request sees and may do from the credential and
+  [client class](callers.md#client-sign-in) behind it.
+- **Outside models connect through the MCP server.** Whoever holds a person's command-line
+  sign-in acts with that person's full read access — Nora cannot tell a person typing in a
+  terminal from a process running there — so a person keeps their command-line sign-in for
+  their own terminal and scripts, and connects outside models through the MCP server with an
+  MCP grant.
+
+## The portal
+
+The [portal](../web/README.md) is a caller like any other. Its client is generated from the
+contract document, and it puts its screens together itself. It owns the browser session, the one
+[fresh-proof](../web/sign-in.md#fresh-proof) ceremony, and subscriptions to
+[live changes](conventions.md#live-changes).
+
+## The command line
+
+`nora` drives Nora through the [client engine](#the-client-engine) while she runs, and holds a
+small set of host commands for when she is stopped or must not be needed.
+
+| command | is |
+|---|---|
+| `nora get {collection} [id]` | a one-shot read (page, item or contract query) |
+| `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
+| `nora login {server}`, `nora logout` | the person's [client sign-in](callers.md#client-sign-in) at one Nora, for this device |
+| `nora instance`, `setup`, `up`, `down`, `doctor`, `config`, `auth`, `db` | offline host commands for when Nora is not running or must not be needed: adding an [instance](../system/README.md#instances), its set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations; written by hand at the host (`app/`) |
+
+- **Names are part of the contract.** Each collection and each operation kind has one stable
+  name in `/v1/contract`. Renaming one is a breaking change.
+- **Only a caller while Nora runs.** Generated commands reach Nora through a door and hold none
+  of her code. Work on what Nora holds while she runs is an API operation through the private or
+  public door, never a command that opens her database directly.
+- **Two doors, stated plainly.** At the host it uses the operator credential on the private door
+  for operations and maintenance (`system`, `management` at instance level, `graph` lessons,
+  `intake` corrections and naming, `unplaced-events`); elsewhere it uses a person's client
+  sign-in on the public door. It states which of the two it is using.
+- **Signing in** uses OAuth's device authorization grant ([client sign-in](callers.md#client-sign-in)).
+  The command line keeps one sign-in per server under the instance's name where only that user
+  can read it; `--instance` chooses among them, else the default. `nora logout` removes the
+  registration at the issuer before forgetting it, and keeps it if asking again could end it.
+- **No fresh proof or chat administration on a client sign-in.** On the public door, acts
+  needing [fresh proof](../web/sign-in.md#fresh-proof) are refused (do them in the portal, or as
+  the operator on the private door), and marked [chat
+  administration](../identity/administration.md#where-it-is-asked) is never carried out from the
+  portal room.
+- **Output for people and scripts.** Human-readable by default and the contract's own JSON on
+  request, so a script reads the exact shape the portal does. Credentials submitted at the host
+  are read from standard input ([credentials](../system/connections.md#credentials)).
+
+## MCP
+
+The **MCP server** offers allowed reads and granted operations as MCP tools, built on the same
+[client engine](#the-client-engine) as the command line. It adds no route, no rule and no
+offline host command.
+
+- **Connected by an MCP grant.** Approved in the browser with OAuth authorization code and PKCE
+  and [fresh proof](../web/sign-in.md#fresh-proof), bound to that person, that client, this Nora,
+  the `mcp` [client class](callers.md#client-sign-in) and the operation kinds allowed.
+- **Fail-closed on writes and per-kind opt-in.** Each operation kind declares whether an MCP
+  client may be granted it; silence means no, enforced both at approval and at the door. An MCP
+  grant that names no kinds is read-only, and it can never submit a kind that needs fresh proof.
+- **Acts for one person only**, never for the instance, and never with more than that person may
+  do at that moment ([client sign-in](callers.md#client-sign-in)).
+- **Application usage, data and granted control.** An MCP client reaches only what
+  [contracts](contracts.md) explicitly open to MCP across `graph`, `intake`, `files`, `music`
+  (list control alone, never device playback or audio bytes) and read-only `system` status
+  (`health`, `installations`, `tools`, `skills` at the non-administrative view). It never reaches
+  `presence`, `management`, process-changing `system` operations or [live
+  changes](conventions.md#live-changes).
+- **What it returns leaves Nora**, to a model someone else runs. So it is
+  [egress](../cognition/boundaries.md#egress): it receives no internal or location row, nothing
+  from a direct room, no deed or ended intention ([threads](../web/threads.md#who-sees-a-thread)),
+  no coordinate, no personal face reference or picture mark, no original video or unstripped file
+  metadata, and no management, setup, queue or credential data, whatever the person themselves
+  could see.
+- **Closed unless opened.** Every route, every part of an answer and every operation kind states
+  whether an MCP client may use it; anything that says nothing is withheld, so an addition never
+  leaks or becomes callable by accident. The public door serves an MCP client a filtered
+  `/v1/contract` containing only what is opened to it.
+- **Nora enforces every limit**, on every answer and file, from the authenticated caller and
+  client class behind the token. The MCP server is not trusted to filter answers or enforce scope.
+
+## Why this shape
+
+- **One engine for the command line and MCP.** Both consume `/v1/contract` without screens.
+  Sharing discovery, argument validation and operation calls avoids maintaining two parallel
+  clients while keeping the contract surface consistent.
+- **Role by door, credential and client class, not by separate feature sets.** Operator
+  maintenance and personal use call one API; the private door separates host authority from
+  internet callers, and the recorded `mcp` class separates outside models from a person's own
+  terminal.
+- **Fresh proof in the portal alone.** One browser ceremony leaves one place to defend against
+  phishing and prompt injection and keeps both derived clients small.
+- **Fail-closed MCP grants and egress.** An outside model can be steered by untrusted text it
+  reads, so reads, fields and operation kinds all default to closed, and `management`,
+  `presence` and private rooms stay off MCP entirely.
