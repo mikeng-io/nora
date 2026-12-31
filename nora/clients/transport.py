@@ -17,6 +17,7 @@ from .strict_json import parse_json
 DEFAULT_TIMEOUT_SECONDS = 10.0
 #: The most of one answer that is read, many times the largest page or contract document.
 MAX_ANSWER_BYTES = 16 * 1024 * 1024
+_THIS_DEVICE = frozenset({"127.0.0.1", "localhost", "::1"})
 #: Failures of making the connection: the request never left, so nothing can have been done.
 _NEVER_SENT = (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)
 
@@ -56,6 +57,17 @@ def validated_origin(base_url: str) -> tuple[str, str] | None:
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
         return None
     return parsed.scheme, parsed.netloc
+
+
+def is_this_device(url: str) -> bool:
+    """Whether the host `url` names is this very device."""
+    return urllib.parse.urlsplit(url).hostname in _THIS_DEVICE
+
+
+def may_be_called(url: str) -> bool:
+    """Whether an MCP grant may be sent to the server `url`: over TLS, or to this very device."""
+    origin = validated_origin(url)
+    return origin is not None and (origin[0] == "https" or is_this_device(url))
 
 
 def same_origin_url(base_url: str, path: str) -> str | None:

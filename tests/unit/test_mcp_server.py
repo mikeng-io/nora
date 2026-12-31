@@ -20,15 +20,20 @@ from nora.clients.mcp_server import (
     MAX_WAITING_CALLS,
     PROTOCOL_VERSIONS,
     _Calls,
-    may_be_called,
 )
 from nora.clients.mcp_tools import Tool, tools_of
+from nora.clients.transport import may_be_called
 from tests.unit.test_client_sign_in import answering
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "synthetic-mcp-token"  # noqa: S105 — synthetic test fixture
 MARKS = {"x-nora-contract": "files", "x-nora-callers": ["mcp", "person"]}
 RECORD = "00000000-0000-4000-8000-000000000001"
+
+
+@pytest.fixture(autouse=True)
+def _no_kept_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NORA_MCP_SIGN_IN_DIR", str(tmp_path / "mcp-sign-ins"))
 
 
 def _body(name: str) -> dict[str, Any]:

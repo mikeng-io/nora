@@ -146,6 +146,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'hmac',
  'html',
  'http.HTTPStatus',  # Reason phrases for replayed HTTP responses.
+ 'http.server',  # Takes the browser's answer to `nora mcp login` on the person's own device.
  'httpx',
  'httpx2',
  'importlib',
@@ -174,6 +175,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'pydantic',
  'pydantic_core',
  'pypdf',
+ 'queue',  # Hands that answer to the login that waits for it, in one process.
  'random',
  're',
  'requests',  # The trace exporter's client, handed to it with a signature; Nora sends nothing by it.
@@ -184,6 +186,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'shutil',
  'signal',
  'socket',
+ 'socketserver',  # The listener under `http.server`, on 127.0.0.1 alone.
  'sqlalchemy',
  'sqlite3',
  'ssl',
@@ -213,6 +216,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'warnings',  # Makes Pillow's warning of too large a picture an error.
  'wave',  # The WAV container around Vertex TTS PCM; no I/O of its own.
  'weakref',
+ 'webbrowser',  # Shows a person at their terminal the page to approve; Nora never runs it.
  'xml',
  'yaml',
  'yarl',
@@ -372,6 +376,8 @@ KNOWN_CALLS = {
                              'Life360Client._get request': 1,
                              'Life360Client._get_json request': 1,
                              'Life360Client._post_request request': 1},
+ # The person's own answer from their browser, to the `nora mcp login` waiting in this process.
+ 'clients/mcp_login.py': {'_Callback.do_GET self.server.answers.put said': 1},
  'infra/life360/http.py': {'_blocking_request urllib.request.urlopen req': 1},
  'infra/presence_refresh.py': {'HttpLocationRefresher.refresh session.post self._url': 1},
  'infra/routes/http.py': {'post_json session.post url': 1},

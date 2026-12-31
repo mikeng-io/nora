@@ -35,9 +35,9 @@ from nora.clients import (
     add_sign_in_subcommands,
     do_command,
     get_command,
+    mcp_command,
     run_login,
     run_logout,
-    run_mcp,
 )
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
@@ -286,9 +286,9 @@ async def cmd_logout(args: argparse.Namespace) -> int:
 
 
 async def cmd_mcp(args: argparse.Namespace) -> int:
-    """`nora mcp`: serve MCP until its client leaves; an interrupt ends it while it waits."""
+    """`nora mcp`, its login and its logout; an interrupt ends each while it waits."""
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    return await asyncio.to_thread(run_mcp, url=str(args.url), token_env=str(args.token_env))
+    return await asyncio.to_thread(mcp_command, args)
 
 
 def _read_operator_token(config_arg: str) -> str:
