@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.110](https://github.com/mikeng-io/nora/compare/v8.0.109...v8.0.110) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **access:** Keto leaves the product, and an installation updates without a hand ([d30b187](https://github.com/mikeng-io/nora/commit/d30b187bf6abd045eba38df596c1157238fc48b7))
+
+
+### Bug Fixes
+
+* **access:** the release before can start again on this one's database ([4572ec7](https://github.com/mikeng-io/nora/commit/4572ec7fda8c67624e2dbadef6819ded5478409f))
+* **calls:** a call's line that nobody ended does not say that its camera was off ([5398a43](https://github.com/mikeng-io/nora/commit/5398a4374283fba721572e2643491691f0ef1666))
+* **calls:** a call's lines say that they were said in a call and whether its camera was on ([c09f5d7](https://github.com/mikeng-io/nora/commit/c09f5d74c86084e3f950c95ab294581ae2c09287))
+
 ## [8.0.109](https://github.com/mikeng-io/nora/compare/v8.0.108...v8.0.109) (2026-12-31)
 
 
