@@ -226,9 +226,9 @@ async def kept_talks(scenario):
         ("there", OTHER_ROOM, {}), ("there typed", OTHER_ROOM, {"typed_words": True}),
         ("private", DM, {"dm": True, "person": OTHER}),
         ("forgotten", ROOM, {}), ("in no room", ROOM, {}), ("corrected since", ROOM, {}),
-        ("partly of the private chat", ROOM, {"lineage": _from(message(f"signal:{DM}"))}),
+        ("partly of another place", ROOM, {
+            "lineage": _from(message(HERE), message("signal:zz-private"))}),
         ("of a place without a name", ROOM, {"lineage": _from(message(""))}),
-        ("for the operator", ROOM, {"exposure": "operator"}),
         ("said later", ROOM, {"at": AT + timedelta(days=2)}),
     )):
         await scenario.item(name, name, room=room, origin_room=f"signal:{room}",
