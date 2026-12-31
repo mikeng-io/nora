@@ -3,18 +3,14 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from nora.agent.lineage import entry_permits
 from nora.agent.room import who_is_meant
 from nora.agent.social_read import SOCIAL_READ_MAX, location_shown, render_items
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.interval import parse_interval
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _ambiguous_person
-from nora.domain.lineage import (
-    SOCIAL,
-    LineageEntry,
-)
-from nora.domain.models import PersonRef
+from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry
+from nora.memory import note_beside, note_sources
 from nora.social.adapters.tools.shared import (
     _SOCIAL_COLLAB,
     _SOCIAL_ITEM_CUT,
@@ -30,21 +26,6 @@ from nora.social.adapters.tools.shared import (
 log = logging.getLogger("nora.tools")
 
 
-async def _listed(deps, target) -> list[PersonRef]:
-    """The people whose items this room may read, named as they are named here."""
-    access = getattr(deps.room, "access", None)
-    managed = access is not None and not access.is_file_backend
-    people = await access.person_refs() if managed else deps.persons.by_person.values()
-    listed = [
-        ref for ref in people
-        if entry_permits(LineageEntry(SOCIAL, subject=ref.person_id), target, origin=None)
-    ]
-    if not managed:
-        return listed
-    return [await access.person_ref(ref.person_id, scope=deps.room.room_scope) or ref
-            for ref in listed]
-
-
 async def _recorded_ids(deps, person_id: str) -> tuple[str, ...]:
     """Every id their items may be recorded under: one from before a rename has the retired id."""
     access = getattr(deps.room, "access", None)
@@ -58,13 +39,12 @@ def _make_social_read(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     social_items = deps.social_items
-    _lineage_target = deps._lineage_target
     by_id = deps.by_id
     now_fn = deps.now_fn
 
     async def social_read(person: str, interval: str) -> dict:
         """Read a person's recorded stories and posts by time interval. Call this when
-        somebody asks about what a room member posted or showed in the past.
+        somebody asks what a person known here posted or showed in the past.
 
         This reads the opted-in stream. For current external content, use social_fetch.
         SHOULD: name the person as they are named here. Items come newest first,
@@ -76,6 +56,7 @@ def _make_social_read(deps):
             interval: ISO 8601, a date or start/end; an end date includes that
                 whole day.
         """
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         if social_items is None:
             _record(metrics, "social_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
@@ -84,29 +65,31 @@ def _make_social_read(deps):
         except (ValueError, OverflowError):
             _record(metrics, "social_read", "unavailable", reason="time")
             return {"status": "unavailable", "note": _SOCIAL_TIME}
-        bound = await _lineage_target("social_read")
-        if bound is None:
-            return {"status": "unavailable", "note": _SOCIAL_OFF}
-        target = bound[0]
-        # Resolve names and aliases only among listed members because the room may read only their
-        # social items.
         try:
-            listed = await _listed(deps, target)
+            open_ = await deps.whose_is_open(SOCIAL)
         except Exception as exc:  # noqa: BLE001 - the message may name the person
             log.error("social_read could not read who is here: %s", type(exc).__name__)
+            open_ = None
+        # A name is looked for only among those whose posts are open here.
+        matches = who_is_meant(open_.people, str(person)) if open_ is not None else ()
+        if open_ is None or (not matches and open_.clearance.unread):
             _record(metrics, "social_read", "unavailable", reason="people")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
-        matches = who_is_meant(listed, str(person))
         if not matches:
             _record(metrics, "social_read", "nothing_found", reason="person")
             return {"status": "nothing_found", "note": _SOCIAL_NO_PERSON}
         if len(matches) > 1:
             _record(metrics, "social_read", "ambiguous")
-            return _ambiguous_person(matches, listed, by_id=by_id)
+            return _ambiguous_person(matches, open_.people, by_id=by_id)
         who = matches[0]
+        place = location_shown(who.person_id, open_.clearance)
+        note_sources(Lineage.of({ROW: (
+            LineageEntry(SOCIAL, who.person_id),
+            *((LineageEntry(PRESENCE, who.person_id),) if place else ()))}))
         try:
             # One more than is shown, so a full page says there are more.
             got = await social_items.items_of(
+                unit=open_.unit,
                 persons=await _recorded_ids(deps, who.person_id),
                 start=datetime.fromtimestamp(start_ms / 1000, tz=UTC),
                 end=datetime.fromtimestamp(end_ms / 1000, tz=UTC),
@@ -120,7 +103,7 @@ def _make_social_read(deps):
         shown, withheld, cut = render_items(
             got[:SOCIAL_READ_MAX],
             by=who.name,
-            place=location_shown(who.person_id, target),
+            place=place,
             now=now_fn().astimezone(_HKT),
             content_checks=content_checks,
         )

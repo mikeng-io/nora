@@ -22,8 +22,8 @@ from nora.domain.managed import (
     ManagedMembership,
     ManagedPerson,
     MembershipState,
-    OutcomeStatus,
     PersonLifecycle,
+    Verdict,
     allowed,
     check_denied,
     check_unavailable,
@@ -64,6 +64,33 @@ class RoomViews:
             return check_denied()
         return allowed() if held.persons is None or (
             question.person_id in held.persons) else check_denied()
+
+
+class ScopeViews(RoomViews):
+    """The same, by the `scopes` a test world keeps for each person and changes as it goes."""
+
+    def __init__(self, scopes: Mapping[str, Any]) -> None:
+        super().__init__(None)
+        self._scopes = scopes
+
+    async def check(self, *, scope: Scope, person_id: str, permit: Action | str) -> CheckResult:
+        asked = await super().check(scope=scope, person_id=person_id, permit=permit)
+        held = self._scopes.get(person_id)
+        if isinstance(held, CheckResult):
+            return held
+        if asked.verdict is Verdict.ALLOWED and scope.id not in getattr(
+                held, "direct_units", ()):
+            return check_denied()
+        return asked
+
+    def _check(self, question: AccessQuestion) -> CheckResult:
+        if self.down:
+            return check_unavailable("store-down")
+        held = self._scopes.get(question.person_id)
+        if isinstance(held, CheckResult):
+            return held
+        return allowed() if question.action is Action.VIEW and held is not None and (
+            split_room_scope_id(question.scope.id) in held.rooms) else check_denied()
 
 
 @dataclass
@@ -122,19 +149,3 @@ def claims_page(
     access = access or managed_member_access(scenario.persons, policy=policy)[1]
     return SqlSubjectClaims(
         scenario.engine, access, LineagePolicy.from_policy(policy, access=access))
-
-
-async def unlink(bindings: FakeBindingStore, platform: str, value: str) -> None:
-    """Revoke the account holding `value`; the address then belongs to nobody."""
-    outcome = await bindings.revoke_binding(account=Identifier(platform, "uuid", value))
-    assert outcome.status is OutcomeStatus.COMPLETE
-
-
-async def relink(bindings: FakeBindingStore, platform: str, value: str) -> None:
-    """Bind the revoked account holding `value` again, to the person it was first bound to."""
-    held = bindings.accounts[bindings.owners[Identifier(platform, "uuid", value)]]
-    outcome = await bindings.register(
-        person=bindings.people[held.person_id],
-        account=replace(held, state=AccountState.BOUND, revision=held.revision + 1),
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE

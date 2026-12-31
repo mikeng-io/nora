@@ -78,9 +78,10 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     engine = serve_every_unit(create_sql_engine(clean_pg_url))
     rooms = tuple(
         Conversation("signal", frozenset({key}), persons, primary_id=key, unit=UNIT, location=True)
-        for key, persons in ((ROOM, frozenset({A, B})), (DM_A, frozenset({A})))
+        for key, persons in ((ROOM, frozenset({A, B})),)
     )
-    policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+    policy = Policy(rooms, _primary=UNIT,
+                    _by_id={("signal", room.primary_id): room for room in rooms})
     persons = Persons(
         {A: PersonRef(A, "A"), B: PersonRef(B, "B")}, {("signal", DM_A): A},
         life360=tuple(Life360Membership(p, f"member-{p}", CIRCLE) for p in (A, B)))

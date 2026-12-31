@@ -11,7 +11,8 @@ from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.access import IdentityAccess
-from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, compute_occasion
+from nora.agent.before_sending import BeforeSending
+from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, WAITS, compute_occasion
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.checkpoint import read_row
 from nora.domain.compute import (
@@ -20,6 +21,7 @@ from nora.domain.compute import (
     ComputeJobStore,
     DocumentReadBack,
     ReadBackDocument,
+    job_sources,
 )
 from nora.domain.events import Event
 from nora.domain.external_files import render_file_links
@@ -85,6 +87,7 @@ def _one_occasion(events: list[Event]) -> Event:
         attached_urls=tuple(u for e in events for u in e.attached_urls),
         attachments=tuple(a for e in events for a in e.attachments),
         media_blobs=tuple(b for e in events for b in e.media_blobs),
+        sources=tuple(s for e in events for s in e.sources),
     )
 
 
@@ -95,6 +98,7 @@ class ComputeJobPoller:
         store: ComputeJobStore,
         backends: Mapping[str, ComputeBackend],
         speak: Callable[[Event], Awaitable[str]],
+        sending: BeforeSending,
         slots: ConversationSlots,
         metrics: Metrics,
         tick_seconds: float,
@@ -131,6 +135,7 @@ class ComputeJobPoller:
         self._documents = documents
         self._unowned: set[UUID] = set()
         self._speak = speak
+        self._sending = sending
         self._slots = slots
         self._metrics = metrics
         self._tick_seconds = tick_seconds
@@ -333,7 +338,7 @@ class ComputeJobPoller:
                 TRACE_KIND: "generation", "nora.jobs": len(finished),
             }):
                 outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
-                if outcome not in (SENT, None):
+                if outcome not in (SENT, WAITS, None):
                     failed(outcome)
         except HoldLost:
             log.warning("compute jobs %s: the room's hold was lost mid-delivery",
@@ -341,8 +346,9 @@ class ComputeJobPoller:
             outcome = FAILED_ERROR
         finally:
             await self._slots.release_and_dispatch(slot)
-        if outcome != SENT and hold.lost and not hold.spoke:
-            # Nothing reached the room before the hold was lost: the jobs wait for the next tick.
+        if outcome == WAITS or (outcome != SENT and hold.lost and not hold.spoke):
+            # Nothing reached the room before the hold was lost, or before anybody could tell who
+            # is there: the jobs wait for the next tick.
             for job in taken:
                 await self._requeue(job)
             return
@@ -377,22 +383,9 @@ class ComputeJobPoller:
                 first.requester_person_id, first.conversation_id,
             )
             for job, _ in finished:
-                try:
-                    claimed_here = await self._store.claim(job.id)
-                except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
-                    self._row_error(job, "claiming")
-                    continue
-                if claimed_here:
-                    await self._mark(
-                        job, ComputeJobState.FAILED, FAILED_POLICY,
-                        error="the room or requester is no longer allowed",
-                        failure_reason=FAILED_POLICY,
-                    )
-                else:
-                    self._metrics.inc(
-                        "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
-                    )
+                await self._close(job, "the room or requester is no longer allowed")
             return None
+        finished = [ended for ended in finished if await self._open_here(*ended)]
         ready = await self._claimed(finished, taken)
         # Speak only for jobs still ours: a peer may have recovered one while this process
         # stalled past its lease.
@@ -410,6 +403,31 @@ class ComputeJobPoller:
             )
             self._metrics.inc("nora_errors_total", stage="compute_poller")
             return FAILED_ERROR
+
+    async def _close(self, job: ComputeJob, error: str) -> None:
+        """End a job that its room is not told of."""
+        try:
+            claimed_here = await self._store.claim(job.id)
+        except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
+            self._row_error(job, "claiming")
+            return
+        if claimed_here:
+            await self._mark(job, ComputeJobState.FAILED, FAILED_POLICY, error=error,
+                             failure_reason=FAILED_POLICY)
+        else:
+            self._metrics.inc("nora_compute_jobs_delivered_total", outcome=FAILED_POLICY)
+
+    async def _open_here(self, job: ComputeJob, result: JobResult) -> bool:
+        """Whether everybody in the room may know it; if not it ends untold, or waits for a tick."""
+        answer = await self._sending.there(
+            job.platform, job.conversation_id, *job_sources(job, result.sources))
+        if answer == "closed":
+            log.warning("compute job %s not delivered: somebody there may not know it", job.id)
+            await self._close(job, "not everybody in the room may know it")
+        elif answer == "unsure":
+            self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
+            self._unsaid.append(job.backend_job_id)
+        return answer == "open"
 
     async def _requeue(self, job: ComputeJob) -> None:
         """Return a claimed job to pending, unsaid, for the next tick to deliver."""

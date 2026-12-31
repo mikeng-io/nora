@@ -33,6 +33,7 @@ from nora.ingest.policy import CompositePolicy, TriggerTextPolicy
 from nora.obs.metrics import Metrics
 from nora.policy import Policy, permissive_policy
 from nora.tag import Debounce
+from tests.fakes import ANYBODY
 
 
 def build_offline_pipeline(
@@ -135,7 +136,7 @@ def build_offline_pipeline(
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, holds=holds)
     engagement = EngagementPipeline(
-        # Keyed by the platform each adapter declares itself to be: the
+        sending=ANYBODY, # Keyed by the platform each adapter declares itself to be: the
         # replayed platform's adapter plus any `extra_adapters`.
         adapters=adapters,
         record_store=record_store, persons=persons,

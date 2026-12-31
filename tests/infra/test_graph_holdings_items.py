@@ -13,7 +13,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from nora.domain.lineage import ROW, Lineage
+from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.lineage import message as message_entry
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, METADATA, ROLLUP_BUILD
@@ -33,14 +33,14 @@ from tests.infra.test_graph_holdings import (
 )
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
-from tests.infra.test_graph_threads import DM_A, DM_B, A, B, _Bindings
+from tests.infra.test_graph_threads import DM_A, DM_B, A, B, _Bindings, said_in
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
 SAID = "words said in the room"
 
 
 def full(room: str | None) -> str | None:
-    return f"signal:{room}" if room else None
+    return said_in(room) if room else None
 
 
 async def row(scenario: Any, table: str, key: str, *, room: str | None = ROOM,
@@ -245,8 +245,9 @@ async def _hidden_items(scenario: Any, visible: str) -> None:
     direct = await message(scenario, "item:b-direct", room=DM_B, person=B)
     await message(scenario, "item:internal", exposure="internal")
     await message(scenario, "item:forgotten")
-    # Location words, in a room with location off.
-    await message(scenario, "item:location", exposure="location")
+    # Where B is, said in a room with location off.
+    await message(scenario, "item:location", exposure="location", lineage=Lineage.of(
+        {ROW: (LineageEntry("presence", B),)}).to_json())
     hidden += ["item:b-direct",
                await media(scenario, "item:b-direct-media", direct, room=DM_B, person=B),
                "item:internal", "item:forgotten", "item:location",

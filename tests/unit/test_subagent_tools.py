@@ -1,10 +1,7 @@
-"""The sub-agent tools (DEC-283): `subagent_create`, `subagent_list`,
-`subagent_read`, `subagent_cancel`.
-
-Driven through the real `ToolRegistry` surface and the real `SubagentDesk` over the in-memory
-outbox. Two guards are load-bearing: ROOM SCOPING (`SubagentDesk._own`, so another room's job id
-is an unknown id) and the tools being ABSENT unless `[subagent] enabled` (`ToolRegistry._withheld`).
-"""
+"""The sub-agent tools, through the real `ToolRegistry` and the real `SubagentDesk` over
+the in-memory outbox. Two guards are load-bearing: Clearance (`SubagentDesk._open`, so the id of a
+job that is closed here is an unknown id) and the tools being absent unless `[subagent] enabled`
+(`ToolRegistry._withheld`)."""
 
 from __future__ import annotations
 
@@ -20,18 +17,21 @@ from uuid import UUID
 import pytest
 
 from nora.agent.catalog.groups import SUBAGENT_TOOLS
+from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.subagent_desk import SubagentDesk
 from nora.agent.subagent_tools import NEVER, NOT_LOOKUPS, SubagentToolSource, granted_names
 from nora.agent.tool_deps import (
     ConversationDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
 )
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.documents_service import DocumentService
 from nora.domain.compute import ComputeJobState
+from nora.domain.lineage import RoomFacts
 from nora.domain.models import PersonRef
 from nora.domain.ports import LaunchRequest
 from nora.domain.subagent import SUBAGENT_KIND, SubagentBrief
@@ -46,7 +46,8 @@ from nora.testing import (
     FakeRosterSource,
     ScriptedTurn,
 )
-from tests.fakes import SkippedTime, answering
+from nora.testing.documents import FakeDocumentReaders
+from tests.fakes import ANYBODY, SkippedTime, answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
     MILES,
@@ -63,9 +64,13 @@ from tests.unit.test_subagents_block import _Documents
 
 NOW = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 OTHER_ROOM = "g-other"
+_ROOMS = tuple(RoomFacts(PLATFORM, frozenset({room}), "unit", None, primary_id=room)
+               for room in (ROOM, OTHER_ROOM))
 PUBLIC = "https://nora.example"
 DOC_ID = "11111111-1111-1111-1111-111111111111"
 KEN = PersonRef(person_id="ken", name="Ken")
+#: Two rooms of one unit, neither of whose people are all known.
+BOTH_ROOMS = LineagePolicy(rooms=_ROOMS, _by_id={(PLATFORM, r.primary_id): r for r in _ROOMS})
 MEI = PersonRef(person_id="mei", name="Mei")
 
 
@@ -94,7 +99,8 @@ class _FakeWorker:
 def _room(conversation_id: str = ROOM, *, tagger: Any = MILES) -> Room:
     return Room(
         platform=PLATFORM, conversation_id=conversation_id,
-        roster_source=FakeRosterSource(groups={conversation_id: ()}), persons=_Persons(),
+        roster_source=FakeRosterSource(groups={conversation_id: (frozenset({"somebody"}),)}),
+        persons=_Persons(),
         tagger=tagger,
     )
 
@@ -127,7 +133,8 @@ class _Desk:
         if attach:
             self.desk.attach(self.worker)
         self.registry = ToolRegistry(
-            collaborators=ToolCollaborators(runtime=RuntimeDeps(subagent=self.desk))
+            collaborators=ToolCollaborators(
+                runtime=RuntimeDeps(subagent=self.desk), memory=MemoryDeps(lineage=BOTH_ROOMS))
         )
 
     def tools(self, conversation_id: str = ROOM, **kw: Any) -> dict[str, Any]:
@@ -169,7 +176,7 @@ async def test_create_writes_the_row_with_the_full_brief_and_the_turns_room_fact
         "deliverable": BRIEF["deliverable"],
         "decisions": [{"question": "keep the layout?", "answer": "rebuild it",
                        "by": "Miles Novak"}],
-        "inputs": ["inbox/sheets.zip"], "document_ids": [],
+        "inputs": ["inbox/sheets.zip"], "document_ids": [], "sources": None,
     }
     # and the worker was launched with the same typed brief and the same room
     (request,) = rig.worker.launched
@@ -414,6 +421,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     and the link the worker's document has survives R-100 into the sent text."""
     rig = _Rig(tmp_path)
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=rig.documents_store, records=_Rows(), media=_media(), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
         is_person=answering(lambda person_id: person_id == "miles"), public_url=PUBLIC,
@@ -428,7 +436,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     registry = ToolRegistry(
                 collaborators=ToolCollaborators(
                     conversation=ConversationDeps(documents=service),
-                    runtime=RuntimeDeps(subagent=desk),
+                    runtime=RuntimeDeps(subagent=desk), memory=MemoryDeps(lineage=BOTH_ROOMS),
                 ),
             )
 
@@ -464,7 +472,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
         f'id = "{ROOM}"\nlabel = "{ROOM}"\npersons = ["miles"]\n'
     )
     poller = ComputeJobPoller(
-        policy=load_policy(policy_file),
+        sending=ANYBODY, policy=load_policy(policy_file),
         store=desk._jobs, backends={SUBAGENT_KIND: backend}, speak=path.speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,

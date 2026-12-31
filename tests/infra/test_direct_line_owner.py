@@ -30,9 +30,6 @@ from tests.infra.test_direct_transcript import (
 )
 from tests.infra.test_direct_transcript import engine as engine
 from tests.infra.test_direct_transcript import world as world
-from tests.infra.test_proactive_claims import seed_due
-from tests.infra.test_proactive_pass import _SEND, ScriptedRunner, setup
-from tests.infra.test_retrieval_scope import DM, OTHER
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 T0 = 1_790_000_000_000
@@ -90,18 +87,6 @@ async def test_noras_direct_send_records_who_holds_the_address_it_went_to(
     assert await handle.deliverer.deliver("Generated reply", source=audience) is True
 
     assert await _owner(engine, await _only_row(engine)) == "p1"
-
-
-async def test_a_proactive_message_records_who_holds_its_direct_address(scenario):
-    await seed_due(scenario, origin_room=None, owed_to=OTHER)
-    poller, sender, _ = setup(scenario, ScriptedRunner((_SEND,)))
-
-    await poller.poll()
-
-    async with scenario.engine.connect() as conn:
-        owners = (await conn.execute(sa.select(MESSAGES.c.direct_owner).where(
-            MESSAGES.c.is_nora == 1, MESSAGES.c.conversation_id == DM))).scalars().all()
-    assert sender.sent and owners == [OTHER]
 
 
 async def test_whatsapp_phone_and_lid_forms_record_the_same_owner(engine, world):

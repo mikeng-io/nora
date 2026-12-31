@@ -9,7 +9,6 @@ from datetime import datetime
 
 from nora.memory.app.member_reads import Walk
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.member_scope import place_room
 from nora.memory.domain.query_engine import GraphEdge, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 from nora.memory.domain.threads import (
@@ -74,7 +73,7 @@ async def with_matters(
         over = {
             matter.graph_id: matter for row in rows for matter in shape.inside(row, now)
             if matter.graph_id not in known and (
-                room is None or place_room(read.scope, matter.origin_room or "") == (room, None))}
+                room is None or read.scope.known.get(matter.origin_room or "") == room)}
         if not over:
             break
         rows = (*rows, *over.values())

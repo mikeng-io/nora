@@ -18,6 +18,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.catalog.model import TOOL_CLASSES, NativeTool
 from nora.agent.dreamer import RegistryToolSource
+from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import MUSIC_TOOLS, PASS_CLASSES, ToolScope
@@ -30,16 +31,16 @@ from nora.agent.tool_deps import (
     ToolCollaborators,
 )
 from nora.app.composition_readers import scope_home_rooms
-from nora.app.documents_service import DocumentService, rooms_named
+from nora.app.documents_service import DocumentService
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.computer.wire import _computer_scope_resolver
 from nora.doctrine.loader import DoctrineStore
-from nora.documents.wire import shared_document_room
+from nora.documents.wire import ClearedReaders
 from nora.domain.computer import ComputerToolSettings
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
+from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import check_unavailable
 from nora.domain.models import PersonRef
 from nora.domain.social_actions import WriteCap
@@ -262,6 +263,17 @@ async def test_in_a_replay_every_tool_that_cannot_answer_as_of_then_is_unavailab
         assert answer["status"] == "unavailable", tool.tool_name
 
 
+def _cleared(policy: Policy, persons: Persons) -> ClearedReaders:
+    access = IdentityAccess.for_files(persons, policy)
+
+    async def who_is_there(platform: str, room: str) -> LiveRoom:
+        held = policy.conversation(platform, room)
+        return LiveRoom(held.persons or frozenset() if held is not None else frozenset())
+
+    return ClearedReaders(access, LineagePolicy.from_policy(policy, access=access),
+                          who_is_there=who_is_there)
+
+
 async def _two_people_with_documents() -> SimpleNamespace:
     """Two people, each with a private room and a shared room, and one document in every room."""
     people = {ALICE: PersonRef(ALICE, "Alice"), BOB: PersonRef(BOB, "Bob")}
@@ -283,16 +295,11 @@ async def _two_people_with_documents() -> SimpleNamespace:
 
     doc_store = FakeDocumentStore()
 
-    async def named(person_id: str) -> frozenset[tuple[str, str]]:
-        return rooms_named(policy, person_id)
-
     doc_service = DocumentService(
         store=doc_store, records=FakeRecordStore(), media=FakeMediaObjectStore(), media_window=20,
         room_ids=lambda p, c: policy.conversation(p, c).ids if policy.conversation(p, c) else {c},
         is_person=answering(lambda pid: pid in people),
-        rooms_of=named,
-        shared_room=shared_document_room(
-            allowlist=policy, access=IdentityAccess.for_files(persons, policy)),
+        readers=_cleared(policy, persons),
         now_ms=lambda: int(NOW.timestamp() * 1000) - 1000,
     )
 

@@ -97,8 +97,8 @@ class Scenario:
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
             await conn.execute(sa.insert(MESSAGES).values(
-                graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
-                conversation_type="dm" if dm else "group",
+                graph_id=graph_id, unit=unit, platform=fields.pop("platform", "signal"),
+                conversation_id=room, conversation_type="dm" if dm else "group",
                 origin_room=fields.pop("origin_room", room),
                 sender_id=token, ts=int(at.timestamp() * 1000), occurred_at=at,
                 asserted_at=at, valid_from=at, person_id=person, identities=[person], body=body,

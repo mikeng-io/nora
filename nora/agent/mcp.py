@@ -13,7 +13,7 @@ from strands.types._events import ToolResultEvent
 from strands.types.tools import AgentTool
 
 from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
-from nora.memory import ActAuthority, ActEnvelope, Outcome, declare_act
+from nora.memory import ActAuthority, ActEnvelope, Outcome, declare_act, note_looked_up
 
 log = logging.getLogger("nora.agent.mcp")
 
@@ -116,6 +116,7 @@ class _AggregateBudgetedTool(AgentTool):
                                      "answer from what you already have."}],
             })
             return
+        note_looked_up(None)  # Somebody else's tool: `turn_recording.NOT_KNOWN`.
         async for event in stream_mounted(
             self._tool, tool_use, invocation_state, mount=self._mount,
             envelope=self._envelope, **kwargs,

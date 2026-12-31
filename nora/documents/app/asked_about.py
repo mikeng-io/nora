@@ -3,27 +3,23 @@ only a document of the portal room itself, since no other room's crosses into it
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from nora.agent.egress import released
 from nora.domain.asked_about import AboutReference, AskedAbout, short_name
-from nora.domain.documents import DocumentStore, DocumentSummary, RoomKey, may_read
+from nora.domain.documents import DocumentReaders, DocumentStore, DocumentSummary
 from nora.domain.lineage import PORTAL
-from nora.domain.managed import CheckResult
 from nora.domain.values import parse_uuid as _uuid
-
-#: The rooms that name a person; a `CheckResult` when that could not be asked.
-NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
 class AskedAboutDocuments:
     def __init__(
-        self, *, store: DocumentStore, named_rooms: NamedRooms,
+        self, *, store: DocumentStore, readers: DocumentReaders,
         screen: Callable[[str], str | None],
     ) -> None:
         self._store = store
         self._screen = screen
-        self._named_rooms = named_rooms
+        self._readers = readers
 
     async def names(
         self, viewer: str, about: frozenset[AboutReference], room: str | None = None,
@@ -55,17 +51,12 @@ class AskedAboutDocuments:
         if not asked:
             return {}
         found = {summary.id: summary for summary in await self._store.visible_among(
-            document_ids=frozenset(asked.values()), person_id=viewer,
-            rooms=await self._rooms(viewer))}
-        after = await self._rooms(viewer) if found else frozenset()
+            document_ids=frozenset(asked.values()), reader=await self._readers.oneself(viewer))}
+        if not found:
+            return {}
+        after = await self._readers.oneself(viewer)
         return {ref: summary for ref, key in asked.items()
-                if (summary := found.get(key)) is not None and may_read(summary, viewer, after)}
-
-    async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
-        rooms = await self._named_rooms(viewer)
-        if isinstance(rooms, CheckResult):
-            raise LookupError("the rooms naming a person are unavailable")
-        return rooms
+                if (summary := found.get(key)) is not None and after.may_read(summary)}
 
 
 def _belongs(summary: DocumentSummary, viewer: str, room: str) -> bool:

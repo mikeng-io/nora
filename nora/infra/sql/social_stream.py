@@ -540,9 +540,9 @@ class SqlSocialStreamStore(SocialItemWrites):
     # -- the reader: `social_read` (§6) ----------------------------------------
 
     async def items_of(
-        self, *, persons: Sequence[str], start: datetime, end: datetime, limit: int,
+        self, *, unit: str, persons: Sequence[str], start: datetime, end: datetime, limit: int,
     ) -> list[RecordedItem]:
-        """Visible social items in the interval, with current place, counts and scoped readings."""
+        """Social items of `unit` that are visible, with place, counts and scoped readings."""
         if not persons:
             return []
         i = SOCIAL_ITEM
@@ -554,7 +554,7 @@ class SqlSocialStreamStore(SocialItemWrites):
                 i.c.caption, current_place(i).label("location"), i.c.media_ref, i.c.unit,
             )
             .where(
-                *self._readable(), i.c.person.in_(sorted(set(persons))),
+                *self._readable(), i.c.unit == unit, i.c.person.in_(sorted(set(persons))),
                 i.c.taken_at >= start, i.c.taken_at < end,
             )
             .order_by(i.c.taken_at.desc(), i.c.id.desc())

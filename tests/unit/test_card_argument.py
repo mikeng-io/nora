@@ -34,6 +34,7 @@ from nora.memory.domain.threads import parse_address
 from nora.obs.metrics import Metrics
 from nora.platform.portal import PortalSurface
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import answering
 from tests.unit.test_card_checker import block, card
 from tests.unit.test_documents_service import _Transcript
@@ -71,6 +72,7 @@ class Turn:
     def __init__(self, *, down: bool = False, content_checks: bool = True) -> None:
         self.records, self.documents = _Records(), FakeDocumentStore()
         self.ground = DocumentService(
+            readers=FakeDocumentReaders(),
             store=self.documents, records=_Transcript({ADA: [[PHOTO]]}, fail=down),  # type: ignore[arg-type]
             media=FakeMediaObjectStore(), media_window=60,
             room_ids=lambda _platform, cid: frozenset({cid}),

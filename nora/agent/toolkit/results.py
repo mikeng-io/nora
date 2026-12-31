@@ -43,8 +43,12 @@ NO_LONGER_ALLOWED = (
     "End the turn."
 )
 ACCESS_NOT_TOLD = (
-    "Whether this person may be answered here cannot be checked now, so nothing was sent. "
-    "End the turn."
+    "Whether this may be sent here cannot be checked now, so nothing was sent. End the turn."
+)
+#: What a send was stopped for when somebody there may not know what the turn was shown.
+NOT_FOR_ALL_HERE = (
+    "Nothing was sent, and nothing you write in this turn can be sent here any more. End the turn. "
+    "Do not say so anywhere."
 )
 
 #: The end of a pass that acted for nobody else: whatever was to be sent, no other way is tried.

@@ -30,6 +30,7 @@ from nora.memory.app.act_scope import (
     remember_own_draft,
     remember_own_note,
 )
+from nora.memory.app.pass_sources import note_sources
 from nora.memory.domain import comes_back
 from nora.memory.domain.authored_output import HEARD_BY, is_send
 from nora.memory.domain.events import Event, event_in_span
@@ -508,6 +509,7 @@ def _guarded(
     row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str], said: str,
 ) -> tuple[str, str]:
     """The marks of a row whose words are shown here, and note what of them may go nowhere else."""
+    note_sources(row.made_from)
     words = (*text_fragments(row.content), render_graph_content(row.content), said)
     _keep_in_portal(room, words)
     private = origin_marker(row, room, dm_rooms)
@@ -607,6 +609,8 @@ def _line(
             parts.append("No record closed this intention")
         else:
             value = render_graph_content(ref.content, now)
+            if value:
+                note_sources(ref.made_from)
             private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
             _keep_in_portal(room, (*text_fragments(ref.content), value))
             if value and (private_ref or not may_disclose(ref.exposure, room.location)):

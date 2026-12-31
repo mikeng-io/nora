@@ -9,12 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from nora.agent.clearance import Readers
 from nora.agent.whereis import Circle
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.ports import SendResult
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import pass_shown, seed_pass_shown
+from nora.memory import note_sources
 from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
@@ -28,10 +29,8 @@ from tests.infra.test_proactive_pass import (
     _group_with_roster,
     setup,
 )
-from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_situation_staleness import refuse_count
-from tests.infra.test_unfinished_reminders import _withdraw
 from tests.unit.test_cognition_observability import traced_spans as traced_spans
 
 STRANGER = "generated-stranger"
@@ -145,12 +144,10 @@ async def test_a_reminder_waits_when_only_what_it_rests_on_is_hidden_from_who_jo
 
 @pytest.mark.parametrize(("first", "members", "waits"), [
     pytest.param((), JOINED, False, id="joined, and all of it is the room's own"),
-    pytest.param((_between(lambda: seed_pass_shown(("generated-unknown",))),), JOINED, True,
-                 id="joined, and a row that was shown is not found"),
-    pytest.param((("member_list", {}),), JOINED, True,
-                 id="joined after a tool answered for who was here"),
-    pytest.param((_between(lambda: pass_shown().clear()),), JOINED, True,
-                 id="joined, and what was shown is not known"),
+    pytest.param((_between(lambda: note_sources(None)),), JOINED, True,
+                 id="joined, and something shown does not say its sources"),
+    pytest.param((("member_list", {}),), JOINED, False,
+                 id="joined after she asked who is here, which is the room's own"),
     pytest.param((), (), True, id="nobody listed"),
     pytest.param((), None, True, id="members unread"),
 ])
@@ -165,19 +162,6 @@ async def test_what_everybody_in_the_room_may_hear_waits_only_when_who_hears_wha
         await _assert_held(scenario, poller, sender)
     else:
         assert sender.texts == ["Generated reminder"]
-
-
-async def test_a_row_withdrawn_from_everybody_does_not_make_a_reminder_wait(scenario):
-    scenario, roster = await _world(scenario)
-    await scenario.item("withdrawn", body="Generated item")
-    runner = _Turn((
-        _between(lambda: seed_pass_shown(("withdrawn",))),
-        _between(lambda: _withdraw(scenario, "withdrawn")),
-        _between(lambda: _enter(roster, JOINED)), _SEND,
-    ))
-    poller, sender, _ = _setup(scenario, runner, roster)
-    await poller.look(UNIT)
-    assert sender.texts == ["Generated reminder"]
 
 
 @pytest.mark.parametrize("listed", [frozenset({OTHER, PERSON}), None],
@@ -199,21 +183,15 @@ async def test_a_reminder_waits_when_the_rooms_own_list_changes_with_who_is_in_i
     await _assert_held(scenario, poller, sender)
 
 
-@pytest.mark.parametrize(("room", "reads"), [("group", 2), ("dm", 0)])
-async def test_an_unchanged_room_costs_one_more_member_read_and_hears_its_reminder(
-    scenario, room, reads,
-):
+async def test_an_unchanged_room_costs_one_more_member_read_and_hears_its_reminder(scenario):
     scenario, roster = _group_with_roster(scenario, (OTHER,), listed=frozenset({OTHER}))
-    where = {"lineage": _lineage("place")} if room == "group" else {
-        "origin_room": None, "owed_to": OTHER}
-    await seed_due(scenario, **where)
-    runner = _Turn((("member_list", {}), _SEND) if room == "group" else (_SEND,))
+    await seed_due(scenario, lineage=_lineage("place"))
+    runner = _Turn((("member_list", {}), _SEND))
     poller, sender, _ = _setup(scenario, runner, roster)
     await poller.look(UNIT)
     [(target, text)] = sender.sent
-    assert (target.conversation_id, text) == (ROOM if room == "group" else DM,
-                                              "Generated reminder")
-    assert len(roster.calls) == reads
+    assert (target.conversation_id, text) == (ROOM, "Generated reminder")
+    assert len(roster.calls) == 2
 
 
 @pytest.mark.parametrize("heads_up", [False, True], ids=["an answer", "a heads-up"])
@@ -294,15 +272,18 @@ async def test_a_poll_waits_as_words_do(scenario):
     await _assert_held(scenario, poller, sender)
 
 
-async def test_a_room_whose_new_view_cannot_be_read_hears_nothing(scenario):
+async def test_a_room_whose_new_view_cannot_be_read_hears_nothing(scenario, monkeypatch):
     scenario, roster = await _world(scenario)
-    with contextlib.ExitStack() as broken:
-        def change():
-            _enter(roster, JOINED)
-            broken.enter_context(refuse_count(scenario.engine, "pg_current_snapshot"))
 
-        poller, sender, _ = _setup(scenario, _Turn((_between(change), _SEND)), roster)
-        await poller.look(UNIT)
+    async def refuses(*_asked):
+        raise OSError("generated outage")
+
+    def change():
+        _enter(roster, JOINED)
+        monkeypatch.setattr(Readers, "clearance_for", refuses)
+
+    poller, sender, _ = _setup(scenario, _Turn((_between(change), _SEND)), roster)
+    await poller.look(UNIT)
     await _assert_held(scenario, poller, sender)
 
 

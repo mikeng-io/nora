@@ -32,6 +32,7 @@ from nora.testing.managed import (
 )
 from nora.testing.records import FakeRecordStore
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import ANYBODY
 from tests.unit.test_fire_path import T0, _job_occasion
 
 _M_FIRE_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "conv-1"))
@@ -73,7 +74,7 @@ async def _managed_fire_path(
             sender_name="Generated Platform Name", timestamp=i,
             body=f"generated m{i}", raw={}))
     return FirePath(
-        persons=Persons(by_person={}, index={}),   # unused under managed
+        sending=ANYBODY, persons=Persons(by_person={}, index={}),   # unused under managed
         records=store,
         doctrine_store=None, metrics=Metrics(),                     # type: ignore[arg-type]
         runner=None, adapters={}, registry=None,                    # type: ignore[arg-type]

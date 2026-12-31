@@ -1,7 +1,7 @@
 """Check before resolving unique room images to hashes, then recheck so stored bytes match the
 verdict. Checker failure is unavailable. Reject images without room provenance and revisions from
-other rooms. Read against current policy so removals revoke access. Wildcard rooms name nobody,
-leaving only creator access."""
+other rooms. Who may read is asked for each read, so whoever left reads nothing; a revision keeps
+what its pass looked into, and is refused where a reader may not know it."""
 
 from __future__ import annotations
 
@@ -22,19 +22,19 @@ from nora.documents.drawn import as_drawn
 from nora.domain.documents import (
     DOCUMENT_STATES,
     DocumentAuthority,
+    DocumentReaders,
     DocumentState,
     DocumentStore,
     RevisionIn,
-    RoomKey,
     StoredDocument,
     handle_of,
     is_handle,
-    may_read,
+    joined_sources,
 )
-from nora.domain.lineage import room_key
+from nora.domain.lineage import Lineage, room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.domain.quote_window import nothing_closed
-from nora.memory import ActAuthority, EffectRecorder, Outcome
+from nora.memory import ActAuthority, EffectRecorder, Outcome, looked_into, note_sources
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -94,17 +94,6 @@ class StateResult:
     note: str = ""
 
 
-def rooms_named(policy: Policy, person_id: str) -> frozenset[RoomKey]:
-    """Every `(platform, conversation_id)` whose room names `person_id` in the file, every id a
-    room answers to included. A `"*"` room is left out: it names nobody."""
-    return frozenset(
-        (convo.platform, cid)
-        for convo in policy.rooms()
-        if convo.persons is not None and person_id in convo.persons
-        for cid in convo.ids
-    )
-
-
 def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
     """Return the policy label or an empty string when no allowed room matches."""
     for convo in policy.rooms():
@@ -133,29 +122,24 @@ class DocumentService:
         records: RecordStore,
         media: MediaObjectStore,
         media_window: int,
+        readers: DocumentReaders,
         room_ids: Callable[[str, str], frozenset[str]],
         is_person: Callable[[str], Awaitable[bool]],
         new_id: Callable[[], UUID] = uuid4,
         now_ms: Callable[[], int] = _wall_ms,
         public_url: str = "",
         place_locator: PlaceLocator | None = None,
-        # The rooms naming a person, from the selected identity authority (policy.toml or the
-        # managed grants); a raise is `unavailable`. `None` names nothing, so a document is
-        # read by its creator alone (8765_44827).
-        rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
         content_checks: bool = True,
-        shared_room: Callable[[str, str, str], Awaitable[bool]] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
         writes: EffectRecorder | None = None,
         room_unit: Callable[[str, str], str | None] | None = None,
     ) -> None:
         self._autonomous_screen = autonomous_screen
-        self._shared_room = shared_room
         self._content_checks = content_checks
         self._store = store
         self._writes = writes
         self._room_unit = room_unit
-        self._rooms_of = rooms_of
+        self._readers = readers
         self._records = records
         self._media = media
         self._window = media_window
@@ -163,7 +147,7 @@ class DocumentService:
         # is one room, for reading its pictures and for revising its own document.
         self._room_ids = room_ids
         # Whether `person_id` is a resolved, known person. `created_by` decides who may
-        # read a document in a room that does not name them, so a raw platform id that
+        # read a document in a room that names nobody, so a raw platform id that
         # happens to equal a real person id must never reach it.
         self._is_person = is_person
         self._new_id = new_id
@@ -195,7 +179,8 @@ class DocumentService:
             return None
         try:
             current = await self._store.get(document_id=document_id)
-            named = await self._named(person_id)
+            open_here = current is not None and (await self._readers.in_room(
+                platform, conversation_id, person_id)).may_read(current.summary)
         except Exception as exc:  # noqa: BLE001 - the write reports a store or authority that is down
             log.warning("document target preflight failed: %s", type(exc).__name__)
             return None
@@ -204,7 +189,7 @@ class DocumentService:
             current is None
             or current.summary.platform != platform
             or current.summary.conversation_id not in here
-            or not may_read(current.summary, person_id, named)
+            or not open_here
         ):
             return _no_such_document()
         if current.summary.state != "active":
@@ -226,17 +211,6 @@ class DocumentService:
         from the tool."""
         return catalog_prompt()
 
-    async def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
-        """Without a requester or policy, no room grants access beyond creator rights."""
-        if isinstance(person_id, DocumentAuthority):
-            if self._shared_room is None:
-                return frozenset()
-            return frozenset([(p, c) for p, c in person_id.rooms
-                              if await self._shared_room(person_id.unit, p, c)])
-        if self._rooms_of is None or person_id is None:
-            return frozenset()
-        return await self._rooms_of(person_id)
-
     async def _in_room(
         self,
         *,
@@ -246,11 +220,11 @@ class DocumentService:
         handle: str,
         person_id: str | DocumentAuthority | None,
     ) -> StoredDocument | None:
-        """Resolve readable room IDs or unique 12-hex handles across all states, else None."""
+        """The one open here by id or unique handle, else None; raises where nobody could tell."""
         here = self._room_ids(platform, conversation_id) | {conversation_id}
-        named = await self._named(person_id)
+        reader = await self._readers.in_room(platform, conversation_id, person_id)
         if (isinstance(person_id, DocumentAuthority) and person_id.read_only
-                and (platform, conversation_id) not in named):
+                and (platform, conversation_id) not in reader.places):
             raise PermissionError("Shared document authority is unavailable")
         current: StoredDocument | None = None
         if document_id is not None:
@@ -260,14 +234,14 @@ class DocumentService:
                 d
                 for d in await self._store.find_by_handle(handle=handle)
                 if d.summary.platform == platform and d.summary.conversation_id in here
-                and may_read(d.summary, person_id, named)
+                and reader.may_read(d.summary)
             ]
             current = mine[0] if len(mine) == 1 else None  # two is never picked
         if (
             current is None
             or current.summary.platform != platform
             or current.summary.conversation_id not in here
-            or not may_read(current.summary, person_id, named)
+            or not reader.may_read(current.summary)
         ):
             return None
         if (isinstance(person_id, DocumentAuthority) and person_id.as_of_ms is not None
@@ -293,6 +267,8 @@ class DocumentService:
                 self._autonomous_screen and self._autonomous_screen(said)
             ) for said in (current.text, marks_apart(current.spec))):
                 return None
+        room = (current.summary.platform, current.summary.conversation_id)
+        note_sources(Lineage.from_json(joined_sources(room, *current.summary.sources)))
         return current
 
     async def read(
@@ -420,21 +396,11 @@ class DocumentService:
             judge=lambda result: Outcome("done" if succeeded(result) else "failed"),
         )
 
-    async def _fresh_id(self, platform: str, conversation_id: str, person_id: str) -> UUID:
-        """Reserve handles across all states because deleted documents can be restored."""
-        rooms = frozenset(
-            (platform, cid)
-            for cid in self._room_ids(platform, conversation_id) | {conversation_id}
-        )
-
-        def _reads(d: StoredDocument) -> bool:
-            s = d.summary
-            return s.created_by == person_id or (s.platform, s.conversation_id) in rooms
-
+    async def _fresh_id(self) -> UUID:
+        """An id whose handle no document has in any state, because deleted ones can be restored."""
         candidate = self._new_id()
         for _ in range(_HANDLE_TRIES - 1):
-            found = await self._store.find_by_handle(handle=handle_of(candidate))
-            if not any(_reads(d) for d in found):
+            if not await self._store.find_by_handle(handle=handle_of(candidate)):
                 break
             candidate = self._new_id()
         return candidate
@@ -482,7 +448,8 @@ class DocumentService:
         if (
             document_id is None
             or not person_id.evidence
-            or (platform, conversation_id) not in await self._named(person_id)
+            or (platform, conversation_id) not in (await self._readers.in_room(
+                platform, conversation_id, person_id)).places
         ):
             return _no_such_document()
         current = await self._in_room(
@@ -565,7 +532,8 @@ class DocumentService:
             current is None
             or current.summary.platform != platform
             or current.summary.conversation_id not in here
-            or not may_read(current.summary, person_id, await self._named(person_id))
+            or not (await self._readers.in_room(
+                platform, conversation_id, person_id)).may_read(current.summary)
         ):
             return _no_such_document()
         if current.summary.state != "active":
@@ -579,6 +547,13 @@ class DocumentService:
                 ),
             )
         return current
+
+    @staticmethod
+    def _sources(platform: str, conversation_id: str, *before: Any) -> list[Any]:
+        """What a new revision is made from: all this pass looked into, and what it changes."""
+        seen = looked_into()
+        return joined_sources(
+            (platform, conversation_id), None if seen is None else seen.to_json(), *before)
 
     async def _persist(
         self,
@@ -595,7 +570,11 @@ class DocumentService:
             if document_id is None:
                 if not isinstance(person_id, str):
                     return _no_such_document()
-                new_id = await self._fresh_id(platform, conversation_id, person_id)
+                revision = replace(revision, sources=self._sources(platform, conversation_id))
+                if not await self._readers.cleared(
+                        platform, conversation_id, person_id, None, revision.sources):
+                    return _closed_to_a_reader()
+                new_id = await self._fresh_id()
                 made = await self._write(
                     new_id, platform, conversation_id, person_id,
                     lambda: self._store.create(
@@ -609,6 +588,11 @@ class DocumentService:
             )
             if isinstance(current, PublishResult):
                 return current
+            revision = replace(revision, sources=self._sources(
+                platform, conversation_id, current.summary.sources[-1]))
+            if not await self._readers.cleared(
+                    platform, conversation_id, person_id, current.summary, revision.sources):
+                return _closed_to_a_reader()
             stored = await self._write(
                 document_id, platform, conversation_id,
                 person_id if isinstance(person_id, str) else None,
@@ -744,6 +728,12 @@ def _no_such_document() -> PublishResult:
     )
 
 
+def _closed_to_a_reader() -> PublishResult:
+    return PublishResult("refused", findings=(Finding(
+        "", "closed_to_a_reader",
+        "somebody who may read this document may not know everything it was made from"),))
+
+
 def _not_active(state: str) -> PublishResult:
     return PublishResult(
         "refused",
@@ -764,5 +754,4 @@ __all__ = [
     "StateResult",
     "primary_room",
     "room_label",
-    "rooms_named",
 ]

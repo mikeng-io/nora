@@ -17,7 +17,10 @@ from unittest.mock import AsyncMock
 import discord
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from nora.agent.before_sending import BeforeSending
+from nora.agent.room import Room
 from nora.app.otp import OtpService
+from nora.domain.clearance import Clearance, for_nobody
 from nora.domain.managed import (
     ManagedAccount,
     ManagedError,
@@ -681,3 +684,31 @@ def limits_end_once(monkeypatch: Any, module: Any, there: asyncio.Event) -> list
     monkeypatch.setattr(module, "asyncio", SimpleNamespace(
         **{**vars(asyncio), "timeout": limited, "wait_for": wait_for}))
     return asked
+
+
+class _AnybodyMayKnow:
+    """Stands for `BeforeSending` where a test is not about who may know what is sent."""
+
+    async def here(self, *_: Any, **__: Any) -> str:
+        return "open"
+
+    async def there(self, *_: Any, **__: Any) -> str:
+        return "open"
+
+    async def who_is_there(self, room: Any) -> Any:
+        return (await room.scope()).live()
+
+
+ANYBODY: Any = _AnybodyMayKnow()
+
+
+def opens(*rooms: str) -> Clearance:
+    """A clearance for whom these group rooms are open, and what is the unit's."""
+    return for_nobody(frozenset(rooms))
+
+
+def asks_clearance(at: Any, lineage: Any) -> BeforeSending:
+    """The real question, about rooms whose people `at` knows: its `access` and its `rosters`."""
+    return BeforeSending(at.access, lineage, lambda platform, chat: Room(
+        platform=platform, conversation_id=chat, access=at.access,
+        roster_source=at.rosters.get(platform)))

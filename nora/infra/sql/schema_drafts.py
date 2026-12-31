@@ -22,6 +22,8 @@ DRAFTS = sa.Table(
     sa.Column("platform", sa.Text, nullable=False),
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("body", sa.Text, nullable=False),
+    # What Nora had looked up for the words, asked about again when they go; empty is not known.
+    sa.Column("sources", pg.JSONB(none_as_null=True)),
     sa.Column("made_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("open_until", sa.DateTime(timezone=True), nullable=False),
     sa.Column("state", sa.Text, nullable=False, server_default="waiting"),

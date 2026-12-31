@@ -229,6 +229,9 @@ class ComputerContextReader:
                           for s in lapsed_rows[caps.max_lapsed_sessions:]))
         tasks: tuple[TaskLine, ...] | None = None
         tabs: tuple[TabLine, ...] | None = None
+        of = {room for event in rows for room in row_rooms(event)}
+        of |= {room for held in (*open_rows, *lapsed_rows) for room in row_rooms(held)}
+        of |= {room for task in task_rows for room in task_rooms(task.origin)}
         tabs_unavailable = False
         if self._room_tasks is not None and not tasks_unavailable:
             try:
@@ -243,14 +246,8 @@ class ComputerContextReader:
                 log.exception("computer tasks read failed")
                 tasks = None
                 tasks_unavailable = True
-        instances: dict[str, str | None] = {}
         instance_read = getattr(self._runtime, "instance", None)
-        if instance_read is not None:
-            for scope in work.scopes:
-                try:
-                    instances[scope] = await instance_read(scope)
-                except Exception:  # noqa: BLE001 - an unreadable identity is absent, never raised
-                    instances[scope] = None
+        instances = await _instances(instance_read, work)
         if self._tabs is not None:
             try:
                 tab_rows = work.kept(await self._tabs.for_rooms(**within, limit=8),
@@ -299,6 +296,7 @@ class ComputerContextReader:
                     )
 
                 tabs = tuple(_line(t) for t in tab_rows)
+                of |= {room for t in tab_rows for room in t.rooms}
             except Exception:
                 log.exception("browser tabs read failed")
                 tabs = None
@@ -316,7 +314,19 @@ class ComputerContextReader:
             instance=instances.get(work.own), state_at=machine.read_at,
             revision=self._revisions[room],
             machine_read=state is not None, machine_shared=machine.shared, unread=work.unread,
+            rooms=frozenset(of),
         )
+
+
+async def _instances(read: Any, work: OpenWork) -> dict[str, str | None]:
+    """Which machine each computer of `work` runs on now; None where that could not be read."""
+    found: dict[str, str | None] = {}
+    for scope in work.scopes if read is not None else ():
+        try:
+            found[scope] = await read(scope)
+        except Exception:  # noqa: BLE001 - an unreadable identity is absent, never raised
+            found[scope] = None
+    return found
 
 
 def _perhaps_more(now: datetime, caps: ComputerContextCaps) -> ComputerView:

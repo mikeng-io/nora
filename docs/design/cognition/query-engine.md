@@ -42,7 +42,7 @@ chooses or widens its authority.
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person, under the whole rule of [who may see a claim about them](claims.md#disputes-deletion-and-decay), its sources and counts included | a signed-in person, through [Nora's API](../api/README.md) |
-| **member** | for one signed-in person, what [Clearance](../system/read-path.md#four-clearances) gives them for oneself: the rooms they may view, and their own direct rooms while they are allowed `direct`. This page is stricter in one thing: never another person's facts, traits or guesses | the same |
+| **member** | for one signed-in person, what [Clearance](../system/read-path.md#four-clearances) gives them for oneself, which is what their private chat with Nora may show them. A page is stricter in a few things, below, and none of them says who may know something | the same |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
@@ -54,29 +54,25 @@ chooses or widens its authority.
   exchanges only from rooms known not to be direct; a room it cannot place is
   refused. A wake of a direct room's own changes, or a review of its own rows,
   reads that room as its holder would.
-- **The member authority shows only what it can establish.** A limit it cannot
-  decide leaves the row out; a verdict it cannot reach makes the read unavailable
-  ([access](../identity/access.md#outcomes)). It shows a row only when each room
-  the row rests on is recorded in full, platform and id, and known in the unit.
-- Member never lets a row out of a direct room: what a direct room contributed
-  reaches its holder alone, while they are allowed `direct`
-  ([direct messages](../identity/direct-messages.md#ownership)), as it does under the
-  audience authority. A row drawn from their direct rooms and from rooms
-  they may view is shown to them alone.
-- A row drawn from several rooms is shown to a member who may view every one of
-  them: each part of its evidence was said to that member already
-  ([boundaries](boundaries.md#scope)). That,
-  and any other limit that needs a room's roster, is decided from a roster read
-  without waiting on a writer ([cost](../api/conventions.md#what-a-request-may-cost)).
-  A room with no recorded roster leaves the row out; a roster that is stale, partial
-  or could not be read makes the read unavailable
-  ([roster synchronisation](../identity/registration.md#roster-synchronisation),
-  [answers](../api/conventions.md#answers)).
-- A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, any situation, a
-  [sighting](../media/recognition.md#in-the-graph) and a learned skill are judged by their
-  evidence alone. A lesson is the operator's
-  ([contracts](../api/contracts.md#reading)).
+- **The member authority asks Clearance, and has no rule of its own.** The rows are searched for within
+  the viewer's clearance, and each row and each line found is asked about again: a page and the private chat
+  give one answer about everything Nora holds, whether it was said, seen, posted, played or
+  is where somebody was. What was held of somebody before they joined is closed to them here as there.
+- **Closed reads like absent, and unread is said.** Where nobody could look who is in a room or what the viewer
+  may use, the whole read is unavailable, and so is the notice of a change. Where only who shares where
+  they are, or who an acquaintance is, could not be looked at, it is unavailable for what might be
+  the viewer's to see, and says nothing of what is closed to them anyway
+  ([access](../identity/access.md#outcomes)).
+- Clearance goes by a list of who is in a room that is read without waiting on a writer
+  ([cost](../api/conventions.md#what-a-request-may-cost)).
+- **A change is told to whoever may be shown the row**, as it was or as it is: the notice carries what
+  Clearance asks of a row and no words, and the same clearance decides it. A viewer whose clearance has
+  become narrower is told so, and lets go of what they hold.
+- **What a page leaves out, whoever may know it.** A fact, trait or guess about a person other than the viewer never
+  passes for a member, even when it is also about them: its subject reads it under You. One about no
+  person, any situation and a learned skill are judged by their evidence alone. A
+  [sighting](../media/recognition.md#in-the-graph) is told beside its picture and is no row. A lesson is
+  the operator's ([contracts](../api/contracts.md#reading)).
 - Member passes only external and location rows. A [deed](observation.md#deeds)
   stays internal: its account, its sentence, outcome and time, is read apart under
   the same room limits, and the deed row never leaves the read. So does a learned
@@ -84,10 +80,10 @@ chooses or widens its authority.
   [account](../agent/skills.md#what-people-read-of-her) needs each of them, and any
   message that taught it, to be within those limits too.
 - A member's **range** is one operation: the items, aggregates, claims and
-  intentions of the rooms they may view and the roomless rows, newest first,
-  within a window of time. It walks one ordered path per room and per source
-  table, merged, and never sorts a room's history. Each candidate is confirmed
-  under the member rule before it is admitted, so a row they may not see never
+  intentions of the rooms in their clearance and the roomless rows, newest first,
+  within a window of time. It walks one ordered path per id of a room and per source
+  table, merged, and never sorts a room's history. Clearance is asked about each candidate
+  before it is admitted, so a row they may not see never
   takes a place on their page. The window has a maximum and each request a
   page, so the range never needs an unbounded slice of the unit's history
   ([cost](#cost)).

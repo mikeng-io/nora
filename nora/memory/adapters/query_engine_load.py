@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
 from itertools import batched, chain, groupby
 from time import monotonic
@@ -11,9 +11,11 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
+from nora.agent.social_read import location_shown
 from nora.domain.documents import handle_of
-from nora.domain.graph_registration import identities_column
+from nora.domain.graph_registration import identities_column, source_lineage
 from nora.domain.identity import room_handle, sender_handle
+from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -54,6 +56,7 @@ from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
     OccurrenceDelivery,
+    RetrievalScope,
     RetrievalUnavailableError,
     RetrievedEdge,
     RetrievedIdentity,
@@ -108,13 +111,21 @@ async def _selected_rows(
     return base, withheld_cause
 
 
+def _located(scope: RetrievalScope) -> Callable[[str], bool] | None:
+    """Of whom a place may be told here; None in a unit read, whose citing rows keep that limit."""
+    clearance = scope.clearance
+    if scope.whole_unit:
+        return None
+    return lambda person: clearance is not None and bool(location_shown(person, clearance))
+
+
 async def _load_rows(
     read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str], fan_out: int,
     call_bytes: int,
 ) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
-    target = None if audience.scope.whole_unit else audience.target
+    located = _located(audience.scope)
     base, withheld_cause = await _selected_rows(read, tuple(distances))
     linked, endpoints = await read_edges(read, tuple(base), (), load_fan_out=fan_out)
     if linked.status == "unavailable":
@@ -148,11 +159,9 @@ async def _load_rows(
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
         graph_id, image = row.graph_id, row.image or {}
-        if graph_id in documents:
-            document_id, _, description = documents[graph_id].partition(" ")
-            handle = handle_of(UUID(document_id))
-            image = {**image, "result": f"Your document {handle} {description}"}
-        image = {**image, **added.get(graph_id, {})}
+        if (document := documents.get(graph_id, {})) is None:
+            continue  # One that is closed here reads as none.
+        image = {**image, **document, **added.get(graph_id, {})}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
@@ -194,7 +203,7 @@ async def _load_rows(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _marked(_content(row.source, image, target, call_bytes), marks.get(graph_id))
+                _marked(_content(row.source, image, located, call_bytes), marks.get(graph_id))
                 if unavailable is None else None,
                 relations,
                 evidence,
@@ -225,6 +234,7 @@ async def _load_rows(
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
                 source_rooms=rooms_of(image), came_of=came_of.get(graph_id, ()),
+                made_from=_made_from(row, image),
             )
         )
     return tuple(rows)
@@ -357,16 +367,29 @@ async def _occurrence_deliveries(
     return result
 
 
-async def _document_entries(read: SqlGraphRead, base: Mapping[str, GraphRow]) -> dict[str, str]:
-    """Read only projections of outcomes already admitted on this graph snapshot."""
+async def _document_entries(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, dict[str, Any] | None]:
+    """What the outcomes admitted here that made a document say of it; None where it is closed."""
     outcomes = [key for key, row in base.items() if row.source == "nora_act_outcome"]
     if not outcomes or read._audience is None:
         return {}
-    search = GRAPH_SEARCH.c
-    return dict((await read._conn.execute(sa.select(search.graph_id, search.text).where(
+    search, clearance = GRAPH_SEARCH.c, read._audience.scope.clearance
+    found = await read._conn.execute(sa.select(
+        search.graph_id, search.text, search.lineage, search.origin_room,
+    ).where(
         search.unit == read.unit, search.graph_id.in_(outcomes),
         search.table_name == "nora_act_outcome", document_scope(read._time, read._audience.scope),
-    ))).all())
+    ))
+    told: dict[str, dict[str, Any] | None] = {}
+    for row in found:
+        document_id, _, description = row.text.partition(" ")
+        told[row.graph_id] = {
+            "result": f"Your document {handle_of(UUID(document_id))} {description}",
+            "lineage": row.lineage,
+        } if clearance is not None and clearance.permits(
+            row.lineage, origin=row.origin_room, source="document_revision") else None
+    return told
 
 
 def _answered_revision(image: Mapping[str, Any], covered: set[int]) -> int:
@@ -527,8 +550,24 @@ def _reference(
     content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(
         label, key, content, exposure=str(image.get("exposure", "internal")),
-        source_rooms=rooms_of(image),
+        source_rooms=rooms_of(image), made_from=_made_from(row, image),
     )
+
+
+def _made_from(row: GraphRow, image: Mapping[str, Any]) -> Lineage | None:
+    """What limits a row and all that is made from it; None where it says nothing of that."""
+    origin = cast(str | None, image.get("origin_room"))
+    lineage = Lineage.from_json(image.get("lineage"), origin=origin)
+    names = row.kind == "edge" or image.get("pointer_kind") is not None
+    if names and not lineage.sections:
+        return Lineage.of({ROW: ()})  # Whom or what it only names is no secret here.
+    if origin is not None:
+        lineage = lineage.union(Lineage.of({ROW: (message(origin),)}))
+    people = image.get("identities") or ()
+    return source_lineage(
+        row.source, origin=origin, lineage=lineage, unit_pass=False,
+        subject=people[0] if len(people) == 1 else None,
+        is_dm=image.get("conversation_type") == "dm") if row.source else lineage
 
 
 async def _current_grades(

@@ -74,12 +74,16 @@ def parse_lists(**raw: object) -> tuple[dict[str, tuple[str, ...]], str]:
     return out, ""
 
 
-def row_payload(checkpoint: Checkpoint | None, kept_files: tuple[str, ...]) -> dict[str, Any]:
+def row_payload(
+    checkpoint: Checkpoint | None, kept_files: tuple[str, ...], sources: Any = None,
+) -> dict[str, Any]:
     """The checkpoint as JSON-shaped data for `compute_jobs.checkpoint`: the worker's lists
     (lists, never tuples, so the row reads back the same from either store) and, written by
-    code, the kept files."""
+    code, the kept files and what the worker had looked into, as a record stores its sources."""
     out: dict[str, Any] = {s: list(checkpoint.section(s)) for s in SECTIONS} if checkpoint else {}
     out["kept_files"] = [f[:MAX_KEPT_CHARS] for f in kept_files[:MAX_KEPT_FILES]]
+    if sources is not None:
+        out["sources"] = sources
     return out
 
 

@@ -9,7 +9,8 @@ from datetime import datetime
 from math import sqrt
 from typing import Any, TypeVar
 
-from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.clearance import for_oneself
+from nora.domain.lineage import RenderRoom, RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
@@ -30,8 +31,6 @@ from nora.memory import (
     ReadOperation,
     ReadProjection,
     RetrievalUnavailableError,
-    decide_rooms,
-    full_room_refs,
 )
 from nora.testing.graph_member_read import FakeMemberRead
 
@@ -138,33 +137,26 @@ class FakeGraphQueryEngine:
             raise RetrievalUnavailableError("member_access_unavailable") from exc
         if isinstance(snapshot, CheckResult):
             raise RetrievalUnavailableError("member_access_unavailable")
-        known = full_room_refs(
-            RoomFacts(platform, frozenset({ref, *self._also_ids.get((platform, ref), ())}),
-                      owner, None, primary_id=ref)
-            for (platform, ref), owner in self._rooms.items() if owner == unit
-        )
-        direct = frozenset(room_key(*room) for room in self._direct_rooms
-                           if self._rooms.get(room) == unit)
-        readable = unit in snapshot.units
-        viewable = frozenset(
-            found for (platform, ref), owner in snapshot.room_units.items()
-            if owner == unit and readable and (found := known.get(room_key(platform, ref)))
-        )
+        def facts(room: tuple[str, str]) -> RoomFacts:
+            platform, ref = room
+            return RoomFacts(
+                platform, frozenset({ref, *self._also_ids.get(room, ())}), unit,
+                frozenset({viewer} if snapshot.room_units.get(room) == unit else ()),
+                primary_id=ref)
+
+        here = [room for room, owner in self._rooms.items() if owner == unit]
+        shared = tuple(facts(room) for room in here if room not in self._direct_rooms)
+        own = [facts(room) for room in here if room in self._direct_rooms
+               and self._holders.get(room) == viewer and unit in snapshot.direct_units]
+        known = {ref: room_key(room.platform, room.primary_id)
+                 for room in shared for ref in room.references}
         scope = MemberScope(
-            unit=unit, viewer=viewer, viewer_ids=frozenset({viewer}), rooms=viewable - direct,
-            direct=readable and unit in snapshot.direct_units, known=known,
-            direct_rooms=direct, own_rooms=frozenset(
-                room_key(*room) for room, holder in self._holders.items() if holder == viewer
-            ) & direct,
-        )
-        # What each room is comes from its recorded lines, hidden ones too, as in the engine.
-        recorded: dict[str, frozenset[str]] = {}
-        for version in self.versions:
-            row, said = version.row, (version.row.image or {}).get("conversation_type")
-            key = known.get(row.origin_room or "")
-            if row.unit == unit and row.source == "messages" and said in ("dm", "group") and key:
-                recorded[key] = recorded.get(key, frozenset()) | {str(said)}
-        scope = decide_rooms(scope, recorded)
+            unit=unit, viewer_ids=frozenset({viewer}), known=known,
+            clearance=for_oneself(
+                RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared, mode="on"),
+                viewer, frozenset[str]().union(*(room.references for room in own))),
+            viewed=frozenset(room_key(*room) for room in here
+                             if snapshot.room_units.get(room) == unit))
         rows = tuple(
             version.row for version in self.versions
             if version.row.unit == unit and version.superseded_at is None

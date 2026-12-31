@@ -12,6 +12,7 @@ from nora.agent.room import Room, RoomView
 from nora.agent.tool_deps import (
     ToolDeps,
     TurnDeps,
+    WhoseIsOpen,
 )
 from nora.agent.tools import build_tool_specs
 from nora.app.wake_floor import WakeRoomFloor
@@ -53,6 +54,7 @@ from nora.testing.statement_record import FakeStatementRecord
 
 @pytest.mark.parametrize("failed", [True, False])
 async def test_unwired_or_unreadable_never_means_idle(failed):
+    """Who is in the room was read or not; what they play cannot be read here at all."""
     person = PersonRef("generated", "Generated")
     persons = Persons({person.person_id: person}, {("signal", "member"): person.person_id})
     room = Room(
@@ -83,8 +85,7 @@ async def test_unwired_or_unreadable_never_means_idle(failed):
         result = await spec.call(names=["Generated"])
         assert result["status"] == "unavailable" and result["note"]
         assert metrics.get("nora_tool_calls_total", tool=spec.name, status="unavailable") == 1
-        if not failed:
-            assert (await spec.call(names=["unknown"]))["status"] == "nothing_found"
+        assert (await spec.call(names=["unknown"]))["status"] == "unavailable"
 
 
 def test_track_changes_share_one_listening_session():
@@ -102,23 +103,17 @@ def test_track_changes_share_one_listening_session():
     assert disposition("session_ended", sustained=True) == "ordinary"
 
 
-async def test_today_stops_at_now_and_dm_stops_at_the_asker():
+async def test_a_day_that_is_today_stops_at_now():
     now = datetime(2026, 2, 1, 4, tzinfo=UTC)
-    a, b = PersonRef("a", "Alpha"), PersonRef("b", "Beta")
-    room = SimpleNamespace(
-        tagger=a, platform="signal", scope=AsyncMock(return_value=RoomView(True, (a, b)))
-    )
-    activity = SimpleNamespace(
-        room_members=AsyncMock(return_value={"a", "b"}),
-        timeline=AsyncMock(return_value={"status": "ok"}),
-    )
+    view = RoomView(True, (PersonRef("a", "Alpha"),))
+    open_ = WhoseIsOpen("unit", view.people, for_nobody(frozenset()))
+    activity = SimpleNamespace(timeline=AsyncMock(return_value={"status": "ok"}))
     _, query = _activity_tools(
         SimpleNamespace(
-            room=room,
+            room=SimpleNamespace(platform="signal", scope=AsyncMock(return_value=view)),
             rooms=SimpleNamespace(activity=activity),
-            conversation_type="dm",
+            whose_is_open=AsyncMock(return_value=open_),
             bound_conversation_id="room",
-            _unit=lambda: "unit",
             now_fn=lambda: now,
             historical=False,
             metrics=Metrics(),
@@ -133,9 +128,9 @@ async def test_today_stops_at_now_and_dm_stops_at_the_asker():
         "room",
         datetime(2026, 1, 31, 16, tzinfo=UTC),
         now,
+        live=view.live(),
         historical=False,
     )
-    assert (await query(names=["Beta"], at=now.isoformat()))["status"] == "nothing_found"
     assert (await query(interval=["2026-02-01", "2026-02-01T14:00"]))["status"] == "unavailable"
     activity.timeline.assert_awaited_once()
 

@@ -149,7 +149,11 @@ sequenceDiagram
 
 - **Every way out does this**: a reply, a planned message, a relay, a draft, the result of a job, a file, a picture and what is said aloud in a
   room. An answer to somebody still there costs one read of who is there.
+- **What did not say where it is from was for those who were there.** Once somebody has joined, what was made with it is
+  not sent, for it cannot be asked about again.
 - **What goes to somebody outside**, a provider asked or a network posted to, has everybody as its readers.
+  [An answer under a public post](../social/README.md#public-summons) is made from that post, what stands under it and
+  what is looked up in public, with no room and no memory; a notice to a device carries no words.
 
 ## The guard
 
@@ -172,7 +176,8 @@ open room is its asker's: each such limit stands in the page of the part it is a
 ## What it rests on
 
 - **Sources.** Clearance can only be as right as the sources a record carries. Whatever Nora records keeps them, by
-  the [principles](../principles.md#who-may-know-what). One without any is a fault and is shown to nobody.
+  the [principles](../principles.md#who-may-know-what). What she did in a room, and what happened to the room itself, is from
+  that room like what was said there. One without any is a fault and is shown to nobody.
 - **Who somebody is, and who is in a room**, is [access](../identity/access.md).
 - **What may cross to another place when somebody asks** is in the [boundaries](../cognition/boundaries.md#scope). It is
   cleared for the readers there like everything else that is sent.

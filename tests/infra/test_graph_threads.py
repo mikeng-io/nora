@@ -1,7 +1,7 @@
 """Threads on real Postgres, written by the real writers and read under the member authority.
 
-A and B both view the group room, each holds a direct room, and only B views the hidden
-room. Every claim here is about what A is shown: what B's direct room adds changes nothing.
+A and B are both in the group room, each has a private chat with Nora, and only B is in the hidden
+room. Every claim here is about what A is shown: what B's private chat adds changes nothing.
 """
 
 from __future__ import annotations
@@ -40,18 +40,23 @@ from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.standings import StandingsOneByOne
-from tests.infra.managed_member_access import managed_member_access
+from tests.infra.managed_member_access import ScopeViews, managed_member_access
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
 from tests.infra.test_situation_staleness import intention
 
 A, B = "fixture-thread-a", "fixture-thread-b"
-DM_A = str(uuid5(NAMESPACE_DNS, "threads.direct.a"))
-DM_B = str(uuid5(NAMESPACE_DNS, "threads.direct.b"))
+#: Each one's private chat with Nora is addressed by who holds it.
+DM_A, DM_B = A, B
 CANARY = "CANARY_THREADS_7731"
 NOTE = "handoff_words_never_shown_4410"
 COORD = "22.3193, 114.1694"
 GROUP_KEY = f"signal:{ROOM}"
+
+
+def said_in(room: str) -> str:
+    """The room as what was said in it names it."""
+    return f"{'portal' if room in (DM_A, DM_B) else 'signal'}:{room}"
 
 
 class _Graph:
@@ -66,10 +71,12 @@ class _Graph:
         }
         self.calls = 0
         self.change_on: int | None = None
-        self.bindings, managed = managed_member_access(scenario.persons)
-        access = access or managed
+        policy = replace(scenario.policy, _primary=UNIT)
+        self.bindings, managed = managed_member_access(scenario.persons, policy=policy)
+        self.views = managed._authority = ScopeViews(self.scopes)
+        self.access = access = access or managed
         self.engine = graph_query_engine(
-            scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+            scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
             viewer_access=self.ask,
         )
         opened = self.engine.open_member
@@ -159,10 +166,10 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     people = {A: PersonRef(A, "A"), B: PersonRef(B, "B")}
     rooms = tuple(
         Conversation("signal", frozenset({key}), persons, primary_id=key, unit=UNIT)
-        for key, persons in ((ROOM, frozenset({A, B})), (OTHER_ROOM, frozenset({B})),
-                             (DM_A, frozenset({A})), (DM_B, frozenset({B})))
+        for key, persons in ((ROOM, frozenset({A, B})), (OTHER_ROOM, frozenset({B})))
     )
-    policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+    policy = Policy(rooms, _primary=UNIT,
+                    _by_id={("signal", room.primary_id): room for room in rooms})
     persons = Persons(people, {("signal", DM_A): A, ("signal", DM_B): B})
     scenario = Scenario(engine, persons, policy)
     try:
@@ -178,7 +185,8 @@ async def record_lines(
     """One recorded line per room, as every room Nora is in has: what tells what it is."""
     for room, person in {**shared, **(direct or {})}.items():
         await scenario.item(f"line:{room}", "Hello", room=room, person=person,
-                            dm=room in (direct or {}), origin_room=f"signal:{room}")
+                            dm=room in (direct or {}), origin_room=said_in(room),
+                            platform=said_in(room).split(":")[0])
 
 
 @dataclass
@@ -189,7 +197,7 @@ class _World:
 
     def context(self, room: str | None, *, wake: bool = False, pass_id: str = "pass") -> Any:  # noqa: S107
         # A pass names its room in full, as every live pass does since NOR-217.
-        full = f"signal:{room}" if room is not None else None
+        full = said_in(room) if room is not None else None
         return replace(CONTEXT, room=full, room_is_dm=room in (DM_A, DM_B), pass_id=pass_id,
                        **({"occasion": "wake", "writer": "reflection"} if wake else {}))
 
@@ -198,13 +206,15 @@ class _World:
         async with self.scenario.engine.connect() as conn:
             now = await conn.scalar(sa.select(sa.func.clock_timestamp()))
         await self.scenario.item(key, body, room=room, dm=room in (DM_A, DM_B), person=person,
-                                 exposure="external", at=now, origin_room=f"signal:{room}")
+                                 exposure="external", at=now, origin_room=said_in(room),
+                                 platform=said_in(room).split(":")[0])
         return key
 
     async def closable(self, room: str, person: str, **op: Any) -> str:
         """An intention done when `person` next speaks in `room`."""
         condition = {"form": "identity_event",
-                     "value": {"identity_id": person, "platform": "signal", "room": room}}
+                     "value": {"identity_id": person, "platform": said_in(room).split(":")[0],
+                               "room": room}}
         op.setdefault("deadline", (datetime.now(UTC) + timedelta(days=30)).isoformat())
         return await self.intention(room, condition=condition, **op)
 
@@ -318,19 +328,20 @@ async def test_nothing_from_another_persons_direct_room_changes_a_byte(world, sc
     before = (_dump(await reads.list_threads(A, unit=UNIT)),
               _dump(await reads.get_thread(A, thread_id=address), detail=True))
     await _private(world, keys["plan"])
+    await world.edge(keys["revised"], "claim:mixed", "rests_on")
     after = (_dump(await reads.list_threads(A, unit=UNIT)),
              _dump(await reads.get_thread(A, thread_id=address), detail=True))
     assert after == before
     assert "Private" not in "".join(after) and NOTE not in "".join(after)
-    # Positive control: B, who holds that direct room, sees what came only from it: its
-    # deed and its situation. A row drawn from it and the group room is refused to B too
-    # (a mixed row): the private child serving the group plan, and the mixed claim.
+    # Positive control: B, whose private chat it is, sees all that came from it, and what was
+    # drawn from it and the group room together: each part of it was said to B.
     mine = (await reads.get_thread(B, thread_id=address)).payload
-    assert len(mine.happened) == 3
+    assert "Private closed child" in [getattr(done, "text", None) for done in mine.happened]
+    assert len(mine.happened) == 4
     assert "Private situation" in [t.text for t in (
         await reads.list_threads(B, unit=UNIT)).payload.items]
-    assert "Private child" not in [n.text for n in mine.next]
-    assert "Mixed claim" not in [row.text for row in mine.rests_on]
+    assert "Private child" in [n.text for n in mine.next]
+    assert "Mixed claim" in [row.text for row in mine.rests_on]
 
 
 async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenario):
@@ -467,7 +478,8 @@ async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(wor
         key = await world.intention(room, content=text, deadline=(
             datetime.now(UTC) + timedelta(days=30)).isoformat(), condition={
                 "form": "identity_event",
-                "value": {"identity_id": B, "platform": "signal", "room": answer_room}}, **op)
+                "value": {"identity_id": B, "platform": said_in(answer_room).split(":")[0],
+                          "room": answer_room}}, **op)
         said = await world.message(f"msg-{uuid4().hex}", "Done", room=answer_room, person=B)
         await world.close(answer_room, key, said)
         return key
@@ -751,12 +763,17 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
             asked.append(("direct_holder", held))
             return await super().direct_holder(platform, address)
 
+        async def lineage_snapshot(self, scopes: Any) -> Any:
+            asked.append(("lineage_snapshot", held))
+            return await super().lineage_snapshot(scopes)
+
     class _Names(_Bindings):
         async def person(self, person: str) -> Any:
             asked.append(("person", held))
             return await super().person(person)
 
-    graph = _Graph(scenario, managed_member_access(scenario.persons, _Access)[1])
+    graph = _Graph(scenario, managed_member_access(
+        scenario.persons, _Access, policy=scenario.policy)[1])
     reads = _reads(graph, bindings=_Names())
     sa.event.listen(scenario.engine.sync_engine, "checkout", checkout)
     sa.event.listen(scenario.engine.sync_engine, "checkin", checkin)
@@ -767,7 +784,8 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
     finally:
         sa.event.remove(scenario.engine.sync_engine, "checkout", checkout)
         sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
-    assert {name for name, _ in asked} >= {"presented_by", "person"}
+    assert {name for name, _ in asked} >= {
+        "presented_by", "person", "direct_holder", "lineage_snapshot"}
     assert [(name, open_) for name, open_ in asked if open_] == []
 
 

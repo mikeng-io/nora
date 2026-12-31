@@ -31,6 +31,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy, load_policy
 from nora.testing import FakeAgentRunner, FakeComputeBackend, FakeComputeJobStore, ScriptedTurn
+from tests.fakes import ANYBODY
 from tests.unit.test_document_links_are_minted import PUBLIC, _service
 from tests.unit.test_document_tools import _doc
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
@@ -87,7 +88,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
         JobStatus.SUCCEEDED, report="documents made", document_ids=document_ids,
     ))
     poller = ComputeJobPoller(
-        policy=_room_policy(),
+        sending=ANYBODY, policy=_room_policy(),
         store=store, backends={"subagent": backend}, speak=path.speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,

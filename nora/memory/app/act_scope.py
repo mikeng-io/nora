@@ -16,8 +16,9 @@ from typing import Any, Literal, Protocol
 from nora.domain.audit_log import Happening, Part, Place, begin, within
 from nora.domain.graph_stimuli import WakeKind
 from nora.domain.identity import room_handle
-from nora.domain.lineage import split_room
+from nora.domain.lineage import ROW, Lineage, split_room
 from nora.memory.app.acts import ActEnvelope
+from nora.memory.app.pass_sources import gather_a_call, gathering
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import (
     Act,
@@ -128,7 +129,9 @@ class ActPass:
     answered: str | None = None
     commit_refused: bool = False
     vetoed: bool = False
-    running_tools: dict[str, tuple[dict[str, Any], bool, float]] = field(default_factory=dict)
+    #: By its id: each call that runs, whether the tool is her own, since when, and what it brings.
+    running_tools: dict[str, tuple[dict[str, Any], bool, float, set[Lineage]]] = field(
+        default_factory=dict)
     started_by: str | None = None
     started_stored: bool = False
     saw_do_not_share: bool = False
@@ -394,8 +397,10 @@ def act_event(
     if authority.pass_context and authority.pass_context.occasion == "wake":
         active.wake_writes = WakeWrites()
     token = _active_pass.set(active)
+    context = authority.pass_context
     try:
-        yield active
+        with gathering(authority.room if context is None else context.room):
+            yield active
     finally:
         _active_pass.reset(token)
 
@@ -566,7 +571,8 @@ def begin_pass_tool(tool_use: dict[str, Any], *, native: bool = False) -> None:
             TOOL_USE, _place(context), target=tool_use["name"],
             counts={("size", "asked"): _size(tool_use.get("input"))})
     if active.envelope is not None:
-        active.running_tools[tool_use["toolUseId"]] = (tool_use, native, time.monotonic())
+        active.running_tools[tool_use["toolUseId"]] = (
+            tool_use, native, time.monotonic(), gather_a_call())
 
 
 def _size(value: object) -> int:
@@ -604,8 +610,8 @@ async def record_pass_tool(
     if active.envelope is None:
         return
     active.vetoed = status == "cancelled"
-    _, native, started = active.running_tools.pop(
-        tool_use.get("toolUseId", ""), (None, False, None))
+    _, native, started, brought = active.running_tools.pop(
+        tool_use.get("toolUseId", ""), (None, False, None, None))
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
     kept = _without_handoff_note(tool_use)
@@ -617,16 +623,23 @@ async def record_pass_tool(
             active.authority, ordinal, kept, status, result,
             native=native, seconds=None if started is None else time.monotonic() - started,
             heard_by=_may_be_said_to(said, clean) if unsent else None,
+            sources=None if brought is None else _all_of(brought),
         )
     except Exception:
         active.lost_tool_records += 1
         raise
 
 
+def _all_of(brought: set[Lineage]) -> Lineage:
+    """One answer holds all that its call brought in."""
+    return Lineage.of({ROW: (entry for lineage in brought for _, entries in lineage.sections
+                             for entry in entries)})
+
+
 async def record_interrupted_pass_tools() -> None:
     active = _active_pass.get()
     if active is not None:
-        for tool_use, _, _ in tuple(active.running_tools.values()):
+        for tool_use, *_ in tuple(active.running_tools.values()):
             await record_pass_tool(tool_use, "cancelled", None)
 
 

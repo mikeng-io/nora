@@ -53,6 +53,7 @@ from nora.testing import FakeBlobStore
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import _docker, ory_stack
+from tests.web.document_readers import managed_readers
 
 pytestmark = pytest.mark.integration
 
@@ -326,11 +327,15 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
 
                 metrics = Metrics()
                 labels = {ROOM_A: "North", ROOM_B: "South", ROOM_OPEN: "Public"}
+                readers = managed_readers(
+                    (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
+                    authority=authority, unit=UNIT.id)
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings,
                         sessions=sessions,
                         documents=store,
+                        document_readers=readers,
                         topology=topology,
                         authority=authority,
                         room_label=lambda p, c: labels.get((p, c), ""),
@@ -512,17 +517,22 @@ async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
                     created_by="bob", revision=_rev("Shared A", sha="4" * 64, media=(sha_v1,)),
                 )
 
+                readers = managed_readers(
+                    (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
+                    authority=authority, unit=UNIT.id)
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings,
                         sessions=sessions,
                         documents=store,
+                        document_readers=readers,
                         topology=topology,
                         authority=authority,
                     ),
                     blobs=public_blobs(
                         bindings=bindings,
                         documents=store,
+                        document_readers=readers,
                         topology=topology,
                         authority=authority,
                         blobs=blobs,

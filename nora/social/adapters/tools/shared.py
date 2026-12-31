@@ -10,8 +10,8 @@ _SOCIAL_OFF = "I can't read the social items right now. Say so; do not guess wha
 _SOCIAL_TIME = _ROLLUP_TIME
 
 _SOCIAL_NO_PERSON = (
-    "Nobody listed in this conversation goes by that. Name a person as they "
-    "are named here; do not guess who was meant."
+    "No posts are recorded under that name. Name a person as they are named "
+    "here; do not guess who was meant."
 )
 
 _SOCIAL_NONE = (

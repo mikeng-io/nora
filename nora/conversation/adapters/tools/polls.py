@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED, NOT_OPEN
 from nora.agent.toolkit.results import (
     ACCESS_NOT_TOLD,
     NO_LONGER_ALLOWED,
     NOBODY_WAITS,
+    NOT_FOR_ALL_HERE,
     _record,
     guard_note,
 )
@@ -33,6 +34,7 @@ _OUTCOMES = {
     "hold_unconfirmed": ("unavailable", "The {act} was not posted. Say so plainly."),
     ACCESS_UNAVAILABLE: ("unavailable", ACCESS_NOT_TOLD),
     NOT_ALLOWED: ("refused", NO_LONGER_ALLOWED),
+    NOT_OPEN: ("refused", NOT_FOR_ALL_HERE),
     ACTED_INSTEAD: ("refused", NOBODY_WAITS),
     "poll_spent": ("refused", "You already posted or tried a poll this turn. Post no other."),
     "unsupported": ("unavailable", "{platform} cannot carry this. Answer in words."),

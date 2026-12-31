@@ -14,6 +14,7 @@ from nora.domain.computer import anything_running
 from nora.domain.computer_events import ComputerEvent
 from nora.domain.computer_rooms import OpenWork, row_rooms
 from nora.domain.computer_tasks import ComputerTask
+from nora.memory import note_rooms
 
 log = logging.getLogger("nora.tools")
 
@@ -68,8 +69,11 @@ def session_events(deps, work: OpenWork):
 
 async def owns_tabs(deps, work: OpenWork, task: UUID) -> bool:
     """Whether a task has browser tabs here, and whoever is here may know of them."""
-    return work.permits(
-        await deps.browser_manager.tab_rooms(work.own, task), source="browser_tasks")
+    rooms = await deps.browser_manager.tab_rooms(work.own, task)
+    if not work.permits(rooms, source="browser_tasks"):
+        return False
+    note_rooms(rooms)  # What is read in such a tab goes on from their work.
+    return True
 
 
 async def close_owned_tabs(deps, work: OpenWork, row: ComputerTask) -> tuple[int, bool]:

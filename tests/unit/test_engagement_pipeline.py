@@ -60,7 +60,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
-from tests.fakes import SkippedTime
+from tests.fakes import ANYBODY, SkippedTime
 
 MILES = PersonRef(person_id="miles", name="Miles")
 PERSONS = Persons(by_person={"miles": MILES}, index={("signal", "+852111"): "miles"})
@@ -285,7 +285,7 @@ def _build_pipeline(
         adapters = {the_adapter.platform: the_adapter}
     extra, pol = {}, policy if policy is not None else permissive_policy()
     pipeline = EngagementPipeline(
-        adapters=adapters,
+        sending=ANYBODY, adapters=adapters,
         record_store=record_store, persons=PERSONS,
         doctrine_store=_FakeDoctrineStore(),
         context_assembler=context_assembler,

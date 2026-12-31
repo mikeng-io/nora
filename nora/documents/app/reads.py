@@ -29,8 +29,11 @@ from nora.domain.api import (
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.documents import (
     DocumentCursor,
+    DocumentReader,
+    DocumentReaders,
     DocumentStore,
     DocumentSummary,
+    DocumentsUnreadError,
     ListedState,
     RevisionRecord,
     RevisionSlice,
@@ -38,9 +41,8 @@ from nora.domain.documents import (
     StoredDocument,
     StoredRevision,
     is_handle,
-    may_read,
 )
-from nora.domain.managed import CheckResult, MembershipState, room_scope_id
+from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
@@ -60,7 +62,6 @@ _MAX_REVISION = 2**31 - 1
 
 RoomLabel = Callable[[str, str], str]
 PrimaryRoom = Callable[[str, str], str]
-NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
 def _scopes(rooms: frozenset[RoomKey]) -> frozenset[ManagedScope]:
@@ -176,14 +177,14 @@ class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
 
 
 class DocumentReads:
-    """Read the document store under managed authority, asked first and again before release."""
+    """Read the document store for its viewer, who is asked about first and again before release."""
 
     def __init__(
         self,
         *,
         store: DocumentStore,
         bindings: BindingStore,
-        named_rooms: NamedRooms,
+        readers: DocumentReaders,
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
@@ -191,17 +192,11 @@ class DocumentReads:
     ) -> None:
         self._store = store
         self._bindings = bindings
-        self._named_rooms = named_rooms
+        self._readers = readers
         self._blobs = blobs
         self._room_label = room_label
         self._primary_room = primary_room
         self._clock = clock
-
-    async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
-        result = await self._named_rooms(viewer)
-        if isinstance(result, CheckResult):
-            raise _Unsettled
-        return result
 
     def _in(self, rooms: frozenset[RoomKey], room: str | None) -> frozenset[RoomKey] | None:
         """Those of `rooms` whose opaque id is `room`, or None when none is named."""
@@ -241,16 +236,16 @@ class DocumentReads:
         self, viewer: str, ref: str,
         load: Callable[[StoredDocument, frozenset[RoomKey]], Awaitable[T | None]],
     ) -> tuple[T, frozenset[RoomKey]]:
-        """Load from one document the viewer may read, asking for access again before release."""
-        before = await self._rooms(viewer)
-        stored = await self._fetch_visible(viewer, ref, before)
-        found = await load(stored, before) if stored is not None else None
-        after = await self._rooms(viewer)
-        if stored is None and not after <= before:
+        """Load from one document the viewer may read, asking about them again before release."""
+        before = await self._readers.oneself(viewer)
+        stored = await self._fetch_visible(ref, before)
+        found = await load(stored, before.rooms) if stored is not None else None
+        after = await self._readers.oneself(viewer)
+        if stored is None and not after.opens_no_more_than(before):
             raise _Unsettled
-        if stored is None or found is None or not may_read(stored.summary, viewer, after):
+        if stored is None or found is None or not after.may_read(stored.summary):
             raise _NotVisible
-        return found, after
+        return found, after.rooms
 
     def _shown(
         self, stored: S, summary: DocumentSummary, creators: dict[str, _Creator],
@@ -298,19 +293,13 @@ class DocumentReads:
             )
         return creators
 
-    async def _fetch_visible(
-        self, viewer: str, ref: str, rooms: frozenset[RoomKey],
-    ) -> StoredDocument | None:
+    async def _fetch_visible(self, ref: str, reader: DocumentReader) -> StoredDocument | None:
         if is_handle(ref):
-            return await self._store.get_visible_by_handle(
-                handle=ref, person_id=viewer, rooms=rooms,
-            )
+            return await self._store.get_visible_by_handle(handle=ref, reader=reader)
         doc_id = _parse_uuid(ref)
         if doc_id is None:
             return None
-        return await self._store.get_visible(
-            document_id=doc_id, person_id=viewer, rooms=rooms,
-        )
+        return await self._store.get_visible(document_id=doc_id, reader=reader)
 
     async def list_documents(
         self,
@@ -325,21 +314,24 @@ class DocumentReads:
         after = decode_document_cursor(cursor) if cursor is not None else None
 
         async def _work() -> Page[Shown[DocumentSummary]]:
-            rooms_before = await self._rooms(viewer)
+            before = await self._readers.oneself(viewer)
             sliced = await self._store.page_visible(
-                person_id=viewer, rooms=rooms_before, limit=limit,
-                after=after, state=state, query=query, within=self._in(rooms_before, room),
+                reader=before, limit=limit,
+                after=after, state=state, query=query, within=self._in(before.rooms, room),
             )
             creators = await self._visible_creators(
-                viewer, rooms_before, {item.created_by for item in sliced.items},
+                viewer, before.rooms, {item.created_by for item in sliced.items},
             )
-            rooms = await self._rooms(viewer)
+            now = await self._readers.oneself(viewer)
+            if now.unread and not sliced.items:
+                raise DocumentsUnreadError  # A room of theirs may be missing: never "nothing".
+            rooms = now.rooms
             self._in(rooms, room)  # Lost meanwhile, it is nothing found.
-            kept = tuple(item for item in sliced.items if may_read(item, viewer, rooms))
+            kept = tuple(item for item in sliced.items if now.may_read(item))
             # The cursor names the page's last row; it may only name a row this answer releases.
             ends_kept = bool(kept) and sliced.next is not None and (
                 kept[-1].id == sliced.next.document_id)
-            if not rooms <= rooms_before or (sliced.has_more and not ends_kept):
+            if not now.opens_no_more_than(before) or (sliced.has_more and not ends_kept):
                 raise _Unsettled
             return Page(
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),

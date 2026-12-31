@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import sqlalchemy as sa
 
 from nora.domain.api import ReadOutcome
+from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, INTENTION
 from nora.memory.adapters.matters import open_matters
 from nora.memory.adapters.threads_api import _to_detail, _to_item
@@ -23,6 +24,7 @@ from tests.infra.test_graph_threads import (
     B,
     _Graph,
     _reads,
+    said_in,
 )
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
@@ -31,6 +33,7 @@ from tests.infra.test_situation_staleness import intention
 
 DINNER = datetime.now(UTC) + timedelta(days=3)
 SHOWN = {"part": "situation", "exposure": "external", "origin_room": GROUP_KEY}
+SAID_HERE = Lineage.of({ROW: (message(GROUP_KEY),)}).to_json()
 
 
 async def _note(world, key: str, title: str, sort: str | None, **fields) -> str:
@@ -42,6 +45,7 @@ async def _note(world, key: str, title: str, sort: str | None, **fields) -> str:
             "title": title,
             "content": {"text": f"A note on: {title}"},
             "asserted_at": datetime.now(UTC),
+            "lineage": SAID_HERE,
             **fields,
         },
     )
@@ -190,7 +194,7 @@ async def test_a_matter_that_was_revised_many_times_leaves_the_list_whole(world)
 async def test_what_another_says_directly_changes_nothing_in_the_list_of_a_member(world, scenario):
     now = datetime.now(UTC)
     long_ago = {"asserted_at": now - timedelta(days=40)}
-    direct = {"origin_room": f"signal:{DM_B}", "identities": [B]}
+    direct = {"origin_room": said_in(DM_B), "identities": [B]}
     for key in ("trip", "move"):
         await _note(world, f"claim:{key}", key, "plan", **long_ago)
     await _note(world, "claim:unsorted", "unsorted", None, **long_ago)
@@ -287,7 +291,7 @@ async def test_what_a_thread_comes_from_is_single_messages_by_person_room_and_ti
         await conn.execute(sa.update(GRAPH_EXCHANGE).values(origin_room=GROUP_KEY))
     await world.edge("talk", "answer", "cites")
     await scenario.item(
-        "direct", "My own words", room=DM_A, dm=True, person=A, origin_room=f"signal:{DM_A}"
+        "direct", "My own words", room=DM_A, dm=True, person=A, origin_room=said_in(DM_A)
     )
     await scenario.item("taken-back", "Not this", person=A, hidden_at=1)
     await scenario.claim(

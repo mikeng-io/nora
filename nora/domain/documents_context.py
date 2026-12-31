@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from nora.domain.lineage import Lineage
+
 #: Documents shown, most recently revised first. A room that outgrows this is the
 #: moment to add a list tool, and a real miss is what says so.
 DOCUMENTS_SHOWN = 5
@@ -38,3 +40,5 @@ class DocumentsView:
     not_listed: int = 0
     unavailable: bool = False
     room: str = ""
+    #: What the listed documents were made from, one for each.
+    sources: tuple[Lineage, ...] = ()

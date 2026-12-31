@@ -785,6 +785,8 @@ class JobResult:
     # and the delivery carries them as an attachment, so `url` never reaches the room.
     media: bytes | None = field(default=None, repr=False)
     media_type: str | None = None
+    # What the worker had looked into when it ended, as a record stores its sources.
+    sources: Any = None
 
 
 @dataclass(frozen=True)

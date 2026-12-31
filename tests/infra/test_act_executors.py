@@ -38,6 +38,7 @@ from nora.platform.discord.bridge_control import BridgeControlClient, VoiceAnswe
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_notify import make_notify, notice_event
 from nora.platform.signal.consent import SignalLinkDelivery
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import SinkSender, answering
 from tests.infra.test_act_envelope import PASS, _rows, acts  # noqa: F401 - pytest fixture
 from tests.test_guards_deliverer import doctrine  # noqa: F401 - pytest fixture
@@ -328,6 +329,7 @@ async def test_document_write_executor(acts):
 
     envelope, engine = acts
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=SqlDocumentStore(engine), records=object(), media=object(), media_window=4,
         room_ids=lambda _platform, room: frozenset({room}), is_person=answering(lambda _: True),
         writes=EffectRecorder(envelope), room_unit=lambda *_: PASS.unit,

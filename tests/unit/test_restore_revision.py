@@ -11,6 +11,7 @@ from nora.documents import RestoreResult, restore_revision
 from nora.documents.check import Checked, check_document
 from nora.domain.documents import RevisionIn
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders
 
 ROOM = ("signal", "generated-room")
 MEMBER, STRANGER = "generated-member", "generated-stranger"
@@ -51,8 +52,8 @@ async def _restore(
         return frozenset({ROOM}) if asked == MEMBER else frozenset()
 
     return await restore_revision(
-        store=store, named_rooms=rooms, person_id=person, document_id=document, revision=1,
-        base_revision=2, check=check)
+        store=store, readers=FakeDocumentReaders(rooms), person_id=person,
+        document_id=document, revision=1, base_revision=2, check=check)
 
 
 async def test_a_person_who_may_not_read_a_document_restores_nothing() -> None:

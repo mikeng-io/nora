@@ -13,7 +13,6 @@ from nora.documents.app.media import RASTER_MEDIA_TYPES, encode_blob_key, is_ful
 from nora.documents.app.operations import DocumentOperations
 from nora.documents.app.reads import (
     DocumentReads,
-    NamedRooms,
     PrimaryRoom,
     RevisionView,
     RoomLabel,
@@ -36,6 +35,7 @@ from nora.domain.documents import (
     DocumentOperationKind,
     DocumentOperationOutcome,
     DocumentOperationRecord,
+    DocumentReaders,
     DocumentRejectionReason,
     DocumentState,
     DocumentStore,
@@ -208,7 +208,7 @@ def documents_route(
     *,
     store: DocumentStore,
     bindings: BindingStore,
-    named_rooms: NamedRooms,
+    readers: DocumentReaders,
     room_label: RoomLabel | None = None,
     primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = now_utc,
@@ -217,7 +217,7 @@ def documents_route(
     reads = DocumentReads(
         store=store,
         bindings=bindings,
-        named_rooms=named_rooms,
+        readers=readers,
         room_label=room_label, primary_room=primary_room,
         clock=clock,
     )
@@ -392,11 +392,11 @@ def _to_operation_item(record: DocumentOperationRecord) -> DocumentOperationItem
 def documents_operations_route(
     *,
     store: DocumentStore,
-    named_rooms: NamedRooms,
+    readers: DocumentReaders,
     clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/files/operations` and `GET /v1/files/operations/{id}`."""
-    ops = DocumentOperations(store=store, named_rooms=named_rooms, clock=clock)
+    ops = DocumentOperations(store=store, readers=readers, clock=clock)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[DocumentOperationItem]:
         body = request.payload
@@ -451,7 +451,7 @@ def documents_blob_route(
     *,
     store: DocumentStore,
     bindings: BindingStore,
-    named_rooms: NamedRooms,
+    readers: DocumentReaders,
     blobs: CheckedBlobs | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> BlobRoute:
@@ -459,7 +459,7 @@ def documents_blob_route(
     reads = DocumentReads(
         store=store,
         bindings=bindings,
-        named_rooms=named_rooms,
+        readers=readers,
         blobs=blobs,
         clock=clock,
     )

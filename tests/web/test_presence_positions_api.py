@@ -54,6 +54,7 @@ from nora.people import AuthorityService, ManagedPresenceAccounts, named_viewabl
 from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 from nora.testing import FakeDocumentStore, FakePresenceStore, FakeRecordStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.managed_registry import FakeIdentityRegistry
@@ -250,6 +251,7 @@ async def test_contract_document_matches_router_coordinate_is_exclusive_and_bad_
         bindings=world["bindings"],
         sessions=world["sessions"],
         documents=FakeDocumentStore(),
+        document_readers=FakeDocumentReaders(),
         topology=world["topology"],
         authority=world["authority"],
         room_label=lambda _p, _c: "Home",

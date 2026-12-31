@@ -50,6 +50,16 @@ from nora.memory.app.condition_matcher import DeliveryAudiences as DeliveryAudie
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.app.pass_sources import before_the_model as before_the_model
+from nora.memory.app.pass_sources import gathering as gathering
+from nora.memory.app.pass_sources import looked_into as looked_into
+from nora.memory.app.pass_sources import looked_up as looked_up
+from nora.memory.app.pass_sources import looking as looking
+from nora.memory.app.pass_sources import note_beside as note_beside
+from nora.memory.app.pass_sources import note_looked_up as note_looked_up
+from nora.memory.app.pass_sources import note_rooms as note_rooms
+from nora.memory.app.pass_sources import note_sources as note_sources
+from nora.memory.app.pass_sources import one_read as one_read
 from nora.memory.app.plan_places import PlansToPlace as PlansToPlace
 from nora.memory.app.reviser import Asked as AskedToRevise  # noqa: F401
 from nora.memory.app.reviser import ClaimsToRevise as ClaimsToRevise
@@ -99,13 +109,7 @@ from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
 from nora.memory.domain.member_scope import MemberScope as MemberScope
-from nora.memory.domain.member_scope import Place as Place
-from nora.memory.domain.member_scope import decide_rooms as decide_rooms
-from nora.memory.domain.member_scope import deed_account_permits as deed_account_permits
-from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
-from nora.memory.domain.member_scope import full_room_refs as full_room_refs
-from nora.memory.domain.member_scope import member_permits as member_permits
-from nora.memory.domain.member_scope import place_room as place_room
+from nora.memory.domain.member_scope import room_refs as room_refs
 from nora.memory.domain.operations import ClaimActing as ClaimActing
 from nora.memory.domain.operations import (
     MemoryCommitUncertainError as MemoryCommitUncertainError,
@@ -115,6 +119,8 @@ from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperati
 from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.operations import ThreadStopping as ThreadStopping
+from nora.memory.domain.page_limits import on_a_page as on_a_page
+from nora.memory.domain.page_limits import told_as_account as told_as_account
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
