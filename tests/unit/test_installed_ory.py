@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
+from scripts.instance.postgres import _READABLE
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY_SECRETS = {
@@ -74,6 +75,16 @@ def write_env(path: Path, values: dict[str, str]) -> Path:
 
 def compose(path: Path, env: Path, project: str) -> list[str]:
     return ["docker", "compose", "-p", project, "--env-file", str(env), "-f", str(path)]
+
+
+def test_the_bridges_list_of_an_added_agent_may_read_what_the_release_gives_the_first():
+    source = (ROOT / "docker-compose.yml").read_text()
+    listed = re.search(r"unnest\(ARRAY\[(.*?)\]\) AS readable", source, re.DOTALL)
+    assert listed is not None
+    given = set(re.findall(r"'(\w+)'", listed.group(1)))
+    # The view is not among them: nobody new is let in at an added agent's bridges yet.
+    assert given - set(_READABLE) == {"first_account_door"}
+    assert "access_statement" in _READABLE
 
 
 @pytest.fixture

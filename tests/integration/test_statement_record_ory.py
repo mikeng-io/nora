@@ -1,4 +1,4 @@
-"""Access statements in Postgres published to real Ory Keto.
+"""Access statements in Postgres, answered from there and published to real Ory Keto.
 
 Covers grant/deny/revoke, multi-source holds and roster departure, space grants
 and room aliases, narrowing outages and crashes, removed-room tolerance, and
@@ -14,9 +14,10 @@ from uuid import uuid4
 import aiohttp
 
 from nora.config.identity import ManagedOryConfig
-from nora.domain.access_contract import Action, Effect, Identity, Question
+from nora.domain.access_contract import Action, Effect, Identity, Question, Statement
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccessQuestion,
     AccountState,
     ManagedAccount,
     ManagedMembership,
@@ -40,6 +41,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import room_address, unit_address
 from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -457,6 +459,37 @@ async def test_statement_on_removed_room_does_not_block_other_statements(
                 assert "alice" not in caplog.text
             finally:
                 await after.aclose()
+    finally:
+        await engine.dispose()
+
+
+async def test_while_keto_is_away_everything_is_answered_and_it_is_told_afterwards(
+    clean_pg_url, keto, tmp_path,
+):
+    """Nora asks her own record. Keto is only kept for the release before this one."""
+    policy, engine = _load_policy(tmp_path), create_sql_engine(clean_pg_url)
+    nowhere = "http://127.0.0.1:1"
+    try:
+        async with aiohttp.ClientSession() as session:
+            away = _services(engine, session, policy, nowhere, nowhere)
+            await _register_person(away.bindings, "alice")
+            await _register_person(away.bindings, "bob")
+            assert (await away.statements.change(add=[
+                Statement(Identity("alice"), Action.SPEAK, unit_address("family"), Effect.ALLOW),
+                Statement(Identity("bob"), Action.VIEW, unit_address("family"), Effect.ALLOW),
+            ], operation_id="op-seed")).status is OutcomeStatus.COMPLETE
+            asked = [AccessQuestion(ROOM_PRIMARY, who, action)
+                     for who in ("alice", "bob") for action in (Action.SPEAK, Action.VIEW)]
+            expected = [Verdict.ALLOWED, Verdict.DENIED, Verdict.DENIED, Verdict.ALLOWED]
+            assert [a.verdict for a in await away.authority.check_many(asked)] == expected
+            assert (await away.authority.publish()).status is not OutcomeStatus.COMPLETE
+
+            back = _services(engine, session, policy, *keto)
+            await back.reconcile()
+            told = KetoGrantStore(KetoClient(session=session, read_url=keto[0], write_url=nowhere))
+            questions = [Question(Identity(one.person_id), False, one.action,
+                                  room_address("signal", "primary-room")) for one in asked]
+            assert [a.verdict for a in await told.ask(questions, policy.registry)] == expected
     finally:
         await engine.dispose()
 

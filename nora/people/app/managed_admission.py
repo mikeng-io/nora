@@ -7,6 +7,7 @@ or return the historical receipt, which never asserts current state still matche
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 import uuid
@@ -642,21 +643,21 @@ class FileAdmission:
         held_statements = await self.statements.all_statements()
         if set(held_statements) != set(prepared.statements):
             return unavailable("read-back-mismatch")
-        checked: set[str] = set(prepared.people)
-        for formers in prepared.aliases.values():
-            checked.update(formers)
+        # Not under a former id, which is read back above: it answers as whoever holds it now.
+        taken = {*prepared.people, *itertools.chain(*prepared.aliases.values())}
         unknown = f"{prepared.import_id}:unknown"
-        while unknown in checked:
+        while unknown in taken:
             unknown += ":unknown"
-        checked.add(unknown)
-        senders: list[Identity | None] = [None, *(Identity(pid) for pid in sorted(checked))]
+        suspended = {pid: plan.suspended for pid, plan in prepared.people.items()}
+        senders: list[Identity | None] = [None, *map(Identity, (unknown, *sorted(suspended)))]
         registry = prepared.policy.registry
         resources = sorted(
             registry.registered(),
             key=lambda r: (r.address.kind.value, r.address.key),
         )
         questions = [
-            Question(sender=sender, suspended=False, action=action, resource=resource.address)
+            Question(sender, sender is not None and suspended.get(sender.id, False),
+                     action, resource.address)
             for sender in senders
             for resource in resources
             for action in Action

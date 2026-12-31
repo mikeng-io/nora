@@ -28,7 +28,7 @@ PROCESSES = ("main", "door", "presence", "analytics", "signal_bridge", "discord_
 GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
 #: What the bridges' access list may read of its agent (docker-compose.yml, `ory-provision`).
 _READABLE = ("managed_person", "managed_alias", "managed_identity_hold", "managed_account",
-             "managed_identifier", "managed_authority_block")
+             "managed_identifier", "managed_authority_block", "access_statement")
 
 
 #: What the server keeps with each database and each login of an added agent, before its name.

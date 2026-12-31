@@ -23,9 +23,9 @@ __all__ = ["ory"]
 
 DOCUMENTS = "/v1/files/documents"
 #: How often a page of documents reads who somebody is: who asks, and the documents' authors.
-#: Before the read and again after it: who is known, whom of them each room names, every id they
-#: had, who holds the private chat, and whether they may use it.
-PAGE = 2 + 2 * 5
+#: Before the read and again after it: who is known, every id they had, who holds the private
+#: chat, and in two reads each whom of them a room names and whether they may use that chat.
+PAGE = 2 + 2 * (3 + 2 * 2)
 
 
 async def _document(world: World, room: str, n: int) -> str:
@@ -112,6 +112,6 @@ async def test_a_page_of_documents_asks_no_more_for_more_rooms(
 
         page = await trips.of(world, DOCUMENTS)
         # And before the read and after it, whether they may still use the rooms that name nobody.
-        assert page.naming("managed_person") == PAGE + 2, page.statements
+        assert page.naming("managed_person") == PAGE + 2 * 2, page.statements
         found = (await world.get(DOCUMENTS, headers=world.headers))[1]["payload"]["items"]
         assert {item["id"] for item in found} == {*made, str(world.document)}

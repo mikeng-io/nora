@@ -15,6 +15,7 @@ from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.adapters.managed_handoff import KratosAdmission, SqlAdmissionProbe
+from nora.people.adapters.record_grant_store import RecordGrantStore
 from nora.people.app.managed_admission import FileAdmission, prepare
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
@@ -220,7 +221,8 @@ async def test_default_composition_never_reopens_the_source_paths(sources):
     async with _target_services(args, prepared) as admission:
         assert isinstance(admission.bindings, SqlBindingStore)
         assert isinstance(admission.statements, SqlStatementRecord)
-        assert isinstance(admission.grants, KetoGrantStore)
+        assert isinstance(admission.grants, RecordGrantStore)
+        assert isinstance(admission.grants._published, KetoGrantStore)
         assert isinstance(admission.kratos, KratosAdmission)
         assert isinstance(admission.probe, SqlAdmissionProbe)
 

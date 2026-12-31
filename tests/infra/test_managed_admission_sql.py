@@ -36,7 +36,7 @@ from nora.infra.sql.schema_managed import (
     MANAGED_OPERATION,
 )
 from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people import RegistryFollower
+from nora.people import RecordGrantStore, RegistryFollower
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.managed_handoff import SqlAdmissionProbe
 from nora.people.app.managed_admission import FileAdmission, plan
@@ -194,6 +194,22 @@ async def test_apply_persists_people_accounts_aliases_and_memberships(
     assert not await store.identity_held("miles")
     journal = await store.operation(plan(identity_path, policy_path).import_id)
     assert journal is not None and journal.state is OperationJournalState.COMPLETE
+
+
+async def test_an_import_agrees_with_the_record_that_answers_from_it(engine, sources):
+    """Nora's record itself is asked: a former id answers as its survivor there, and somebody
+    suspended is denied, which a store that holds statements alone cannot say."""
+    identity_path, policy_path = sources
+    identity_path.write_text(IDENTITY.replace('name = "Ada"', 'name = "Ada"\nsuspended = true'))
+    store = RecordGrantStore(engine)
+    outcome = await admission(engine, grants=store).apply(identity_path, policy_path)
+    assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
+    registry = load_policy(policy_path).registry
+    answers = await store.ask([
+        Question(Identity(who), False, Action.VIEW, room_address(*room)) for who, room in (
+            ("miles_old", ("signal", "generated-room-a")), ("ada", ("discord", "generated-g1/c1")),
+            ("listed_only", ("discord", "generated-g1/c1")))], registry)
+    assert [answer.allowed for answer in answers] == [True, False, True]
 
 
 async def test_fresh_engine_resumes_the_interrupted_import(engine, database, sources):

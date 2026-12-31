@@ -470,11 +470,17 @@ async def _assert_drift_and_outages(
         assert (await r_db_fail.json())["outcome"] == "unavailable"
     store.fail = False
 
-    # 5d. Keto stopped
+    # 5d. Keto stopped: nobody asks it
     _docker("stop", keto_container)
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_keto_down:
-        assert r_keto_down.status == 503
-        body_503 = await r_keto_down.json()
+        assert r_keto_down.status == 200
+
+    # 5e. The access statements unread
+    async with bindings._engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE access_statement RENAME TO access_statement_away"))
+    async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_unread:
+        assert r_unread.status == 503
+        body_503 = await r_unread.json()
         assert body_503["outcome"] == "unavailable"
         assert body_503["payload"] is None
 

@@ -13,7 +13,6 @@ from typing import cast
 from uuid import uuid4
 
 from nora.access import IdentityAccess
-from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -30,7 +29,6 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
-    Verdict,
     complete,
     denied,
     unavailable,
@@ -48,7 +46,6 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
-from nora.domain.resource_registry import INSTANCE
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
@@ -129,14 +126,6 @@ class ManagedServices:
             presence_accounts=ManagedPresenceAccounts(
                 bindings, circle_observations, record_circles),
         )
-
-    async def grants_reachable(self) -> bool:
-        """Whether the grant store can answer: one real question, whatever the verdict."""
-        registry = await self.topology.registry()
-        question = Question(
-            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, INSTANCE)
-        answer, = await self.grants.ask((question,), registry)
-        return answer.verdict is not Verdict.UNAVAILABLE
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""

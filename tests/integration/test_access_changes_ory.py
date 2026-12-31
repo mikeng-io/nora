@@ -117,7 +117,7 @@ class _Counted:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: Counter[str] = Counter()
-        self.tuples = 0
+        self.questions = 0
         self._patch = monkeypatch
 
     def wrap(self, owner: str, target: Any) -> None:
@@ -130,8 +130,8 @@ class _Counted:
         @functools.wraps(method)
         async def counted(*args: Any, **kwargs: Any) -> Any:
             self.calls[key] += 1
-            if key == "keto.batch_check":
-                self.tuples += len(args[1])  # (self, tuples)
+            if key == "access.ask":
+                self.questions += len(args[1])  # (self, questions, registry)
             return await method(*args, **kwargs)
         return counted
 
@@ -178,10 +178,10 @@ async def test_every_way_a_room_stops_naming_a_person_is_one_access_changed(
         await engine.dispose()
     # One fixed check of one stream, measured against the real stores: the cost figures.
     assert counted.calls["kratos.whoami"] == 1
-    assert counted.calls["keto.batch_check"] == 1
-    # Own, anyone's and own block for each registered room, all in one request.
-    assert counted.tuples == 3 * (len(ROOMS) - 1)  # REMOVED has left the registry by then
-    print(f"\nONE FIXED CHECK: {dict(counted.calls)} keto_tuples={counted.tuples}")
+    # Whether bob and whether anyone may look, for each registered room, all in one read.
+    assert counted.calls["access.ask"] == 1
+    assert counted.questions == 2 * (len(ROOMS) - 1)  # REMOVED has left the registry by then
+    print(f"\nONE FIXED CHECK: {dict(counted.calls)} questions={counted.questions}")
 
 
 async def _seed(services: Any, http: aiohttp.ClientSession, stack: Any
@@ -282,7 +282,7 @@ async def _cost_of_one_check(hub: Any, services: Any, public: KratosPublicClient
     counted.wrap("kratos", public)
     counted.wrap("bindings", services.bindings)
     counted.wrap("statements", services.statements)
-    counted.wrap("keto", services.grants._client)
+    counted.wrap("access", services.grants)
 
     async def reidentify() -> Caller | None:  # what the door asks, with the stream's token
         return await identify_person_token(token, bindings=services.bindings, sessions=sessions)
@@ -292,7 +292,7 @@ async def _cost_of_one_check(hub: Any, services: Any, public: KratosPublicClient
     stream = hub.claim(caller, reidentify)
     assert stream is not None
     counted.calls.clear()
-    counted.tuples = 0
+    counted.questions = 0
     try:
         assert await stream._session_holds()
         by = hub.clock.time() + hub.timings.check_timeout

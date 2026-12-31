@@ -285,6 +285,7 @@ def managed_services(
     from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
+    from nora.people.adapters.record_grant_store import RecordGrantStore
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
@@ -314,7 +315,8 @@ def managed_services(
     return ManagedServices(
         bindings=bindings,
         statements=SqlStatementRecord(engine=engine),
-        grants=KetoGrantStore(keto_client),
+        # Keto is kept as the statements stand, for the release before this one. Nothing asks it.
+        grants=RecordGrantStore(engine, publishes_to=KetoGrantStore(keto_client)),
         topology=topology,
         registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
         proofs=_proof_authority(managed, session, kratos_client,

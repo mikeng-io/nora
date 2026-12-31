@@ -328,6 +328,10 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
         ...
 
 
+class RoomsUnknownError(RuntimeError):
+    """The rooms of a server cannot be listed now, so what is asked about them has no answer."""
+
+
 @runtime_checkable
 class TopologySource(Protocol):
     """Configuration establishes scope containment. Propagate read failures because unavailable
@@ -360,8 +364,8 @@ class TopologySource(Protocol):
         ...
 
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
-        """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown.
-        Every id a room carries maps to the room's one address."""
+        """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown. Every id
+        a room carries maps to its one address. `RoomsUnknownError`: that cannot be told now."""
         ...
 
     async def scope_exists(self, scope: Scope) -> bool:

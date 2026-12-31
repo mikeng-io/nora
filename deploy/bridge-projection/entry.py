@@ -22,7 +22,7 @@ from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
-from nora.people import ManagedSenders, ory_session
+from nora.people import ManagedSenders
 from nora.platform.bridge.calls import held_twice
 from nora.platform.bridge.grants import ReadSenders
 from nora.platform.bridge.projection import (
@@ -37,7 +37,7 @@ from nora.platform.bridge.projection import (
     run_fleet,
 )
 
-#: Managed identity only: the address of the role that reads the account bindings.
+#: Managed identity only: the address of the role that reads people, accounts and statements.
 ENV_ACCESS_DATABASE_URL = "NORA_ACCESS_DATABASE_URL"
 
 log = logging.getLogger("nora.bridge.projection")
@@ -77,16 +77,16 @@ def _boot_config(path: Path) -> Any:
 
 
 def _managed_senders() -> ManagedSenders | None:
-    """The reader of the managed grants, over the database role that may only look at them."""
+    """The reader of who may speak, over the database role that may only look at it."""
     if not (url := os.environ.get(ENV_ACCESS_DATABASE_URL)):
         return None
-    return ManagedSenders(create_readonly_sql_engine(url), os.environ, ory_session)
+    return ManagedSenders(create_readonly_sql_engine(url))
 
 
 def _read_senders(senders: ManagedSenders | None) -> ReadSenders | None:
     if senders is None:
         return None
-    return lambda cfg, policy, platform: senders.read(cfg.identity.managed, policy, platform)
+    return lambda _, policy, platform: senders.read(policy, platform)
 
 
 async def _closing(running: Awaitable[None], senders: ManagedSenders | None) -> None:

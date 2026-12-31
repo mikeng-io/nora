@@ -8,16 +8,32 @@ from pathlib import Path
 import pytest
 
 from nora._member_lists import member_lists, on_any_list
-from nora.domain.managed import MembershipState, OutcomeStatus, room_scope_id
+from nora.domain.access_contract import Action, Effect, Identity, Statement
+from nora.domain.managed import (
+    AccessQuestion,
+    MembershipState,
+    OutcomeStatus,
+    Verdict,
+    room_scope_id,
+)
 from nora.domain.management import ActorKind, RosterSync, Scope, ScopeKind, Target, TargetKind
-from nora.domain.resource_registry import DiscoveredRooms
+from nora.domain.resource_registry import DiscoveredRooms, unit_address
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed_authority import AuthorityService
 from nora.policy import load_policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
-from tests.unit.test_managed_authority import PERSON, ROOM, UNIT, _op, _person
+from tests.unit.test_managed_authority import (
+    PERSON,
+    ROOM,
+    SPACE,
+    SPACE_ROOM,
+    UNIT,
+    _op,
+    _person,
+    _service,
+)
 from tests.web.test_management_reach_api import CHANNEL, GUILD, policy_text
 
 
@@ -74,3 +90,21 @@ async def test_one_list_that_can_be_placed_is_enough_beside_a_room_that_cannot(
     await member("signal", "sig-north", False)
     await member("signal", "sig-gone")  # the settings name no such room
     assert await on_any_list(store, topology, PERSON) is False
+
+
+async def test_a_server_that_cannot_be_listed_closes_only_its_own_rooms():
+    store, statements, _grants, svc = _service()
+    await _person(store, PERSON)
+    await statements.change(add=[Statement(
+        Identity(PERSON), Action.SPEAK, unit_address(UNIT.id), Effect.ALLOW)], operation_id="op")
+    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
+    asked = [AccessQuestion(scope, who, Action.SPEAK)
+             for scope in (SPACE_ROOM, ROOM, SPACE, UNIT) for who in (PERSON, None)]
+    svc._topology.unlisted = {SPACE_ROOM.id}
+    answers = await svc.check_many(asked)
+    assert [(a.verdict, a.detail) for a in answers[:2]] == [
+        (Verdict.UNAVAILABLE, "rooms-unknown")] * 2
+    assert [a.verdict for a in answers[2:]] == [Verdict.ALLOWED, Verdict.DENIED] * 3
+    # A tree that cannot be read at all is another matter: it answers nothing.
+    svc._topology.down = True
+    assert {a.verdict for a in await svc.check_many(asked)} == {Verdict.UNAVAILABLE}

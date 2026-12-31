@@ -406,7 +406,7 @@ async def test_the_link_opens_nothing_once_the_host_named_somebody_nor_after_the
     assert await world.people() == []
 
 
-async def test_with_the_grant_store_away_the_right_is_given_and_comes_in_force_later(
+async def test_with_the_grant_store_away_the_right_is_in_force_and_published_later(
     world: World,
 ) -> None:
     ada = await world.someone()
@@ -420,12 +420,10 @@ async def test_with_the_grant_store_away_the_right_is_given_and_comes_in_force_l
         broken.setattr(grants, "rebuild", _away)
         assert (await ada.finishes())[0] == 200
         _, reach = await ada.browser.ask("GET", "/v1/management/resources")
-        assert not (reach["payload"] or {}).get("items")  # not in force, and nothing is guessed
+        assert reach["payload"]["items"]  # answered from the record it was written into
         [owed] = await world.managed.bindings.incomplete_operations()
         assert owed.steps == {"record": "done", "publish": "pending"}
     await world.managed.reconcile()  # what the running Nora does by herself
-    _, reach = await ada.browser.ask("GET", "/v1/management/resources")
-    assert reach["payload"]["items"]
     done = await world.managed.bindings.operation(owed.operation_id)
     assert done.state is OperationJournalState.COMPLETE
 

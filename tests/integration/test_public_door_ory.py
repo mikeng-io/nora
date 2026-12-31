@@ -406,7 +406,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
             assert disposed == []
             async with engine.connect() as conn:
                 assert (await conn.execute(sa.text("SELECT 1"))).scalar() == 1
-            assert await managed.grants_reachable()
+            assert await managed.registry.reachable()
     finally:
         await engine.dispose()
 

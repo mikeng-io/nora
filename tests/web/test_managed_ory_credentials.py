@@ -26,7 +26,7 @@ from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _make_member_update
 from nora.people.app.managed import ManagedServices
 from nora.people.wire import managed_services
-from nora.policy import load_policy
+from nora.policy import Policy, load_policy
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
@@ -138,14 +138,9 @@ async def _surface(aiohttp_client, session, tmp_path):
 async def test_ory_admin_keys_ride_only_their_private_calls(tmp_path):
     """Positive control: each admin key reaches its own Ory listener as a
     private `Authorization` header — and nothing carries it in a URL."""
-    session = _OrySession(body=b'{"results": [{"allowed": false}]}')
+    session = _OrySession(body=b'{"relation_tuples": []}')
     services = _managed(session, tmp_path)
-    registry = await services.topology.registry()
-    await services.grants.ask(
-        (Question(Identity("generated-person"), False, Action.SPEAK,
-                  room_address("signal", "generated-room-a")),),
-        registry,
-    )
+    await services.grants.rebuild(Policy(conversations=()).registry, ())
     await services.registry.drop_sessions(external_id="generated-person")
     assert len(session.seen) == 2
     for _method, url, headers in session.seen:

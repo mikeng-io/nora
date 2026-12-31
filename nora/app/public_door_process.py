@@ -243,7 +243,7 @@ def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str,
         return outcome.status is not OutcomeStatus.UNAVAILABLE
 
     return {"database": _schema, "kratos admin": managed.registry.reachable,
-            "kratos public": _kratos_public, "keto": managed.grants_reachable}
+            "kratos public": _kratos_public}
 
 
 @dataclass

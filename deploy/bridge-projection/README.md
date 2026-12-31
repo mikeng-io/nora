@@ -91,14 +91,14 @@ its own `enabled:false`/stale file — while the others keep publishing.
 | `NORA_BRIDGE_ACCOUNT_KEY` | both | Fallback leg when the per-platform env is unset (single mode: the primary source). Refuses rc=2 if missing/blank in `--platform` mode — a guessed leg is a guessed grant. |
 | `<P>_BRIDGE_PROJECTION_CREDENTIAL` | both | Its own credential at that bridge, good for `own-accounts` and `rooms` alone; the bridge holds the recogniser. Without it that bridge is not asked, and what only it could tell is reported stale. |
 | `<P>_BRIDGE_BASE_URL`, then `NORA_BRIDGE_BASE_URL` | both | The bridge's address; else `[platforms.<p>] base_url`. `--bridge-url` in single mode goes before all. |
-| `NORA_ACCESS_DATABASE_URL` | both | Managed identity only: Postgres as `nora_access_reader`, which can only look at the account bindings. The release's Ory overlay sets it. |
+| `NORA_ACCESS_DATABASE_URL` | both | Managed identity only: Postgres as `nora_access_reader`, which can only look at people, their accounts and the access statements. The release's Ory overlay sets it. |
 | `NORA_BRIDGE_PROJECTION_DIR` | both | Output dir (default `/bridge-projection` in the image). |
 | `NORA_BRIDGE_PROJECTION_PORT` | both | Health port (alternative to `--health-port`). |
 
 Config/policy/identity are mounted **read-only**; the publisher never opens
 `secret.toml` (`require_secrets=False`). Its only credentials are those above.
 
-With `[identity] backend = "managed"` the people come from Keto and the account bindings, each
+With `[identity] backend = "managed"` the people come from Nora's record in Postgres, each
 tick, and the rooms still from the files ([Ory](../../docs/operations/ory.md#the-bridges-access-list)).
 
 ## Endpoints (`--health-port`)
