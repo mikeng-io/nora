@@ -756,16 +756,15 @@ async def test_reflection_over_the_private_chat_links_nothing_to_a_groups_claim(
     assert await web.cited(fact) == set()
 
 
-@pytest.mark.parametrize(("cite", "reason"), [
-    (False, "missing_evidence"), (True, "scope_widening")])
-async def test_nothing_is_scheduled_for_a_group_from_the_web_app(web, cite, reason):
+@pytest.mark.parametrize("cite", [False, True])
+async def test_nothing_is_scheduled_for_a_group_from_the_web_app(web, cite):
     group = room_handle(f"signal:{GROUP}")
 
     _, (answer,) = await web.say("Fixture tell them at noon", Acts(_commit(
         "open", "Tell them the secret", cite=cite, rooms=[group], delivery="choose_moment",
         trigger={"kind": "time", "at": SOON.isoformat()})))
 
-    assert _refusal(answer)[0] == reason
+    assert _refusal(answer)[0] == "names_another_chat"
     assert await web.matters() == {}
 
 
