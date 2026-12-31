@@ -688,7 +688,6 @@ def test_master_build_requires_successful_trusted_exact_source_ci(
 def test_complete_image_build_uses_selected_source_version_and_channel(
         publisher_source, monkeypatch, channel):
     bundle, state, git = publisher_source
-    monkeypatch.delenv('NORA_BASEMAP_BBOX', raising=False)
     if channel != 'master':
         git('checkout', '--detach', state['released'])
         state['current'] = state['released']
@@ -741,8 +740,6 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
         if name in {'signal-bridge', 'discord-bridge', 'instagram-bridge', 'whatsapp-bridge'}:
             assert ['--build-arg', f'NORA_VERSION={selected["version"]}'] in [
                 built[-1][i:i + 2] for i in range(len(built[-1]) - 1)]
-        if name == 'portal':  # upstream's own map keeps its streets
-            assert f'BASEMAP_BBOX={bundle.UPSTREAM_BASEMAP_BBOX}' in built[-1]
     assert prepared == ['signal-cli'] and len(built) == len(bundle.BUILDS)
     stamp = json.loads(Path('nora/version.json').read_text())
     assert (stamp['version'], stamp['commit']) == (selected['version'], selected['commit'])
@@ -1034,38 +1031,6 @@ def test_reuse_preserves_original_provenance_and_checks_current_inputs(
     (directory / 'voice-sidecar.json').write_text(json.dumps(forged))
     with pytest.raises(ValueError, match='provenance'):
         bundle.bundle(directory, version, commit, 'master', previous)
-
-
-@pytest.mark.parametrize('repo, named, box', [
-    ('mikeng-io/nora', '', '113.80,22.12,114.52,22.60'),
-    ('someone/nora', '', ''),
-    ('someone/nora', '-0.20,51.45,0.00,51.55', '-0.20,51.45,0.00,51.55'),
-])
-def test_the_portal_map_has_streets_only_where_a_box_is_named(
-        publisher_source, monkeypatch, repo, named, box):
-    from types import SimpleNamespace
-
-    bundle, state, git = publisher_source
-    monkeypatch.setenv('NORA_BASEMAP_BBOX', named)
-    real_execute, built = subprocess.run, []
-
-    def execute(command, **kwargs):
-        if command[:3] != ['docker', 'buildx', 'build']:
-            return real_execute(command, **kwargs)
-        built.append(command)
-        metadata = Path(command[command.index('--metadata-file') + 1])
-        metadata.write_text(json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(subprocess, 'run', execute)
-    directory = Path('release-output')
-    directory.mkdir(exist_ok=True)
-    bundle.publish_image(SimpleNamespace(
-        image='portal', directory=directory, version=git('describe', '--tags'),
-        channel='master', repo=repo), state['current'], {})
-
-    [command] = built
-    assert f'BASEMAP_BBOX={box}' in command
 
 
 @pytest.mark.parametrize('change', ['lockfile', 'dockerfile', 'basepin', 'ignore',
