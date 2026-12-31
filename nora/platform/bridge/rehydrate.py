@@ -64,6 +64,7 @@ def message_to_dict(m: NormalizedMessage) -> dict[str, Any]:
                    "removed": m.touch.removed} if m.touch else None),
         **({"about": {"kind": m.about.kind, "id": m.about.id}} if m.about else {}),
         **({"by_bot": True} if m.by_bot else {}),
+        **({"typed_words": True} if m.typed_words else {}),
     }
 
 
@@ -99,7 +100,7 @@ def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
                      emoji=t.get("emoji", ""),
                      removed=bool(t.get("removed"))) if t else None),
         about=AboutReference(about["kind"], about["id"]) if about else None,
-        by_bot=d.get("by_bot") is True,
+        by_bot=d.get("by_bot") is True, typed_words=d.get("typed_words") is True,
     )
 
 

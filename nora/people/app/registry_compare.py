@@ -82,6 +82,7 @@ def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, obje
     for unit in units:
         answers |= {
             f"unit {unit} name": policy.unit_name(unit),
+            f"unit {unit} tells across rooms": policy.tells_across_rooms(unit),
             f"unit {unit} location flags": registry.location_flags(unit),
             f"unit {unit} home": homes[unit].primary_id if unit in homes else None,
             f"unit {unit} unsettled": registry.unsettled(unit),

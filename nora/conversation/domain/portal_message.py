@@ -76,10 +76,13 @@ class LineReference:
 
 def line_envelope(
     digest: str, reference: LineReference | None, about: AboutReference | None = None,
+    client_sign_in: str | None = None,
 ) -> dict[str, Any]:
-    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and its
-    references as they were kept."""
+    """What a person's portal line keeps in `raw_json`: the digest of what was asked, its
+    references as they were kept, and which client sign-in sent it, where no browser did."""
     kept: dict[str, Any] = {"digest": digest}
+    if client_sign_in is not None:
+        kept["client_sign_in"] = client_sign_in
     if reference is not None:
         kept["reply_to"] = {"row_id": reference.row_id, "part": reference.part}
     if about is not None:

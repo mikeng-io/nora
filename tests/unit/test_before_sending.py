@@ -24,20 +24,25 @@ from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.compute import ComputeJobState, job_sources
 from nora.domain.lineage import (
     ACQUAINTANCE,
+    FACE,
     PLAY,
     PORTAL,
+    PRESENCE,
     ROW,
     SOCIAL,
     Lineage,
     LineageEntry,
     message,
 )
+from nora.domain.lineage import said as spoken
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.domain.ports import JobResult, JobStatus, OutboundAttachment, OutboundQuote
 from nora.engagement.slots import ConversationSlots
 from nora.memory import (
     ActAuthority,
     act_event,
+    gathering,
+    looked_into,
     note_beside,
     note_looked_up,
     note_sources,
@@ -93,12 +98,14 @@ class _Counted:
 class World:
     """Who may look at each room by its policy, and who is on its member list, which can change."""
 
-    def __init__(self, people: dict[str, set[str]] = PEOPLE, links: Any = ()) -> None:
+    def __init__(self, people: dict[str, set[str]] = PEOPLE, links: Any = (),
+                 telling: frozenset[str] = frozenset()) -> None:
         rooms = tuple(Conversation(
             "signal", frozenset({key}), frozenset(names), primary_id=key, unit="unit", label=key)
             for key, names in people.items())
         self.policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms},
-                             _primary="unit", dm_persons=frozenset({ANNA, CARL}))
+                             _primary="unit", dm_persons=frozenset({ANNA, CARL}),
+                             _telling_units=telling)
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
                                {("signal", who): who for who in everybody})
@@ -441,6 +448,25 @@ async def test_a_place_that_is_no_listed_room_gets_nothing():
     world.roster.groups["unlisted"] = (frozenset({ANNA}),)
     for sources in (_from(F), _from("signal:unlisted")):
         assert await world.sending.there("signal", "unlisted", sources) == "closed"
+
+
+async def test_a_unit_that_tells_across_its_rooms_sends_words_there_and_nothing_else():
+    world, words = World(telling=frozenset({"unit"})), Lineage.of({ROW: [spoken(G)]})
+    assert await World().sending.there("signal", FRIENDS, words) == "closed"
+    assert await world.sending.there("signal", FRIENDS, words) == "open"
+    # What came from Games in any other way, a document say, is not known to be words.
+    assert await world.sending.there("signal", FRIENDS, words, _from(G)) == "closed"
+    world.joins("a stranger", FRIENDS)
+    assert await world.sending.there("signal", FRIENDS, words) == "closed"
+
+
+@pytest.mark.parametrize("kind", [PRESENCE, FACE, PLAY, SOCIAL])
+async def test_what_a_pass_was_shown_beside_its_question_is_never_taken_for_words(kind):
+    world = World(telling=frozenset({"unit"}))
+    with gathering(G):
+        note_sources(Lineage.of({ROW: [LineageEntry(kind, ANNA, G)]}))
+        kept = looked_into()
+    assert await world.sending.there("signal", FRIENDS, kept) == "closed"
 
 
 @pytest.mark.parametrize(("change", "outcome", "said"), [

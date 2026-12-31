@@ -141,7 +141,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
   they have. The client never sees the person's password, sign-in code or passkey.
   Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and shows the client class,
-  the claimed name, and the operation kinds asked for. For the command line, the person types
+  the claimed name, and the operation kinds asked for. A client asks for kinds as OAuth scopes of
+  the same names, and one that asks only for kinds it may not have is granted none. For the command line, the person types
   the code their own terminal shows, so a code from someone else's is not approved by mistake;
   the page warns that this sign-in reads everything the person can (private rooms and locations
   included) and is for their own terminal rather than an outside model, and naming no kinds
@@ -149,7 +150,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   the registered return host and warns that answers leave Nora to an outside model; only kinds
   explicitly opened to MCP may be granted, and naming none permits reads alone.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
-  other Nora accepts it. The door asks the issuer about it on every request, so a token
+  other Nora accepts it. The client names her as OAuth's audience, or an MCP client as the
+  resource its token is for. The door asks the issuer about it on every request, so a token
   that was ended is refused on the next one.
 - **A token grants nothing.** It says who is asking, through which client. What they may
   see or do is asked of [access](../identity/access.md) on every request, as for a session.

@@ -89,6 +89,7 @@ class Policy:
     _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
     _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
     _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
+    _telling_units: frozenset[str] = field(repr=False, default=frozenset())
     # The statements on record, where the rooms come from the tables; None expands the listings.
     _recorded: frozenset[Statement] | None = field(repr=False, compare=False, default=None)
     # Servers that take only the channels given to them, which a file cannot say.
@@ -143,6 +144,10 @@ class Policy:
     def unit_name(self, unit: str) -> str:
         """What people are shown a unit as: the name the file gives it, else its key."""
         return self._unit_names.get(unit) or readable_key(unit)
+
+    def tells_across_rooms(self, unit: str) -> bool:
+        """Whether what is said in the unit's group rooms is open to all of it. Off by default."""
+        return unit in self._telling_units
 
     def units(self) -> tuple[str, ...]:
         """The units used by the file's rooms or spaces."""
@@ -429,6 +434,8 @@ def load_policy(
         _admin_persons=frozenset(parsed.admin.persons),
         _direct_tools=direct_tools,
         _unit_names={key: unit.name for key, unit in (parsed.units or {}).items() if unit.name},
+        _telling_units=frozenset(
+            key for key, unit in (parsed.units or {}).items() if unit.tells_across_rooms),
     )
 
 

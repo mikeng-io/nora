@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.lineage import SAID
 from nora.domain.sent import SENT_MARKER
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_EXCHANGE
 from nora.infra.sql.graph_revocations import graph_visible
@@ -56,13 +57,31 @@ def _stands(
     return ~sa.exists(sa.select(own.c.id).where(graph_visible(own)))
 
 
-def _body() -> sa.ColumnElement[str]:
-    """What a message is stored as now: its latest edit, or its own body."""
+def _newest(edited: Any, own: Any, clock: Any = None) -> sa.ColumnElement[Any]:
+    """What a message's latest edit says, or it itself; `clock` (NULL live) is a past moment."""
     e = MESSAGE_EDIT.c
-    latest = sa.select(e.body).where(
-        e.message_id == MESSAGES.c.id, graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+    by = () if clock is None else (sa.or_(
+        sa.cast(clock, sa.DateTime(timezone=True)).is_(None),
+        sa.func.to_timestamp(e.ts / 1000.0) <= clock),)
+    latest = sa.select(edited).where(
+        e.message_id == MESSAGES.c.id, graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit), *by,
     ).order_by(e.id.desc()).limit(1).correlate(MESSAGES).scalar_subquery()
-    return sa.func.coalesce(latest, MESSAGES.c.body, "")
+    return sa.func.coalesce(latest, own)
+
+
+def _body() -> sa.ColumnElement[str]:
+    """What a message is stored as now."""
+    return sa.func.coalesce(_newest(MESSAGE_EDIT.c.body, MESSAGES.c.body), "")
+
+
+def lineage_now(clock: Any = None) -> sa.ColumnElement[Any]:
+    """A message's sources: what was said in its room, where it was typed and its newest wording
+    is."""
+    m, entry = MESSAGES.c, sa.func.jsonb_build_array
+    return sa.case(
+        (sa.and_(m.lineage == sa.cast(sa.literal("{}"), pg.JSONB), m.typed_words,
+                 _newest(MESSAGE_EDIT.c.typed_words, m.typed_words, clock)),
+         entry(entry("message", SAID, m.origin_room))), else_=m.lineage)
 
 
 def _worded() -> sa.ColumnElement[bool]:

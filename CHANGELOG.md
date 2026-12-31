@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.114](https://github.com/mikeng-io/nora/compare/v8.0.113...v8.0.114) (2026-12-31)
+
+
+### Features
+
+* **clearance:** a unit may let Nora tell across its rooms ([5ae1565](https://github.com/mikeng-io/nora/commit/5ae156540263dc63ae96396be67eb793aa1f37bf))
+
+
+### Bug Fixes
+
+* **clearance:** tell across rooms only what is known to be words ([6b8adb6](https://github.com/mikeng-io/nora/commit/6b8adb62e370b0d4669d61b2097e657baed1f3e2))
+* **memory:** only what people wrote is told across a unit's rooms ([1b889d1](https://github.com/mikeng-io/nora/commit/1b889d1d155f1dc78c5f8e26aa65761bc76d4643))
+* **memory:** what a person typed is marked when it arrives ([399114f](https://github.com/mikeng-io/nora/commit/399114f6af4a8e4bf64cdb2e554f228cdf3de50b))
+
 ## [8.0.113](https://github.com/mikeng-io/nora/compare/v8.0.112...v8.0.113) (2026-12-31)
 
 

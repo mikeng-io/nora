@@ -252,7 +252,9 @@ async def test_a_caller_who_is_no_person_as_mcp_is_has_no_such_route(
         name="client", contracts=frozenset({ContractName.SYSTEM}), kinds=frozenset(),
         sources=frozenset(), platform_account=None)
     others = {CallerKind.OPERATOR: Caller(CallerKind.OPERATOR),
-              CallerKind.SERVICE: Caller(CallerKind.SERVICE, service=service)}
+              CallerKind.SERVICE: Caller(CallerKind.SERVICE, service=service),
+              CallerKind.MCP: Caller(CallerKind.MCP, person_id="viewer", client_sign_in_id="one",
+                                     kinds=frozenset())}
     assert set(others) == set(CallerKind) - {CallerKind.PERSON}
     for caller in others.values():
         client = await aiohttp_client(build_door(

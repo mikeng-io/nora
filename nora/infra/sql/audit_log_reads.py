@@ -12,6 +12,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.audit_log import OWN_SIGN_INS
 from nora.infra.sql.engine import reading
 from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.schema_audit_log import (
@@ -21,6 +22,7 @@ from nora.infra.sql.schema_audit_log import (
     AUDIT_LOG_USAGE,
     SERVICE_INSTANCE,
 )
+from nora.infra.sql.schema_managed import MANAGED_PERSON
 from nora.infra.sql.schema_registry import RESOURCE
 
 _A, _RUN = AUDIT_LOG.c, SERVICE_INSTANCE.c
@@ -31,10 +33,12 @@ _PARTS = 500
 
 @dataclass(frozen=True, slots=True)
 class Viewer:
-    """Who reads: somebody who may see these units, and whether also what belongs to none."""
+    """Who reads: somebody who may see these units, and whether also what belongs to none. Their own
+    sign-ins are told to `person` alone, whatever else anybody may see."""
 
     units: frozenset[str] = frozenset()
     instance: bool = False
+    person: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,8 +127,9 @@ class SqlAuditReads:
         targets: dict[UUID, list[str]] = {id_: [] for id_ in ids}
         counts: dict[UUID, dict[tuple[str, str], int]] = {id_: {} for id_ in ids}
         target, count, used = AUDIT_LOG_TARGET.c, AUDIT_LOG_COUNT.c, AUDIT_LOG_USAGE.c
-        for row in await conn.execute(sa.select(target.entry_id, target.name).where(
-                target.entry_id.in_(ids), target.name.is_not(None)).order_by(target.position)):
+        name = sa.func.coalesce(target.name, sa.cast(target.object_id, sa.Text)).label("name")
+        for row in await conn.execute(sa.select(target.entry_id, name).where(
+                target.entry_id.in_(ids), name.is_not(None)).order_by(target.position)):
             targets[row.entry_id].append(row.name)
         for row in await conn.execute(sa.select(AUDIT_LOG_COUNT).where(count.entry_id.in_(ids))):
             counts[row.entry_id][row.part, row.sort] = row.n
@@ -138,6 +143,9 @@ class SqlAuditReads:
 def _seen(viewer: Viewer, on: frozenset[str] | None) -> sa.ColumnElement[bool]:
     """Whether `viewer` may see an entry; nobody that of a private room or of a unit not `on`."""
     private = sa.and_(_A.actor == "nora", _A.unit_id.is_(None), ~_A.unplaced)
-    return sa.and_(~private, sa.or_(
+    own = _A.kind.startswith(OWN_SIGN_INS, autoescape=True)
+    asking = sa.select(MANAGED_PERSON.c.id).where(
+        MANAGED_PERSON.c.person_id == viewer.person).scalar_subquery()
+    return sa.or_(sa.and_(own, _A.person_id == asking), sa.and_(~own, ~private, sa.or_(
         _UNIT.c.slug.in_(viewer.units if on is None else viewer.units & on),
-        sa.and_(_A.unit_id.is_(None), sa.literal(viewer.instance))))
+        sa.and_(_A.unit_id.is_(None), sa.literal(viewer.instance)))))

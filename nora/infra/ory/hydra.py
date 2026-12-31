@@ -9,13 +9,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from yarl import URL
 
 from nora.domain.authentication import (
     Approval,
+    ClientClass,
     ClientSignIn,
     ConsentRequest,
     IssuedToken,
@@ -37,6 +38,9 @@ _REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 401: HttpStatus.DENIED,
 # An S256 challenge as RFC 7636 has it. Hydra drops a parameter that holds a ";", which is kept
 # here, so one that is anything else may be one the issuer never saw.
 _S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+# Where a request comes in at the issuer, by the grant that begins there.
+_BEGINS: tuple[tuple[str, Literal["device", "code"]], ...] = (
+    ("/oauth2/device/verify", "device"), ("/oauth2/auth", "code"))
 _CODE_TOKEN = "authorization_code_grant_access_token_lifespan"  # noqa: S105 — a field's name
 # A duration as Go writes one, in whole seconds: 12h0m0s, 30m0s, 45s.
 _DURATION = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(\d+)s")
@@ -60,7 +64,8 @@ def _strings(value: Any) -> tuple[str, ...] | None:
 def _mark(approval: Approval) -> dict[str, Any]:
     kinds = _ALL_KINDS if approval.kinds is None else sorted(approval.kinds)
     return {APPROVAL_MARK: {"sign_in": approval.sign_in_id, "name": approval.claimed_name,
-                            "ended": approval.ended, "kinds": kinds}}
+                            "ended": approval.ended, "kinds": kinds,
+                            "client_class": approval.client_class.value}}
 
 
 def _parse_mark(claims: Any) -> Approval | None:
@@ -73,11 +78,16 @@ def _parse_mark(claims: Any) -> Approval | None:
         return None
     if not isinstance(name, str) or type(ended) is not int:
         return None
+    said = mark.get("client_class")
+    client_class = next((known for known in ClientClass if known.value == said), None)
+    if client_class is None:
+        return None
     kinds = mark.get("kinds")
-    if kinds == _ALL_KINDS:
-        return Approval(sign_in_id, name, ended)
+    if kinds == _ALL_KINDS and client_class is not ClientClass.MCP:
+        return Approval(sign_in_id, name, ended, client_class)
     named = _strings(kinds) if isinstance(kinds, list) else None
-    return None if named is None else Approval(sign_in_id, name, ended, frozenset(named))
+    return None if named is None else Approval(
+        sign_in_id, name, ended, client_class, frozenset(named))
 
 
 def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
@@ -134,6 +144,19 @@ def _asked_of(request_url: Any) -> tuple[str | None, bool]:
             and asked.get("code_challenge_method") == ["S256"])
 
 
+def _begun(
+    request_url: Any,
+) -> tuple[Literal["device", "code"] | None, bool, tuple[str, ...]]:
+    """By which grant a request began, whether it names a way back, and the servers it names."""
+    if not isinstance(request_url, str):
+        return None, True, ()
+    came = urlsplit(request_url)  # with whatever a link to the issuer held
+    asked = parse_qs(came.query, keep_blank_values=True)
+    return (next((grant for path, grant in _BEGINS if came.path.endswith(path)), None),
+            not asked.keys().isdisjoint(("redirect_uri", "request", "request_uri")),
+            tuple(asked.get("resource", ())))
+
+
 def _parse_consent(body: Any) -> ConsentRequest | None:
     if not isinstance(body, dict) or not isinstance(body.get("client"), dict):
         return None
@@ -157,6 +180,7 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
                         and not (key == _CODE_TOKEN and token_lifetime)
                         for key, value in client.items())
     sent_back_to, proof_key = _asked_of(body.get("request_url"))
+    begun_by, names_return, resources = _begun(body.get("request_url"))
     return ConsentRequest(
         request_id=request_id, subject=subject, client_id=client_id, client_name=name,
         scopes=scopes or (),
@@ -167,7 +191,8 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
         # itself lets no pairwise client have access tokens that can be read.
         pairwise=client.get("subject_type") == "pairwise"
         and not client.get("sector_identifier_uri"),
-        sent_back_to=sent_back_to, proof_key=proof_key)
+        sent_back_to=sent_back_to, proof_key=proof_key, begun_by=begun_by,
+        names_return=names_return, resources=resources)
 
 
 @dataclass(frozen=True)
