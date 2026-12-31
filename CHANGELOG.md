@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.111](https://github.com/mikeng-io/nora/compare/v8.0.110...v8.0.111) (2026-12-31)
+
+
+### Bug Fixes
+
+* **presence:** the web app is not told as down ([7d4f5e3](https://github.com/mikeng-io/nora/commit/7d4f5e3bc671318d3b3c2f8577cef93791cc67c6))
+
 ## [8.0.110](https://github.com/mikeng-io/nora/compare/v8.0.109...v8.0.110) (2026-12-31)
 
 
