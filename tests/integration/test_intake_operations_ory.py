@@ -63,6 +63,7 @@ from tests.integration.test_person_caller_ory import (
     _register_binding,
     _write_test_kratos_config,
 )
+from tests.web.test_intake_operations_v1 import claims_reader
 
 pytestmark = pytest.mark.integration
 
@@ -138,7 +139,8 @@ async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> No
                 )
                 assert seed.status is OutcomeStatus.COMPLETE
                 assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-                reader = memory_wire.subject_claims(engine)
+                reader = claims_reader(
+                    engine, bindings=bindings, authority=authority, topology=topology)
                 common = {"topology": topology, "authority": authority,
                           "bindings": bindings, "sessions": sessions}
                 door = build_public_door(
@@ -239,7 +241,8 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
                     topology=topology, authority=authority, bindings=bindings,
                     sessions=sessions, statements=statements,
                     fresh_proof_seconds=WINDOW.total_seconds(),
-                    claims=memory_wire.subject_claims(engine),
+                    claims=claims_reader(
+                        engine, bindings=bindings, authority=authority, topology=topology),
                     memory_operations=memory_wire.memory_intake(
                         engine, _registration(also=(name,))),
                     thread_stops=memory_wire.thread_stops(engine, _registration()),

@@ -11,17 +11,17 @@ import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.schema import MEDIA_OBJECTS
-from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.threads_api import _to_detail
 from nora.memory.app.subject_claims import SubjectClaimReads
 from nora.memory.domain.threads import thread_address
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge, intention
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import media, message, touch
 from tests.infra.test_graph_holdings_told import talk
 from tests.infra.test_graph_threads import DM_A, A, B, _Bindings, _Graph, _reads, _screen
-from tests.infra.test_retrieval_scope import UNIT
+from tests.infra.test_retrieval_scope import OTHER_ROOM, UNIT
 
 #: A held picture's handle is the start of its digest, which the fixture takes from its id.
 DOG, CAT = "d09d09-dog", "ca7ca7-cat"
@@ -116,12 +116,17 @@ async def test_a_thread_says_what_a_message_it_rests_on_was_sent_with(scenario):
 async def test_a_source_of_a_belief_says_what_it_was_sent_with(scenario):
     dog = await message(scenario, "item:dog", "[image d09d09]", at=ago(minutes=9))
     await media(scenario, DOG, dog, at=ago(minutes=9))
+    # The page knows this picture from a room its reader is not in, and says nothing of it.
+    cat = await message(scenario, "item:cat", "[image ca7ca7]", at=ago(minutes=8))
+    await media(scenario, CAT, cat, at=ago(minutes=8), room=OTHER_ROOM)
     await claim(scenario, "claim:dog", part="fact", identities=[A])
-    await edge(scenario, "claim:dog", "item:dog", "cites")
+    for item in ("item:cat", "item:dog"):
+        await edge(scenario, "claim:dog", item, "cites")
     read = await SubjectClaimReads(
-        read=SqlSubjectClaims(scenario.engine).read, bindings=_Bindings(),
+        read=claims_page(scenario, UNIT).read, bindings=_Bindings(),
         viewer_access=_Graph(scenario).ask, screen=_screen()).list_claims(A, unit=UNIT)
     (found,) = read.payload.items
     assert [(source.text, [(thing.kind, thing.description) for thing in source.attached])
-            for source in found.sources] == [(None, [("image", f"a picture: {DOG}")])]
+            for source in found.sources] == [
+                (None, [("image", None)]), (None, [("image", f"a picture: {DOG}")])]
     assert "d09d09]" not in json.dumps([source.text for source in found.sources])

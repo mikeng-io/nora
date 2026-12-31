@@ -234,7 +234,7 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                     return memory_wire.graph_query_engine(
                         engine, access, _ROOMS, viewer_access=member)
 
-                claims = memory_wire.subject_claims(engine, access=access)
+                claims = memory_wire.subject_claims(engine, access, _ROOMS)
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings, sessions=sessions, topology=topology,

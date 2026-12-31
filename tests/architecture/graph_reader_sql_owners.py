@@ -36,7 +36,7 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.first_hand", "repeated")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
-       ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}
+       ("nora.memory.adapters.subject_claims", "_links")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
        ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}

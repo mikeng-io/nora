@@ -23,12 +23,13 @@ from nora.memory.adapters.query_engine_ranges import (
     recorded_room_kinds,
     ties,
 )
-from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
+from nora.memory.adapters.subject_claims import _content_text
 from nora.memory.app.matters import SAID_CHARS, MatterToJoin
 from nora.memory.domain.admission_ports import NewMatter
 from nora.memory.domain.admission_proposals import AddEdge, Retire, Scope
 from nora.memory.domain.matters import MATTERS, PLAN, Named, last_day, named, sounds_alike, worn
 from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
+from nora.memory.domain.row_sources import rooms_of
 
 #: How many open matters a reflection pass is told of by name.
 MATTERS_SHOWN = 80
@@ -167,14 +168,14 @@ class SqlMattersToJoin:
                     _C.identities, _C.origin_room, _C.lineage,
                 ).where(*_open(unit, at, ties(unit, at)), ~_hangs(at)).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
-                rooms = {row.id: _claim_rooms(row.origin_room, row.lineage) for row in rows}
+                rooms = {row.id: rooms_of(row._mapping) for row in rows}
                 parts = await _parts(conn, unit)
                 direct = await _direct(conn, {room for held in rooms.values() for room in held})
                 found[unit] = [MatterToJoin(
                     row.id, row.sort, row.title,
                     " ".join(filter(None, (row.summary, _content_text(row.content)))),
                     row.valid_to, frozenset(row.identities),
-                    frozenset(rooms[row.id]), direct.intersection(rooms[row.id]),
+                    rooms[row.id], direct.intersection(rooms[row.id]),
                     parts.get(row.id, 0),
                 ) for row in rows]
         return found

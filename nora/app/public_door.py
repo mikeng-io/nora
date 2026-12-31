@@ -500,7 +500,7 @@ def _parts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in, proofs=proofs, screen=screen,
         documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
-        claims=memory.subject_claims(engine, access=access),
+        claims=memory.subject_claims(engine, access, lineage),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),

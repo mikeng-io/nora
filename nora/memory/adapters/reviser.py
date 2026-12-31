@@ -11,9 +11,10 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.item_registration import of_units_on
-from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
+from nora.memory.adapters.subject_claims import _content_text
 from nora.memory.app.reviser import ClaimToRevise
 from nora.memory.domain.claim_parts import WITH_PARTS, ClaimParts
+from nora.memory.domain.row_sources import rooms_of
 
 STANDS = ("live", "awaiting_weighing")
 
@@ -44,7 +45,7 @@ class SqlClaimsToRevise:
             (row.exposure, rooms, frozenset(row.identities)), row.told, row.valid_to,
             row.origin_room, rooms,
         ) for row in rows
-            for rooms in (frozenset(_claim_rooms(row.origin_room, row.lineage)),))
+            for rooms in (rooms_of(row._mapping),))
 
     async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:
         c = CLAIM.c
