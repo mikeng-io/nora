@@ -7,7 +7,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,6 +14,7 @@ import sqlalchemy as sa
 
 from nora.agent.before_sending import BeforeSending
 from nora.agent.lineage import LineagePolicy
+from nora.agent.relay import Relay
 from nora.agent.room import Room
 from nora.app.composition_proactive import build_proactive
 from nora.app.proactive_fire import FireAgent, FireRoom
@@ -45,13 +45,16 @@ from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.obs.metrics import Metrics
 from nora.platform.portal import PortalSurface
+from nora.policy import Policy
 from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fakes import SinkSender
-from tests.integration.portal_world import GROUP, PERSON, UNIT, Echo, portal_lines
+from tests.integration.portal_world import GROUP, OTHER, PERSON, UNIT, Echo, portal_lines
 from tests.integration.test_portal_turn_writes import (
     HALL,
+    HIDDEN,
     MINE,
     SOON,
+    SUPPER,
     Acts,
     Web,
     _commit,
@@ -334,6 +337,7 @@ async def test_what_a_picture_in_the_chat_showed_is_told_to_the_pass(web):
 
 
 THERE, HERE = room_handle(f"signal:{GROUP}"), room_handle(MINE)
+UNSEEN, NOWHERE = room_handle(f"signal:{HIDDEN}"), room_handle("signal:fixture-nowhere")
 ANSWERED = {"form": "identity_event", "value": {
     "identity_id": PERSON, "platform": "signal", "room": THERE}}
 
@@ -344,12 +348,16 @@ ANSWERED = {"form": "identity_event", "value": {
     {"condition": {"form": "untyped", "value": f"It is said in {THERE}"}},
     {"condition": ANSWERED},
     {"rooms": [THERE]},
+    *({field: {"form": "identity_event", "value": {
+        "identity_id": PERSON, "platform": PORTAL, "room": HERE, **beside}}}
+      for field in ("condition", "drop_when")
+      for beside in ({"equals": THERE}, {"beside": {"also": [THERE]}}, {THERE: "said"})),
 ])
 @pytest.mark.parametrize("drafts", [True, False])
 async def test_a_plan_from_here_that_names_another_chat_is_refused(web, named, drafts):
     """What is planned here never comes there, so Nora learns it before she promises it."""
     if drafts:
-        web.tools["relay"] = SimpleNamespace(drafts=object())
+        web.tools["relay"] = drafting(web)
     fields = {"content": PLAN, "delivery": "choose_moment", "trigger": AT, **named}
     _, (answer,) = await web.say(
         "Fixture tell the dinner group at six", Acts(_commit("open", **fields)))
@@ -360,6 +368,75 @@ async def test_a_plan_from_here_that_names_another_chat_is_refused(web, named, d
     assert "do not plan it" in note and "without the room" in note
     assert ("draft_create" in note) is drafts
     assert await web.matters() == {}
+
+
+def drafting(web: Web) -> Relay:
+    """The real gates of a draft, over the rooms of this world, each with a name."""
+    policy = web.world.policy
+    rooms = tuple(replace(room, label=f"Fixture {room.primary_id}") for room in policy.rooms())
+    named = Policy(rooms, dm_persons=frozenset({PERSON, OTHER}), _primary=UNIT,
+                   _by_id={(room.platform, room.primary_id): room for room in rooms})
+    return Relay(policy=named, access=web.access, sending=None, transport=None, drafts=object())
+
+
+@pytest.mark.parametrize(("room", "offered"), [
+    (GROUP, True), (HALL, False), (HIDDEN, False), ("fixture-nowhere", False)])
+@pytest.mark.parametrize("field", ["content", "rooms", "condition"])
+async def test_a_draft_is_offered_only_for_a_chat_they_may_speak_in(web, room, offered, field):
+    """In the hall they may only read, the hidden room they do not see, and the last is none."""
+    web.tools["relay"] = drafting(web)
+    named = room_handle(f"signal:{room}")
+    given = {"content": f"Tell {named}", "rooms": [named], "condition": {
+        "form": "identity_event",
+        "value": {"identity_id": PERSON, "platform": "signal", "room": named}}}[field]
+    _, (answer,) = await web.say("Fixture tell them at six", Acts(_commit("open", **{
+        "content": PLAN, "delivery": "choose_moment", "trigger": AT, field: given})))
+
+    reason, note = _refusal(answer)
+    assert reason == "names_another_chat"
+    assert ("draft_create" in note, "offer" in note) == (offered, offered)
+    assert ("nor prepare a message" in note) is not offered
+
+
+def _said_there(room: str, **more: Any) -> dict[str, Any]:
+    return {"form": "identity_event", "value": {
+        "identity_id": OTHER, "platform": "signal", "room": room, **more}}
+
+
+@pytest.mark.parametrize("named", [
+    lambda room: {"delivery": "choose_moment", "trigger": AT, "condition": _said_there(room)},
+    lambda room: {"delivery": "choose_moment", "trigger": AT, "drop_when": _said_there(room)},
+    lambda room: {"delivery": "choose_moment", "trigger": AT, "rooms": [room]},
+    lambda room: {"delivery": "choose_moment",
+                  "trigger": {"kind": "condition", **_said_there(room, text="Fixture yes")}},
+    lambda room: {"condition": _said_there(room)},
+    lambda room: {"drop_when": _said_there(room)},
+], ids=["condition", "drop_when", "rooms", "trigger", "passing", "passing drop_when"])
+@pytest.mark.parametrize("matter", ["own", "group"])
+async def test_a_chat_they_do_not_see_is_refused_as_one_that_is_not(web, named, matter):
+    """Nobody learns from a refusal that a chat exists."""
+    web.tools["relay"] = drafting(web)
+    more, steps = {"op": "open"}, ()
+    if matter == "group":
+        key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=PARSED)
+        more, steps = {"op": "revise", "base": key}, (("graph_read", {"id": key}),)
+    answers = []
+    for room in (UNSEEN, NOWHERE):
+        fields = {**more, "content": SUPPER, **named(room)}
+        _, (*_, answer) = await web.say(
+            "Fixture when they say yes", Acts(*steps, _commit(**fields)))
+        answers.append(answer)
+
+    assert answers[0] == answers[1]
+    assert answers[0]["status"] == "refused"
+
+
+async def test_a_chat_they_see_may_still_say_when_to_speak(web):
+    """A trigger is when, not where; the answer comes here."""
+    when = _said_there(room_handle(f"signal:{HALL}"), text="Fixture yes")
+    _, (answer,) = await web.say("Fixture tell me when they say yes there", Acts(_commit(
+        "open", PLAN, delivery="choose_moment", trigger={"kind": "condition", **when})))
+    assert answer["status"] == "ok", answer
 
 
 async def test_a_reminder_of_what_a_group_said_is_planned_without_naming_its_chat(web):

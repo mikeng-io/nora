@@ -12,6 +12,7 @@ from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.memory.adapters.tools.draft_offer import DRAFT_NOW, may_draft
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
 from nora.memory.adapters.tools.shared import repeats_note, what_is_left
@@ -58,9 +59,6 @@ _ENTRY_NOTES = {
     "commit_uncertain": "Read back the intention before retrying.",
 }
 
-#: What Nora can do at once for another chat, where this turn has the tool.
-_DRAFT_NOW = " draft_create prepares words for that chat now, and they go out once approved."
-
 _REFUSALS = {
     "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
         "with apart what sets yours apart.",
@@ -74,7 +72,7 @@ _REFUSALS = {
         "that chat. Keep it for when it comes up.",
     "names_another_chat": "What you plan here arrives in this private chat only, and this names "
         "another chat. If it is to be written there, do not plan it: tell the person now that "
-        "from here you cannot write there later, and offer what you can do now. If it is a "
+        "from here you cannot write there later, nor prepare a message for it. If it is a "
         "reminder for this person themselves, state it again without the room.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
@@ -226,9 +224,6 @@ def _make_graph_commit(deps):
     events = takes_events(admission)
     commits = operation_list(_EventOperationInput if events else _OperationInput)
     parse = partial(_parse_commit, events=events)
-    relay = getattr(deps, "relay", None)
-    drafts = (relay is not None and relay.drafts is not None and not deps.relay_turn
-              and (deps.grant is None or "draft_create" in deps.grant))
 
     async def graph_commit(
         operations: commits,
@@ -307,9 +302,9 @@ def _make_graph_commit(deps):
             operations, admission, metrics, "graph_commit", parse,
             now=getattr(deps, "now_fn", None), weekday=True,
         )
-        for entry in result["operations"] if drafts else ():
-            if entry.get("reason") == "names_another_chat":
-                entry["note"] += _DRAFT_NOW
+        for op, entry in zip(operations, result["operations"], strict=True):
+            if entry.get("reason") == "names_another_chat" and await may_draft(deps, op):
+                entry["note"] = DRAFT_NOW
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
             and entry.get("status") == "admitted"

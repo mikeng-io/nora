@@ -116,8 +116,9 @@ one path to speak.
   unsaid, with the reason recorded, and one that repeats goes on with its next time. An answer that
   cannot be read is tried again like any planned delivery that failed.
 - **A plan made here that names another room is refused.** It would arrive here and nowhere else, so
-  Nora learns it before she promises it and offers what can be done at once. The room counts by its
-  reference, never by the words about it. What waits until it comes up, and a matter of another room
+  Nora learns it before she promises it. She offers a draft only where the person may speak in that
+  room. The room counts by its reference, in whatever field, never by the words about it. A room the
+  person may not see is refused exactly as one that does not exist. What waits until it comes up, and a matter of another room
   that is changed from here, may name one.
 - **What the holder takes back does not come.**
 - What she says is a line of the room, sealed like every other.

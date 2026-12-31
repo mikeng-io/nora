@@ -16,6 +16,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
     Condition,
+    CreateIntention,
     MergeEntities,
     PassContext,
     Proposal,
@@ -71,32 +72,39 @@ def keeps_scope(row: RowFacts, base: RowFacts) -> bool:
 
 
 def _rooms_in(value: object) -> Iterator[str]:
-    """The handle of every room `value` names, by its handle or as a condition holds it."""
+    """The handle of every room `value` names, in any field, by its handle or as a condition's."""
     if isinstance(value, str):
         yield from re.findall(r"\broom:[0-9a-f]{12}\b", value)
     elif isinstance(value, Condition):
         yield from _rooms_in(value.value)
     elif isinstance(value, Mapping):
-        if isinstance(value.get("platform"), str) and isinstance(value.get("room"), str):
-            yield room_handle(room_key(value["platform"], value["room"]))
-        else:
-            yield from _rooms_in(tuple(value.values()))
+        platform, room = value.get("platform"), value.get("room")
+        if isinstance(platform, str) and isinstance(room, str) and not room.startswith("room:"):
+            yield room_handle(room_key(platform, room))
+        yield from _rooms_in(tuple(value.items()))
     elif isinstance(value, (tuple, list)):
         for inner in value:
             yield from _rooms_in(inner)
 
 
+def other_chats(plan: Mapping[str, object], here: str) -> Iterator[tuple[str, str]]:
+    """Each room that `plan` would write in or names, other than `here`, with its field."""
+    rooms = plan.get("rooms")
+    named = [("rooms", str(room)) for room in rooms] if isinstance(rooms, (tuple, list)) else []
+    named += [(field, room) for field in ("content", "condition", "drop_when")
+              for room in _rooms_in(plan.get(field))]
+    return ((field, room) for field, room in named if room not in (here, room_handle(here)))
+
+
 def names_another_chat(data: ProposalFields, context: PassContext) -> Refusal | None:
     """A message planned in a portal room comes there alone, so a plan that names another chat
     would promise what never happens. A matter changed from there is decided in its own room."""
-    here = context.portal_room
-    if (here is None or context.occasion != "called"
-            or getattr(data, "delivery_mode", None) != "choose_moment"):
+    if (context.portal_room is None or context.occasion != "called"
+            or not isinstance(data, CreateIntention) or data.delivery_mode != "choose_moment"):
         return None
-    for field in ("rooms", "content", "condition", "drop_when"):
-        if any(room != room_handle(here) for room in _rooms_in(getattr(data, field))):
-            return Refusal("names_another_chat", field)
-    return None
+    plan = {field: getattr(data, field) for field in ("rooms", "content", "condition", "drop_when")}
+    field = next((field for field, _ in other_chats(plan, context.portal_room)), None)
+    return Refusal("names_another_chat", field) if field else None
 
 
 def unasked_in_private(

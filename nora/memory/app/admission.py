@@ -380,6 +380,8 @@ class AdmissionService:
                     return refusal, ()
             choice = await self._choose(
                 proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
+                split_room(context.portal_room)[1]
+                if context.portal_room and context.occasion == "called" else None,
             )
             if isinstance(choice, Refusal):
                 return choice, ()
@@ -504,7 +506,8 @@ class AdmissionService:
         except Exception:  # noqa: BLE001 - an unreadable catalogue fails closed
             return None
 
-    async def _event_room(self, value: object, unit: str) -> object:
+    async def _event_room(self, value: object, unit: str, asker: str | None) -> object:
+        """The event with its room by its key, or None for no room, or none that `asker` sees."""
         if not isinstance(value, Mapping):
             return value
         key = value.get("room")
@@ -514,7 +517,7 @@ class AdmissionService:
         if not isinstance(platform, str):
             return None
         room = await self._identity.room(key, unit, platform=platform.casefold())
-        if room is None:
+        if room is None or (asker and not await self._identity.may_see(room.id, asker)):
             return None
         network, _, conversation = room.id.partition(":")
         return {**value, "platform": network, "room": conversation}
@@ -522,27 +525,28 @@ class AdmissionService:
     async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
+        asker: str | None,
     ) -> Admitted | Refusal:
         if isinstance(proposal, Revise) and (base := rows.get(proposal.base)) is not None:
             proposal = keep_condition(proposal, base)
         data = fields(proposal)
         if isinstance(data, CreateIntention):
+            if elsewhere := names_another_chat(data, context):
+                return elsewhere
             for field in ("condition", "drop_when"):
                 condition = getattr(data, field)
                 if condition is not None and condition.form == "identity_event":
-                    event = await self._event_room(condition.value, context.unit)
+                    event = await self._event_room(condition.value, context.unit, asker)
                     if event is None:
                         return Refusal("unresolved_room", f"{field}.value.room")
                     data = replace(data, **{field: replace(condition, value=event)})
             trigger = data.trigger
             if isinstance(trigger, Mapping) and trigger.get("form") == "identity_event":
-                event = await self._event_room(trigger.get("value"), context.unit)
+                event = await self._event_room(trigger.get("value"), context.unit, asker)
                 if event is None:
                     return Refusal("unresolved_room", "trigger.value.room")
                 trigger = {**trigger, "value": event}
                 data = replace(data, trigger=trigger)
-            if elsewhere := names_another_chat(data, context):
-                return elsewhere
             proposal = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(
