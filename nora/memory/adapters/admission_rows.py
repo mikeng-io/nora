@@ -32,7 +32,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
-from nora.memory.adapters.query_engine_told import _stands
+from nora.memory.adapters.query_engine_told import _stands, lineage_now
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import (
@@ -311,6 +311,8 @@ def _select(table: sa.Table, id_column: str, until: datetime | None) -> sa.Selec
             (lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
             else_=lineage,
         )
+    if table is MESSAGES:
+        lineage = lineage_now(until)
     needed = [
         table.c[id_column].label("id"), lineage.label("lineage"),
         *(table.c[name] for name in _PLANES if name != "lineage"),

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.blocks import plain_speaker_label
 from nora.domain.graph_registration import aggregate_graph_id
+from nora.domain.lineage import said
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import (
     SqlCognitiveGraph,
@@ -193,7 +194,7 @@ class SqlExchanges:
             *m, sa.case((latest.c.ts.is_not(None), latest.c.body), else_=m.body).label("line"),
             latest.c.ts.label("edit_ts"),
             latest.c.lineage.label("edit_lineage"),
-            latest.c.exposure.label("edit_exposure"),
+            latest.c.exposure.label("edit_exposure"), latest.c.typed_words.label("edit_typed"),
         ).select_from(MESSAGES.outerjoin(latest, sa.true())).where(
             m.unit == room[0], m.platform == room[1], m.conversation_id == room[2],
             m.graph_id.is_not(None), m.hidden_at.is_(None), graph_visible(MESSAGES),
@@ -228,8 +229,11 @@ class SqlExchanges:
             asserted_at=asserted, identities=people, room=origin, inputs=inputs,
         )
         graph_id = cast(str, planes["graph_id"])
+        typed = not planes["lineage"] and all(
+            row["typed_words"] and row["edit_typed"] is not False for row in rows)
         row = {
             **planes, "valid_from": start, "valid_to": end,
+            "lineage": [said(origin).to_json()] if typed else planes["lineage"],
             "platform": platform, "conversation_id": conversation,
             "first_ts": first["ts"], "first_id": first["id"],
             "last_ts": last["ts"], "last_id": last["id"],
@@ -250,7 +254,8 @@ class SqlExchanges:
         targets.extend(("about", pointer_id(unit, "identity", person)) for person in sorted(people))
         if hub := await followed_room_hub(conn, unit, origin, row["members"]):
             targets.append(("about", hub))
-        await _write_edges(conn, unit, graph_id, row, targets, historical=historical)
+        await _write_edges(conn, unit, graph_id, {**row, "lineage": planes["lineage"]}, targets,
+                           historical=historical)
         return graph_id
 
 

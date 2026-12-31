@@ -60,7 +60,7 @@ class Readers:
                 own = replace(chat, ids=chat.ids | former | frozenset(
                     self._access.former_ids_for(holder))).references
         clearance = for_oneself(target, holder, own)
-        return target, replace(clearance, unread=clearance.unread or unread)
+        return target, replace(clearance, told=frozenset(), unread=clearance.unread or unread)
 
     async def _own(self, target: RenderRoom, here: RoomFacts) -> tuple[RenderRoom, Clearance]:
         """A web chat, which is its holder's under every id they had."""

@@ -43,6 +43,8 @@ class UnitEntry(BaseModel):
     #: What people are shown it as. Nora's own words go by the key.
     name: str | None = Field(default=None, max_length=60)
     direct_tools: list[str] | None = None
+    #: Whether what is said in its group rooms is open to the whole unit (`Clearance.told`).
+    tells_across_rooms: bool = Field(default=False, strict=True)
 
     @field_validator("name")
     @classmethod

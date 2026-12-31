@@ -35,11 +35,12 @@ from nora.domain.lineage import (
     RenderRoom,
     RoomFacts,
     message,
+    said,
     unresolved,
 )
 from nora.domain.models import PersonRef
 from nora.infra.sql.documents import SqlDocumentStore
-from nora.memory import gathering, note_sources
+from nora.memory import gathering, looked_into, note_sources
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
@@ -492,3 +493,25 @@ async def test_a_document_whose_sources_were_not_gathered_is_saved_and_stays_in_
 async def test_a_private_chats_document_is_read_by_its_holder_alone(world: World) -> None:
     key = await world.made(_from(A, F), room=ANNA, platform=PORTAL)
     assert await world.read_by(key) == {ANNA}
+
+
+async def test_a_unit_that_tells_across_its_rooms_opens_no_document(world, monkeypatch) -> None:
+    """Neither one that rests on words of a room its reader is not in, nor one made of them now."""
+    keys = [await world.made(sources, room=FRIENDS, by=ANNA) for sources in (
+        _from(G), Lineage.of({ROW: [said(G)]}).to_json())]
+    before = [await world.verdicts(CARL, key) for key in keys]
+    monkeypatch.setattr(Policy, "tells_across_rooms", lambda self, unit: True)
+    assert [await world.verdicts(CARL, key) for key in keys] == before
+    assert {verdict for found in before for verdict in found.values()} == {"nothing_found"}
+
+
+async def test_what_was_made_from_a_document_is_sent_where_its_sources_are_open(world) -> None:
+    """Without the setting: that it was read in a document says nothing of who may know it."""
+    with gathering(None):
+        note_sources(Lineage.of({ROW: [message(F)]}))
+        made = await world.publish(by=ANNA, room=GAMES)
+    with gathering(None):
+        await world.service.read(platform="signal", conversation_id=GAMES,
+                                 document_id=made.document_id, person_id=ANNA)
+        found = looked_into()
+    assert found == Lineage.of({ROW: [message(F)]})
