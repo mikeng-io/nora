@@ -386,6 +386,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 12, '0'), 32, '0')::uuid
 ADD CONSTRAINT access_statement_pkey PRIMARY KEY (id);
 ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
@@ -774,6 +775,7 @@ ADD CONSTRAINT uq_intention_stop_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_intention_stop_intention UNIQUE (intention_id, unit);
 ADD CONSTRAINT uq_intention_verdict_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_lesson_tally_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_managed_authority_block_subject UNIQUE NULLS NOT DISTINCT (subject_id);
 ADD CONSTRAINT uq_media_item_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_message_delete_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_message_edit_graph_replaces UNIQUE (replaces);
@@ -987,6 +989,7 @@ ALTER TABLE ONLY public.managed_account
 ALTER TABLE ONLY public.managed_account
 ALTER TABLE ONLY public.managed_alias
 ALTER TABLE ONLY public.managed_alias
+ALTER TABLE ONLY public.managed_authority_block
 ALTER TABLE ONLY public.managed_identifier
 ALTER TABLE ONLY public.managed_identifier
 ALTER TABLE ONLY public.managed_identity_hold
@@ -1822,6 +1825,8 @@ CONSTRAINT ck_lesson_tally_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL
 CONSTRAINT ck_lesson_tally_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_lesson_tally_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
 CONSTRAINT ck_managed_account_state CHECK ((state = ANY (ARRAY['bound'::text, 'revoked'::text])))
+CONSTRAINT ck_managed_authority_block_operation_id CHECK ((length(btrim(operation_id)) > 0)),
+CONSTRAINT ck_managed_authority_block_subject_id CHECK (((subject_id IS NULL) OR ((length(btrim(subject_id)) > 0) AND (subject_id = btrim(subject_id)))))
 CONSTRAINT ck_managed_link_delivery_side CHECK ((side = ANY (ARRAY['initiating'::text, 'receiving'::text])))
 CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_managed_membership_state CHECK ((state = ANY (ARRAY['member'::text, 'left'::text])))
@@ -2584,6 +2589,7 @@ CREATE TABLE public.intention_verdict (
 CREATE TABLE public.lesson_tally (
 CREATE TABLE public.managed_account (
 CREATE TABLE public.managed_alias (
+CREATE TABLE public.managed_authority_block (
 CREATE TABLE public.managed_identifier (
 CREATE TABLE public.managed_identity_hold (
 CREATE TABLE public.managed_link_decision (
@@ -2765,6 +2771,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.inten
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.lesson_tally FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('claim_id', 'unit');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_account FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('account_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_alias FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('former_person_id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_authority_block FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('subject_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_identifier FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'kind', 'value');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_identity_hold FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('person_id', 'operation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_link_request FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('request_id');
@@ -2846,6 +2853,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.intention_ver
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.lesson_tally FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_account FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_alias FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_authority_block FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_identifier FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_identity_hold FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.managed_link_request FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -4567,6 +4575,7 @@ created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
+created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone NOT NULL,
 created_at timestamp with time zone NOT NULL,
 created_at timestamp with time zone NOT NULL,
@@ -5523,6 +5532,7 @@ open integer DEFAULT 0 NOT NULL,
 open_stay jsonb,
 open_until timestamp with time zone NOT NULL,
 operation text NOT NULL,
+operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
@@ -6634,6 +6644,7 @@ subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
+subject_id text,
 subject_id text,
 subject_ref text,
 summary text,

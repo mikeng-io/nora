@@ -247,6 +247,27 @@ ACCESS_STATEMENT = sa.Table(
         name="ck_access_statement_operation_id"),
 )
 
+MANAGED_AUTHORITY_BLOCK = sa.Table(
+    "managed_authority_block", METADATA,
+    # Nothing here reads or writes it. It stays because the release that one may go back to starts
+    # only on a schema whose last migration it knows.
+    sa.Column("subject_id", sa.Text, nullable=True),
+    sa.Column("operation_id", sa.Text, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.func.now()),
+    sa.UniqueConstraint(
+        "subject_id",
+        name="uq_managed_authority_block_subject",
+        postgresql_nulls_not_distinct=True,
+    ),
+    sa.CheckConstraint(
+        "subject_id IS NULL OR (length(btrim(subject_id)) > 0 AND subject_id = btrim(subject_id))",
+        name="ck_managed_authority_block_subject_id"),
+    sa.CheckConstraint(
+        "length(btrim(operation_id)) > 0",
+        name="ck_managed_authority_block_operation_id"),
+)
+
 # Pending bilateral consent is separate from published account ownership.
 MANAGED_LINK_REQUEST = sa.Table(
     "managed_link_request", METADATA,

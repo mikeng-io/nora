@@ -194,6 +194,8 @@ _MANAGED_ROWS = {
     "managed_membership_support": {"person_id": "generated-history-person", "scope_kind": "room",
                                    "scope_id": "generated-room", "source": "generated"},
     "managed_operation": {"operation_id": "generated-op", "kind": "generated", "state": "pending"},
+    "managed_authority_block": {"subject_id": "generated-history-person",
+                                "operation_id": "generated-op"},
     "access_statement": {"subject_id": "generated-history-person", "action": "speak",
                          "resource_kind": "group_room", "resource_key": "signal/generated-room",
                          "effect": "allow", "source": "authored", "operation_id": "generated-op"},

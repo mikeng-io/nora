@@ -28,7 +28,7 @@ PROCESSES = ("main", "door", "presence", "analytics", "signal_bridge", "discord_
 #: What the migrations give rights to. The groups belong to the server and not to one database.
 GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
 #: What the bridges' access list may read of its agent (docker-compose.yml, `ory-provision`), of
-#: which `managed_authority_block` is there only on an earlier release.
+#: which only an earlier release's asks for `managed_authority_block`.
 _READABLE = ("managed_person", "managed_alias", "managed_identity_hold", "managed_account",
              "managed_identifier", "managed_authority_block", "access_statement")
 

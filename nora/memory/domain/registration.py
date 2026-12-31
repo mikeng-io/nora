@@ -189,6 +189,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "intention": "graph kind",
     "managed_account": "operational",
     "managed_alias": "operational",
+    "managed_authority_block": "operational",
     "managed_identifier": "operational",
     "managed_identity_hold": "operational",
     "managed_link_decision": "operational",

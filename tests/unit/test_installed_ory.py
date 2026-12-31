@@ -509,7 +509,9 @@ def transaction(release, tmp_path, monkeypatch):
 
     def parts(command, stage):
         if stage.startswith("keto-"):
-            return whole["keto"].get(stage, "")
+            if isinstance(answer := whole["keto"].get(stage, ""), Exception):
+                raise answer
+            return answer
         state = whole["issuer"] if stage.startswith("issuer-") else whole
         stage = stage.replace("issuer-", "ory-", 1)
         if stage == "ory-create":
@@ -734,6 +736,21 @@ def test_a_release_without_keto_takes_away_the_earlier_ones_once_the_new_nora_ru
     assert not {"keto", "keto-migrate"} & {*told["pull"], *told["ory-ready"]}
     [line] = [line for line in capsys.readouterr().out.splitlines() if "KETO" in line]
     assert line == "SECRETS: nothing reads ORY_KETO_DB_PASSWORD any more; ignored"
+
+
+@pytest.mark.parametrize(("stage", "fault", "why"), [
+    ("keto-remove-network", komodo_deploy.CommandError("this", 1, None), "this failed (exit 1)"),
+    ("keto-network", ValueError("two networks"), "ValueError"),
+    ("keto-remove-containers", OSError("no docker"), "OSError")])
+def test_an_earlier_keto_that_cannot_be_taken_away_is_told_and_fails_no_release(
+        transaction, tmp_path, capsys, stage, fault, why):
+    prefix, manifest, runtime, _, state = transaction
+    state["keto"] = {"keto-find-containers": "one", "keto-network": "its", stage: fault}
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert json.loads((tmp_path / "release-deploy.json").read_text()) == manifest
+    assert not (tmp_path / "release-attempt.json").exists()
+    left = capsys.readouterr().out.splitlines()[-2]
+    assert left.startswith(f"LEFT OVER: keto of an earlier release is still there: {why}")
 
 
 def test_an_installation_that_never_heard_of_keto_is_told_nothing_of_it(

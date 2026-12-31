@@ -441,13 +441,19 @@ def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: 
 
 def teardown_retired_ory(project: str, carried: tuple[str, ...]) -> None:
     """Take away what an earlier release ran of Ory. Only once the new one runs: until it is
-    replaced, a Nora of that release still asks it. Its database and its login stay."""
+    replaced, a Nora of that release still asks it. Its database and its login stay. The release
+    stands by then, so what cannot be taken away is only told."""
     for role in ORY_RETIRED:
         if role in carried:
             continue
-        remove_labelled(project, role, ORY_LABEL, f'com.docker.compose.service={role}')
-        if network := ory_network(project, role, f'{role}-read'):
-            run(['docker', 'network', 'rm', network], stage=f'{role}-remove-network')
+        try:
+            remove_labelled(project, role, ORY_LABEL, f'com.docker.compose.service={role}')
+            if network := ory_network(project, role, f'{role}-read'):
+                run(['docker', 'network', 'rm', network], stage=f'{role}-remove-network')
+        except (CommandError, ValueError, OSError) as error:
+            why = error if isinstance(error, CommandError) else type(error).__name__
+            print(f'LEFT OVER: {role} of an earlier release is still there: {why}; '
+                  'the next deploy tries again', flush=True)
 
 
 def social_settings(config: dict, section: str) -> dict:
