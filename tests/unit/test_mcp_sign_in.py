@@ -606,13 +606,14 @@ def test_the_command_takes_its_steps_and_no_token() -> None:
 @pytest.mark.parametrize("misplaced", [
     ["--instance", "home"], ["--url", "https://nora.example"], ["--token-env", "GRANT"]])
 @pytest.mark.parametrize("step", ["login", "logout"])
+@pytest.mark.usefixtures("issuer")
 def test_an_option_before_the_step_is_refused_and_not_dropped(
-    issuer: Issuer, capsys: pytest.CaptureFixture[str], misplaced: list[str], step: str,
+    capsys: pytest.CaptureFixture[str], misplaced: list[str], step: str,
 ) -> None:
-    args = build_parser().parse_args(["mcp", *misplaced, step, issuer.url])
+    # No login begins at this address, so none waits for a browser if the option is dropped.
+    args = build_parser().parse_args(["mcp", *misplaced, step, "http://nora.example"])
     assert mcp_command(args) == 2
     assert f"options go after 'nora mcp {step}'" in capsys.readouterr().err
-    assert issuer.asked == []
 
 
 def test_a_server_must_be_named_and_a_login_keeps_its_own_instance(
