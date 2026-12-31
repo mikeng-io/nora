@@ -17,8 +17,8 @@ links:
   sheets, 320ms for route changes.
 - Easing `cubic-bezier(0.2, 0, 0, 1)` in and `cubic-bezier(0.4, 0, 1, 1)` out.
 - `transform` and `opacity` only. Only live state and the thread loop: a presence
-  pulse, Nora's rosette, an open-ended spinner, the ribbon behind the page, and her
-  picture in a call.
+  pulse, Nora's rosette, an open-ended spinner, the ribbon behind the page, the flames of
+  the [World](../web/world.md), and her picture in a call.
 - **One ribbon of thread lies behind the pages.** It drifts, parts around the
   pointer and moves to a new lie when the page changes, so going somewhere is
   following the thread. On the sign-in page it leaves the last knot of the story
@@ -48,15 +48,16 @@ links:
 
 ### Places that are a picture
 
-The [map](../web/map.md), the [graph](../web/graph.md), the [World](../web/world.md) and a call fill the window with
-what was read. They are the desk's, and keep the same rules:
+The [map](../web/map.md), the [graph](../web/graph.md), the [World](../web/world.md) and a call fill the window. They are
+the desk's, and keep the same rules; in a call she herself moves as told above:
 
-- **The view moves only for a hand or a telling**, and comes to rest within two or three seconds. Words
-  that are being told stand still meanwhile. No scroll plays anything.
+- **The view moves only for a hand, a telling or somebody who was chosen to be followed** on the map, and else comes
+  to rest within two or three seconds. Words that are being told stand still meanwhile.
 - **At rest almost nothing moves**: a live position's pulse on the map, what is still open in the graph,
   the flames in the World, her light in a call.
-- **What changed is plucked**: its thread is touched once and rings out within a second. Only a difference this
-  reader may see plucks anything, and what is gone leaves without a sign.
+- **In the graph and the World a thing is plucked**, and rings out within a second: a thread by the hand that
+  touches it, a matter in the World once when it changed. Only a difference this reader may see plucks anything, and what is
+  gone leaves without a sign.
 - **The same is there in words**, as a list, for whoever cannot or will not use the picture.
 - **From one to the next a thing keeps its name.** What was pressed is carried on as the title of what opens. The strands behind the
   last page unwind into the threads of the graph, and her clasp opens into the petals of a call when it was begun from

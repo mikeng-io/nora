@@ -295,5 +295,6 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [health](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |
-| [world](world.md), [venue](venue.md) | open threads as a place, and the building in it for singing together |
+| [world](world.md) | open threads as a place, with Nora at home in it |
+| [venue](venue.md) | singing together, aligned by song position |
 | [sample](sample.md) | the web app with invented people and no Nora behind it |

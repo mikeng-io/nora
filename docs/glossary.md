@@ -473,7 +473,7 @@
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | usage record | what one model call used: whose model, which one and how many tokens, held with the call's entry in the audit log, without a word of it |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
-| venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
+| venue | a place of the portal where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
 | wake gate |  |  | [design/voice/README.md](design/voice/README.md) |

@@ -29,7 +29,7 @@ It adds no read, no route and no rule about who sees what. It draws what the por
 | **a table** with faces at it | a matter of [ours](threads.md#what-a-thread-is-made-of), and the people in it | the thread |
 | **a flag** on the table | that it takes place: solid when settled, outlined while the place is open, as on the [map](map.md) | the thread's event |
 | **a lantern** | a matter of Nora's, in the [stage's meaning](../appearance/stage.md#the-motifs); it burns copper when a next step has its time | the thread and its steps |
-| **her home**, in the middle | Nora, and what came from no room the reader shares, their own private chats among it | the threads that name no room |
+| **her home**, in the middle | Nora, and the matters that name no room: those of the reader's private chats and those of no single room | the threads that name no room |
 | **the light** | the hour, in the [group's own zone](README.md#whose-clock-it-tells): day, dusk, night and where shadows fall | the clock |
 
 - **It is the reader's own view.** Two people of one group see two Worlds, as they see two lists of threads. Whether
@@ -46,7 +46,8 @@ It adds no read, no route and no rule about who sees what. It draws what the por
 ## Nora in it
 
 She stands at her home, as [Mini cut out of paper](../appearance/identity.md#one-identity-two-forms). Her state there is her
-[rosette's](../appearance/motion.md), with the same words beside it: awake, at work on what this reader asked her, or not able to answer.
+[rosette's](../appearance/motion.md), with the same words beside it, [nobody can say](status.md#how-she-is) among them. She is at work only on what this
+reader asked her.
 
 - **She never walks to a ground, and never looks busy with one.** That would tell that something goes on in a room
   the reader may not be in.

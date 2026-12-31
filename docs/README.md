@@ -122,7 +122,7 @@
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/status.md](design/web/status.md) | Health, the place that says whether every part of Nora works, what a fault means for people, and since when |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
-| design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
+| design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the portal, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the World: what goes on for one person, drawn as a place with Nora at home in it |
 | decision | [design/decisions.md](design/decisions.md) | every rule that holds now, one line each, with the test that enforces it |
 | adr | [adr/0001-honcho-is-interpretation-not-record.md](adr/0001-honcho-is-interpretation-not-record.md) | Honcho is the interpretation; SQLite is the record |

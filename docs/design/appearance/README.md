@@ -38,7 +38,7 @@ pulls them forward.
 Both share every token, the type families and the rules of [colour](colour.md)
 and [typography](typography.md). What parts them is where the picture comes from: **the stage tells a story
 somebody wrote**, and the reader's scroll plays it. **The desk shows only what was read**, now and
-for this reader, and nothing on it performs.
+for this reader; no scroll plays it, and nothing on it is acted out.
 
 ## What the system rejects
 

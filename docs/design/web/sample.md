@@ -25,7 +25,8 @@ Nora gets.
 - **It always says what it is**: that its people are invented and that what Nora says there was written beforehand.
   Nothing in it passes for a model at work.
 - **Nothing leaves the tab.** What a visitor types or presses changes the sample in front of them, is sent nowhere and is gone
-  with the tab. It asks for no name, and it opens no microphone and no camera.
+  with the tab. It asks for no name, opens no microphone and no camera, and offers no
+  way to a service outside, such as a map elsewhere.
 - **It invents everybody.** No person, message, place of somebody or picture in it comes from a real group.
 - **It is as untidy as she is.** It answers in the [shape of the real API](conventions.md#words), also where it tells a story: a
   story is more rows, never tidier ones.
