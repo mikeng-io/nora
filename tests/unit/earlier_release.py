@@ -18,3 +18,12 @@ def give_keto(model: dict[str, Any]) -> dict[str, Any]:
         for name, part in added.items():
             ory.setdefault(section, {}).setdefault(name, {}).update(part)
     return model
+
+
+def allow_telegram_and_the_hosts_clock(old: dict, new: dict) -> None:
+    """The clock is the host's own `TZ`, where it was one place's."""
+    for name in ("nora", "presence", "analytics"):
+        before, after = (services[name]["environment"] for services in (old, new))
+        if before["TZ"] == "Asia/Hong_Kong":
+            assert after["TZ"] == "UTC"  # what a host that sets none gets
+            before["TZ"] = after["TZ"]
