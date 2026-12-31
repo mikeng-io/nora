@@ -230,7 +230,7 @@ class KratosClient:
     schema_id: str = "nora_identity"
 
     async def create_identity(
-        self, *, external_id: str, traits: dict[str, Any],
+        self, *, external_id: str,
         metadata_admin: dict[str, Any] | None = None,
     ) -> tuple[Outcome, KratosIdentity | None]:
         """Report creation conflicts for caller read-back. Include administrative metadata at
@@ -238,7 +238,7 @@ class KratosClient:
         """
         body: dict[str, Any] = {
             "schema_id": self.schema_id,
-            "traits": traits,
+            "traits": {},  # a name follows with the first passkey or authenticator app
             "external_id": external_id,
         }
         if metadata_admin is not None:
@@ -320,35 +320,6 @@ class KratosClient:
             if (identity is None or identity.kratos_identity_id != kratos_identity_id
                     or identity.state != "active"):
                 return unavailable("state-readback-mismatch")
-            return complete()
-        if result.status is HttpStatus.ABSENT:
-            return denied("absent")
-        return unavailable(result.detail)
-
-    async def set_display_name(
-        self, *, kratos_identity_id: str, display_name: str
-    ) -> Outcome:
-        """Patch only the display name to preserve credentials and unrelated traits. Confirm the
-        returned name before reporting success.
-        """
-        result = await request(
-            self.session,
-            "PATCH",
-            _path(self.admin_url, "admin", "identities", kratos_identity_id),
-            json_body=[
-                # `add` covers a name never set as well as a rename: RFC 6902 `add`
-                # replaces an existing member.
-                {"op": "add", "path": "/traits/display_name", "value": display_name}
-            ],
-            api_key=self.api_key,
-            timeout_seconds=self.timeout_seconds,
-            expected={200: HttpStatus.OK, 404: HttpStatus.ABSENT},
-        )
-        if result.status is HttpStatus.OK:
-            identity = _parse_identity(result.body)
-            if (identity is None or identity.kratos_identity_id != kratos_identity_id
-                    or identity.traits.get("display_name") != display_name):
-                return unavailable("display-name-readback-mismatch")
             return complete()
         if result.status is HttpStatus.ABSENT:
             return denied("absent")

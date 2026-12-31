@@ -86,7 +86,7 @@ async def seed_identity(services):
         account=ManagedAccount("generated-account", "generated-person", "discord",
                                frozenset({account}), AccountState.BOUND),
     )
-    await services.registry.ensure_identity(external_id="generated-person", traits={})
+    await services.registry.ensure_identity(external_id="generated-person")
     return {"account": {"platform": account.platform, "kind": account.kind, "value": account.value},
             "scope": {"kind": ROOM.kind.value, "id": ROOM.id}}
 

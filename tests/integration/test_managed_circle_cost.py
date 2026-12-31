@@ -50,9 +50,8 @@ async def _seed(case, location, services, population):
                 account=ManagedAccount(str(uuid4()), person, "life360",
                     frozenset({Identifier("life360", "member_id", member)}),
                     AccountState.BOUND))
-            await case.registry.ensure_identity(external_id=person, traits={})
-        outcome, remote = await services.registry.ensure_identity(external_id=person,
-            traits={"display_name": f"Generated Cost Identity {index}", "social": True})
+            await case.registry.ensure_identity(external_id=person)
+        outcome, remote = await services.registry.ensure_identity(external_id=person)
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=person, kratos_identity_id=remote)
         await case.bindings.set_membership(person_id=person, scope=location.room_scope,

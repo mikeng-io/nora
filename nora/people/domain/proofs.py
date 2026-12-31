@@ -44,9 +44,10 @@ class ProofAuthority(Protocol):
         ...
 
     async def open_new(
-        self, person_id: str, kind: ProofKind,
+        self, person_id: str, kind: ProofKind, *, label: str,
     ) -> tuple[Outcome, ProofCeremony | None]:
-        """A ceremony that only this person can finish, adding a proof of `kind`."""
+        """A ceremony that only this person can finish, adding a proof of `kind`. The device or
+        the authenticator app shows `label` beside it."""
         ...
 
     async def add(

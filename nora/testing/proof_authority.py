@@ -62,7 +62,7 @@ class FakeProofAuthority:
         return denied("refused"), None
 
     async def open_new(
-        self, _external_id: str, _kind: ProofKind,
+        self, _external_id: str, _kind: ProofKind, *, label: str,
     ) -> tuple[Outcome, ProofCeremony | None]:
         return denied("not-offered"), None
 

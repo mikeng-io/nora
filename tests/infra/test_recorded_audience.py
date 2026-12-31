@@ -359,7 +359,7 @@ async def _managed(
                 f"acct-{person}", person, "life360",
                 frozenset({Identifier("life360", "member_id", member)}), AccountState.BOUND),
         )
-        await registry.ensure_identity(external_id=person, traits={})
+        await registry.ensure_identity(external_id=person)
     record = RecordingCircles(
         store or SqlRevisionStore(engine), metrics=metrics,
         **({} if at is None else {"clock": lambda: at[0]}))

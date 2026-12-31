@@ -76,7 +76,8 @@ def _arguments(command, identity, policy, database, endpoints):
 async def _assert_imported_mapping(services, persons):
     for person_id in persons.by_person:
         assert await services.bindings.person(person_id) is not None
-        assert (await services.registry.identity_traits(external_id=person_id))[1] is not None
+        there, _ = await services.registry.ensure_identity(external_id=person_id)
+        assert there.detail == "read-back"
         for account in persons.accounts_for(person_id):
             observed_ids = set()
             for identifier in account.identifiers:
@@ -168,7 +169,7 @@ async def test_a_target_connected_plan_refuses_the_held_external_id_real_kratos_
             outcome, foreign = await KratosClient(
                 session=session, admin_url=ory.kratos_admin,
             ).create_identity(
-                external_id="miles", traits={"display_name": "generated-foreign"},
+                external_id="miles",
             )
             assert outcome.status is OutcomeStatus.COMPLETE and foreign is not None
         assert await run(_arguments(

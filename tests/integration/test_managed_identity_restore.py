@@ -103,7 +103,8 @@ async def _restored_readback(world, services, ids):
     assert (await services.bindings.record_for(account=OP)).person_id == operator
     for former in (second, discord, telegram):
         assert await services.bindings.canonical_person(former) == survivor
-    assert (await services.registry.identity_traits(external_id=survivor))[1] is not None
+    there, _ = await services.registry.ensure_identity(external_id=survivor)
+    assert there.detail == "read-back"
     for scope, allowed in ((ROOM_A, True), (ROOM_B, True), (ROOM_C, False)):
         assert (await services.authority.check(
             scope=scope, person_id=survivor, permit="view")).allowed is allowed

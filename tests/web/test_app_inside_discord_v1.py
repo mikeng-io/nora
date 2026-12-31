@@ -169,7 +169,7 @@ async def _world(app: App = APP) -> AsyncIterator[World]:
             account=ManagedAccount(
                 "account-1", "person_alpha", "discord",
                 frozenset({Identifier("discord", "user_id", ACCOUNT)}), AccountState.BOUND))
-        await registry.ensure_identity(external_id="person_alpha", traits={})
+        await registry.ensure_identity(external_id="person_alpha")
         await bindings.set_membership(
             person_id="person_alpha", scope=UNIT, member=True, source="test")
         client = HydraClient(issuer.session, hydra.url)
@@ -303,7 +303,7 @@ async def test_who_holds_the_account_is_asked_again_before_the_app_is_told(endin
                     account, person_id="person_beta", revision=account.revision + 1)
                 world.bindings.people["person_beta"] = ManagedPerson(
                     "person_beta", PersonLifecycle.ACTIVE)
-                await world.registry.ensure_identity(external_id="person_beta", traits={})
+                await world.registry.ensure_identity(external_id="person_beta")
             else:
                 world.bindings.down = True
 

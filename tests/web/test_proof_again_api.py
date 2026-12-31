@@ -57,7 +57,7 @@ class _World:
     async def admit(self, name: str) -> None:
         account = Identifier("signal", "uuid", f"sig-{name}")
         await self.registry.ensure_identity(
-            external_id=name, traits={"display_name": name, "social": False})
+            external_id=name)
         await self.bindings.register(
             person=ManagedPerson(name, PersonLifecycle.ACTIVE, display_name=name),
             account=ManagedAccount(

@@ -117,17 +117,9 @@ async def _second_approval_while_away(w: LinkWorld) -> tuple[str, dict[str, Any]
     await w.bring(w.ben, w.ben_account, w.ada, w.ada_account)
     await w.approve(w.ada)
     link, op_id = await w.open_link(w.ben), str(uuid4())
-    whole = w.links.decide
-
-    async def _then_away(*args: Any, **kwargs: Any) -> Any:
-        """The approval is recorded, and what it would change cannot be read any more."""
-        decided = await whole(*args, **kwargs)
-        w.statements.down = True
-        return decided
-
-    w.links.decide = _then_away
+    w.registry.down = True
     answer = await w.do(w.ben, "approve_link", link["id"], revision=link["revision"], op_id=op_id)
-    w.links.decide, w.statements.down = whole, False
+    w.registry.down = False
     assert answer["outcome"] == "incomplete"
     return f"{OPERATIONS}/{op_id}", answer
 

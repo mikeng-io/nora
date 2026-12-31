@@ -13,7 +13,6 @@ from nora.people.adapters.managed_handoff import KratosAdmission
 from tests.fakes import FakeAdmissionKratos
 
 PERSON = "generated-person"
-TRAITS = {"display_name": "Generated", "social": False}
 OWNER = {"nora_admission": {"import_id": "generated-import", "effect_sha256": "generated-effect"}}
 
 
@@ -59,12 +58,12 @@ async def test_create_read_and_collision_preserve_exact_owned_record(seam):
     backend, _ = seam
     absent, view = await backend.read(external_id=PERSON)
     assert absent.status is OutcomeStatus.DENIED and absent.detail == "absent" and view is None
-    created, view = await backend.create(external_id=PERSON, traits=TRAITS, owner=OWNER)
+    created, view = await backend.create(external_id=PERSON, owner=OWNER)
     assert created.status is OutcomeStatus.COMPLETE and view is not None
     assert view.external_id == PERSON and view.state == "active"
-    assert view.traits == TRAITS and view.metadata_admin == OWNER
+    assert view.traits == {} and view.metadata_admin == OWNER
     collision, other = await backend.create(
-        external_id=PERSON, traits={"social": True}, owner={"foreign": True})
+        external_id=PERSON, owner={"foreign": True})
     assert collision.status is OutcomeStatus.DENIED
     assert collision.detail == "external-id-conflict" and other is None
     found, reread = await backend.read(external_id=PERSON)
@@ -75,12 +74,12 @@ async def test_create_read_and_collision_preserve_exact_owned_record(seam):
 
 async def test_transport_failure_is_unavailable_on_read_and_create(seam):
     backend, fail = seam
-    created, view = await backend.create(external_id=PERSON, traits=TRAITS, owner=OWNER)
+    created, view = await backend.create(external_id=PERSON, owner=OWNER)
     assert created.status is OutcomeStatus.COMPLETE and view is not None
     fail()
     for outcome, view in (
         await backend.read(external_id=PERSON),
-        await backend.create(external_id="generated-sibling", traits=TRAITS, owner=OWNER),
+        await backend.create(external_id="generated-sibling", owner=OWNER),
     ):
         assert outcome.status is OutcomeStatus.UNAVAILABLE and view is None
 
@@ -88,7 +87,7 @@ async def test_transport_failure_is_unavailable_on_read_and_create(seam):
 async def test_remote_write_and_read_are_snapshots_of_the_supplied_metadata(seam):
     backend, _ = seam
     owner = deepcopy(OWNER)
-    created, view = await backend.create(external_id=PERSON, traits=TRAITS, owner=owner)
+    created, view = await backend.create(external_id=PERSON, owner=owner)
     assert created.status is OutcomeStatus.COMPLETE and view is not None
     owner["nora_admission"]["import_id"] = "changed-after-create"
     found, first = await backend.read(external_id=PERSON)

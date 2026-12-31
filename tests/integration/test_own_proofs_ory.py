@@ -301,14 +301,17 @@ async def test_a_passkey_that_waited_while_its_person_was_given_something_to_man
     world: World,
 ) -> None:
     name, browser = await world.person()
+    _, opened = await browser.step("new-proof", kind="passkey")
+    made = PasskeyDevice(ORIGIN).create(opened["options"])
     async with world.bindings.person_lock(name):
-        waiting = asyncio.create_task(add_passkey(browser))
+        waiting = asyncio.create_task(browser.do(
+            "add_proof", subject=opened["ceremony"], credential=made))
         await asyncio.sleep(0.5)
         assert not waiting.done()
         await world.allow(name)
         await world.services.registry.drop_sessions(external_id=name)
-    with pytest.raises(AssertionError):
-        await waiting
+    _, body = await waiting
+    assert body["outcome"] != "complete"
     _, held = await world.services.proofs.held(name)
     assert held == ()
 
@@ -680,3 +683,38 @@ async def test_with_kratos_away_nothing_is_offered_refused_or_shown_as_none(
         assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
         _, body = await browser.do("remove_proof", subject="passkey:000000000000")
         assert body["outcome"] == "unavailable"
+
+
+async def test_kratos_is_told_a_name_as_the_label_of_a_proof_that_is_being_made(
+    world: World,
+) -> None:
+    name, browser = await world.person("Ada")
+
+    async def told() -> dict[str, Any]:
+        _, identity = await world.admin.get_by_external_id(name)
+        assert identity is not None
+        return identity.traits
+
+    assert await told() == {}
+    status, opened = await browser.step("new-proof", kind="passkey")
+    assert status == 200 and opened["options"]["user"]["displayName"] == "Ada"
+    device = await add_passkey(browser)
+
+    # What Nora calls them by now, whatever Kratos was told before.
+    await world.bindings.set_display_name(person_id=name, display_name="Ada Lovelace")
+    assert await told() == {"display_name": "Ada"}
+    await prove_with(browser, device)
+    await add_second_factor(browser)
+    async with world.http.get(
+            f"{world.admin.admin_url}/admin/identities/by/external/{name}",
+            params={"include_credential": "totp"}) as read:
+        app = (await read.json())["credentials"]["totp"]["config"]["totp_url"]
+    assert ":Ada%20Lovelace?" in app
+    await world.bindings.set_display_name(person_id=name, display_name="Countess")
+    _, me = await browser.ask("GET", "/v1/management/identities")
+    assert me["payload"]["items"][0]["name"] == "Countess"
+
+
+async def test_somebody_without_a_name_can_make_a_passkey(world: World) -> None:
+    _, browser = await world.person()
+    assert (await sign_in_with(world.stranger(), await add_passkey(browser)))[0] == 200

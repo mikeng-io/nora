@@ -181,7 +181,7 @@ async def _admit_person(
     identifiers: frozenset[Identifier],
 ) -> str:
     created, identity = await admin.create_identity(
-        external_id=person_id, traits={"display_name": person_id},
+        external_id=person_id,
     )
     assert created.status is OutcomeStatus.COMPLETE and identity is not None
     reg = await bindings.register(

@@ -397,7 +397,7 @@ class FakeAdmissionKratos:
         )
 
     async def create(
-        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
+        self, *, external_id: str, owner: dict[str, Any],
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         if self.down:
             return unavailable("down"), None
@@ -406,7 +406,7 @@ class FakeAdmissionKratos:
         self.identities[external_id] = {
             "id": f"kratos-admission-{len(self.identities) + 1}",
             "state": "active",
-            "traits": dict(traits),
+            "traits": {},
             "metadata_admin": copy.deepcopy(owner),
         }
         return complete(), self._view(external_id, self.identities[external_id])

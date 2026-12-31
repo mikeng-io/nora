@@ -194,17 +194,26 @@ class KratosProofClient:
     ) -> Outcome:
         """Keep these beside what else the metadata of `found` says."""
         metadata = {**found.metadata_admin, _NOTES: {key: dict(n) for key, n in notes.items()}}
-        result = await request(
-            self.session, "PATCH",
-            _path(self.admin_url, "admin", "identities", found.kratos_identity_id),
-            json_body=[{"op": "add", "path": "/metadata_admin", "value": metadata}],
-            api_key=self.api_key, timeout_seconds=self.timeout_seconds,
-            expected={200: HttpStatus.OK, 404: HttpStatus.ABSENT},
-        )
+        result = await self._change(found.kratos_identity_id, "/metadata_admin", metadata)
         if result.status is HttpStatus.ABSENT:
             return denied("absent")
         kept = result.body.get("metadata_admin") if isinstance(result.body, dict) else None
         return complete() if kept == metadata else unavailable(result.detail or "notes-mismatch")
+
+    async def set_label(self, kratos_identity_id: str, label: str) -> Outcome:
+        """The name Kratos puts beside each passkey and second factor begun from now on."""
+        result = await self._change(kratos_identity_id, "/traits/display_name", label)
+        return denied("absent") if result.status is HttpStatus.ABSENT else (
+            complete() if result.status is HttpStatus.OK else unavailable(result.detail))
+
+    async def _change(self, kratos_identity_id: str, path: str, value: Any) -> HttpResult:
+        return await request(
+            self.session, "PATCH",
+            _path(self.admin_url, "admin", "identities", kratos_identity_id),
+            json_body=[{"op": "add", "path": path, "value": value}],
+            api_key=self.api_key, timeout_seconds=self.timeout_seconds,
+            expected={200: HttpStatus.OK, 404: HttpStatus.ABSENT},
+        )
 
     async def remove_totp(self, kratos_identity_id: str) -> Outcome:
         """`DELETE /admin/identities/{id}/credentials/totp`; the caller reads back."""

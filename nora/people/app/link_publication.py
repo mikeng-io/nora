@@ -387,6 +387,8 @@ class LinkPublicationService:
             if people.verdict is Verdict.UNAVAILABLE:
                 return unavailable(people.detail)
             return denied(people.detail)
+        if not await self._registry.reachable():  # begun now, it would keep both of them on hold
+            return unavailable("identity-unavailable")
         if link.surviving_person != await self.first_survivor(person_ids):
             return denied("survivor-changed")
         revisions = await self._link_revisions(bound, people)

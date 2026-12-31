@@ -409,10 +409,10 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
     assert registry.sessions.get(PERSON, 0) == 0
 
 
-async def test_registration_tells_the_sign_in_service_nothing_of_the_social_choice():
+async def test_registration_tells_the_sign_in_service_an_id_and_nothing_else():
     _, registry, svc = _service()
     assert (await _register(svc, "op-1")).status is OutcomeStatus.COMPLETE
-    assert "social" not in registry.identities[PERSON]["traits"]
+    assert set(registry.identities[PERSON]) == {"id", "state"}
 
 
 async def test_an_observation_retry_keeps_the_recorded_social_preference():

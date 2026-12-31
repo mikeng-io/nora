@@ -420,6 +420,10 @@ is manufactured to satisfy a schema; batch upsert is
 not part of this integration. The only credential Nora attaches is a platform account that
 [signs its person in](#signing-in-with-discord).
 
+Nora makes an identity without a name. She writes `display_name` when somebody begins a passkey or an authenticator
+app, because Kratos puts it beside the new one on their device, and never reads it as their name. Somebody without a
+name in her record has their id there: Kratos offers no passkey without a label.
+
 The [social opt-out](../design/identity/identity.md#social-consent) is no trait: Nora holds it in the table
 `person_consent`, one row for each id, and never reads or writes it here. The schema still allows a `social` trait,
 because identities made by an earlier release carry one.
