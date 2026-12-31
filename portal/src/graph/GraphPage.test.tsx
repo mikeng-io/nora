@@ -104,7 +104,7 @@ test("what is new can be played only while there is something new", async () => 
   await open(matter());
   expect(offered()).toBe(true);
   await act(async () => root!.unmount());
-  await open(matter().map((r) => ({ ...r, at: hours(-24 * 8) })));
+  await open(matter().map((r) => ({ ...r, at: hours(-24 * 8), written_at: hours(-24 * 8) })));
   expect(offered()).toBe(false);
 });
 

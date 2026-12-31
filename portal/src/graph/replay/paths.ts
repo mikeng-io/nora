@@ -95,8 +95,8 @@ export function hand(radius: number) {
   };
 }
 
-/** Over to a day that has not come, and down into a ring that is left open. */
-export function arch([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number], r: number, radius: number): { way: Way; lands: number } {
+/** Over to a day, and down into a ring: left open while it has not come, and closed once it is over. */
+export function arch([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number], r: number, radius: number, closes = false): { way: Way; lands: number } {
   const points: P3[] = [], high = clamp(0.7 + Math.abs(bx - ax) * 0.17, 1.1, 4.4), end = bx + r;
   for (let i = 0; i <= 130; i++) {
     const u = i / 130, px = mix(ax, end, u), pz = mix(az, bz, ease(0, 1, u));
@@ -104,7 +104,7 @@ export function arch([ax, az]: readonly [number, number], [bx, bz]: readonly [nu
   }
   const lands = points.length;
   for (let i = 1; i <= 90; i++) {
-    const a = (i / 90) * Math.PI * 1.72, px = bx + r * Math.cos(a), pz = bz + r * Math.sin(a);
+    const a = (i / 90) * Math.PI * (closes ? 2.06 : 1.72), px = bx + r * Math.cos(a), pz = bz + r * Math.sin(a);
     points.push([px, fold(px, pz) + radius + 0.03 + 0.1 * (i / 90), pz]);
   }
   soften(points, lands - 22, lands + 16, 26);

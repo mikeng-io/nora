@@ -102,3 +102,9 @@ test("every row says something, as Nora serves them, and no conversation is of o
   const known = { item: ["message", "media", "reaction", "edit", "removal", "page", "post", "change"], aggregate: ["exchange", "count", "object"], claim: ["fact", "trait", "guess", "situation"], intention: ["achieve", "maintain"] };
   expect(rows.filter((r) => !known[r.kind].includes(r.form!))).toEqual([]);
 });
+test("a matter she knew less of before says what she held of it then, and only with its words", () => {
+  const open = holdings({ unit: UNIT, open: true, cursor: null, limit: 1_000 }).items, words = open.flatMap((r) => holdingWords(UNIT, [r.id]).items).filter((r) => r.before);
+  expect(open.every((r) => r.before === null)).toBe(true);
+  expect(words.map((r) => [r.kind, r.before!.written_at! < r.written_at!])).toEqual(expect.arrayContaining([["claim", true], ["intention", true]]));
+  expect(words.every((r) => r.kind === "intention" || r.form === "situation")).toBe(true);
+});

@@ -36,7 +36,7 @@ from nora.memory.app.api_reads import (
     TextScreen,
     now_utc,
 )
-from nora.memory.app.holdings import HoldingReads, ShownHolding, Words
+from nora.memory.app.holdings import HoldingReads, ShownBefore, ShownHolding, Words
 from nora.memory.app.member_reads import MemberAccess, MemberGraph
 from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
@@ -91,6 +91,16 @@ class HoldingLine(BaseModel):
 
     type: Literal["cites", "draws_on", "rests_on", "serves", "closed_by"]
     to: str
+
+
+class HoldingBefore(BaseModel):
+    """What a row said before Nora revised it."""
+
+    text: str
+    title: str | None = None
+    summary: str | None = None
+    due_at: datetime | None = Field(None, description="When an intention was due until then.")
+    written_at: datetime | None = Field(None, description="When Nora had written that.")
 
 
 class Holding(BaseModel):
@@ -154,6 +164,13 @@ class Holding(BaseModel):
         "message its `text` is from. Given only with words."))
     replies: int | None = Field(None, description="How many replies a count found.")
     reactions: int | None = Field(None, description="How many reactions a count found.")
+    written_at: datetime | None = Field(None, description=(
+        "When Nora wrote a claim or an intention as it stands: `at` is when what it says "
+        "happened. Null for an item or an aggregate."))
+    before: HoldingBefore | None = Field(None, description=(
+        "What a situation or an intention said before its last revision. Given only with words, "
+        "and only where the reader may see that version too and nobody ever disputed it; never "
+        "for a fact, a trait or a guess."))
 
 
 class HoldingDetail(Holding):
@@ -176,8 +193,15 @@ def _fields(shown: ShownHolding, found: Pictures) -> dict[str, Any]:
         "value": shown.names.value,
         "what": shown.what, "of": shown.of, "emoji": shown.emoji,
         "attached": sent_with(shown.attached, found), "replies": shown.replies,
-        "reactions": shown.reactions,
+        "reactions": shown.reactions, "written_at": shown.written_at,
+        "before": _was(shown.before),
     }
+
+
+def _was(before: ShownBefore | None) -> HoldingBefore | None:
+    return None if before is None else HoldingBefore(
+        text=before.text, title=before.names.title, summary=before.names.summary,
+        due_at=before.due_at, written_at=before.written_at)
 
 
 def _to_item(shown: ShownHolding, found: Pictures) -> Holding:

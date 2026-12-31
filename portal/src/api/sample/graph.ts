@@ -52,7 +52,7 @@ function tell(now: Date): HoldingWhole[] {
     const words = row.kind === "item" && !row.room ? "direct_room" : row.text ? "sent" : "none";
     const made: HoldingWhole = {
       id: row.id ?? `row-${(seq++).toString(36)}`, by: null, people: Object.values(people).filter((p) => p.id === row.by), room: null, reasoning: null, confidence: null, state: null,
-      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, attached: row.form === "media" ? [{ kind: "image", description: row.text ?? null, picture: null }] : [], what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
+      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, attached: row.form === "media" ? [{ kind: "image", description: row.text ?? null, picture: null }] : [], what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), written_at: new Date(at).toISOString(), before: null, ...row, words, text: words === "sent" ? row.text! : null,
     };
     rows.push(made);
     return made;
@@ -197,14 +197,14 @@ function tell(now: Date): HoldingWhole[] {
 
 type Hand = { add: (row: New, at: number) => HoldingWhole; line: (type: HoldingLine["type"], ...to: (HoldingWhole | undefined)[]) => HoldingLine[]; mine: Map<string, HoldingWhole> };
 
-/** More of what the open matters came from than their pages show: who said what how many hours ago, and when something was counted and read. */
-const BEFORE: Record<string, { said: [Person, number, string][]; counted?: number; looked?: number; draws?: string }> = {
+/** More of what the open matters came from than their pages show: who said what how many hours ago, when something was counted and read, and what she held of it until she knew better, with how many days later the first thing she means to do was due by that. */
+const BEFORE: Record<string, { said: [Person, number, string][]; counted?: number; looked?: number; draws?: string; was?: { title: string; summary: string; hours: number; later: number } }> = {
   "thread-dinner": {
     said: [[ravi, 216, "kiln street was so loud last time i lip-read the whole evening"], [theo, 52, "wednesday then? all of us and the cousins, so eight"], [ravi, 51, "eight. somebody book something"], [mei, 45, "i can do any time after six"]],
     counted: 49, looked: 29.5,
   },
   "thread-football": { said: [[mei, 48, "who's in goal this time"], [ravi, 47, "not me. fine, me"]], counted: 46 },
-  "thread-print": { said: [[theo, 69, "will there be the good tea"], [mei, 68, "bell is still broken, shout"]] },
+  "thread-print": { said: [[theo, 69, "will there be the good tea"], [mei, 68, "bell is still broken, shout"]], was: { title: "Print night at Mei's studio", summary: "Mei opens her studio on Monday or Tuesday, she has yet to say which.", hours: 66, later: 1 } },
   "thread-passport": { said: [], draws: "claim-kyoto" },
   "thread-boiler": { said: [[you, 53, "the boiler went off again in the night"], [theo, 52, "third time this month. calling someone"]], counted: 51, looked: 30 },
   "thread-taipei": { said: [[mei, 239, "no. i refuse"], [you, 238, "one last big walk before you go, promise"]] },
@@ -238,10 +238,12 @@ function open(now: Date, { add, line, mine }: Hand) {
       id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, title: th.title ?? null, summary: th.summary ?? null, ...own,
       reasoning: means ? null : "told", confidence: means ? null : "high",
       state: !means ? "current" : th.state === "open" ? "open" : "ended", due_at: th.next_delivery_at ?? null, ended_at: th.ended_at ?? null, ending: th.ending ?? null, thread: th.id,
+      before: more?.was ? { title: more.was.title, summary: more.was.summary, text: more.was.summary, due_at: null, written_at: new Date(ago(more.was.hours)).toISOString() } : null,
       lines: means ? [...line("rests_on", ...beliefs, counted || undefined, ...told), ...line("draws_on", more?.draws ? mine.get(more.draws) : undefined)] : line("cites", ...by(since), counted || undefined, read || undefined),
     }, since);
     th.next.forEach((step, i) => add({
       id: `${th.id}-step-${i + 1}`, kind: "intention", form: "achieve", text: step.text ?? null, people: step.people, room, state: "open", due_at: step.next_delivery_at ?? null,
+      before: more?.was && !i && step.next_delivery_at ? { title: null, summary: null, text: step.text!, due_at: new Date(Date.parse(step.next_delivery_at) + more.was.later * DAY).toISOString(), written_at: new Date(ago(more.was.hours)).toISOString() } : null,
       lines: line("serves", anchor),
     }, since + (1 + i) * 60_000));
   }
@@ -266,7 +268,7 @@ export function holdings({ unit, cursor, limit, ...asked }: HoldingsAsked): Hold
   const rows = from ? all.filter((r) => r.at! > from && (!to || r.at! <= to)) : all.filter(goesOn).sort((a, b) => (a.id < b.id ? -1 : 1));
   const at = cursor ? rows.findIndex((r) => r.id === cursor) + 1 : 0;
   const items = rows.slice(at, at + Math.min(limit, PAGE));
-  return page(items.map((r) => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, attached: [], emoji: null, replies: null, reactions: null })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
+  return page(items.map((r) => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, attached: [], emoji: null, replies: null, reactions: null, before: null })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
 }
 export const holdingWords = (unit: string, ids: string[]): Holdings => page(ids.slice(0, NAMED).flatMap((id) => (unit === UNIT && everything().get(id)) || []), "ids");
 export const holding = (id: string): HoldingWhole | null => everything().get(id) ?? null;

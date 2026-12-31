@@ -211,7 +211,7 @@ export function onPage(m: Float32Array, [x, y, z]: P3): P3 {
 }
 
 /** What each is by day, and what her own thread, what is to come and somebody's words are like while they glow. */
-export type Inks = { person: (id: string) => Rgb; petal: Rgb; copper: Rgb; indigo: Rgb; warm: Rgb; bright: Rgb; lamp: (id: string) => Rgb };
+export type Inks = { person: (id: string) => Rgb; petal: Rgb; copper: Rgb; indigo: Rgb; warm: Rgb; bright: Rgb; cool: Rgb; lamp: (id: string) => Rgb };
 const FLOATS = 13, SHADES = [3072, 1024] as const, REACH = [56, 19] as const;
 
 export function yarnOn(canvas: HTMLCanvasElement) {
@@ -288,7 +288,7 @@ export function yarnOn(canvas: HTMLCanvasElement) {
   return {
     hold(next: Film, colours: Inks) {
       film = next;
-      inks = { ...colours, petal: linear(colours.petal), copper: wool(colours.copper), indigo: wool(colours.indigo), warm: linear(colours.warm), bright: linear(colours.bright), lamp: (id) => linear(colours.lamp(id)) };
+      inks = { ...colours, petal: linear(colours.petal), copper: wool(colours.copper), indigo: wool(colours.indigo), warm: linear(colours.warm), bright: linear(colours.bright), cool: linear(colours.cool), lamp: (id) => linear(colours.lamp(id)) };
       const of = (y: Yarn) => ({ ...y, ink: wool(colours.person(y.ink)) }), her = (h: Hers) => ({ ...h.way, radius: h.radius, ink: inks![h.ink] });
       const pieces = lay([...next.yarn.map(of), ...next.lit.map(of), ...next.hers.map(her)]);
       still = { first: 0, count: pieces.slice(0, next.yarn.length).reduce((n, p) => n + p.count, 0) };
@@ -365,7 +365,7 @@ export function yarnOn(canvas: HTMLCanvasElement) {
       gl.uniform2f(cloth.at.uHem!, ...hem);
       gl.uniform4f(cloth.at.uCloth!, x0, x1, z0, z1);
       gl.uniform1f(cloth.at.uMidnight!, midnight);
-      gl.uniform1f(cloth.at.uDay!, 5);
+      gl.uniform1f(cloth.at.uDay!, film.cloth.day);
       gl.bindVertexArray(ground.vao);
       gl.drawElements(gl.TRIANGLES, ground.count, gl.UNSIGNED_INT, 0);
 
@@ -398,7 +398,7 @@ export function yarnOn(canvas: HTMLCanvasElement) {
         const g = grown(i);
         if (g <= 0) return;
         moves(yarn, g, i);
-        gl.uniform3fv(yarn.at.uHot!, i < film!.lit.length ? inks!.lamp(film!.lit[Math.max(0, i)]!.ink) : inks![film!.hers[i - film!.lit.length]!.ink === "petal" ? "warm" : "bright"]);
+        gl.uniform3fv(yarn.at.uHot!, i < film!.lit.length ? inks!.lamp(film!.lit[Math.max(0, i)]!.ink) : inks![({ petal: "warm", copper: "bright", indigo: "cool" } as const)[film!.hers[i - film!.lit.length]!.ink]]);
         gl.uniform1f(yarn.at.uNight!, night);
         gl.uniform1f(yarn.at.uGlow!, i < 0 ? 0 : i < film!.lit.length ? shot.lit[i]! * night : shot.hers[i - film!.lit.length]!.glow);
         strip(piece);

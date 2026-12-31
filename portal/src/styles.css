@@ -2206,13 +2206,20 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gbubble { padding: 9px 14px 10px; border-radius: 18px 18px 18px 5px; background: #FEFDFA; font-size: 16px; line-height: 1.35; box-shadow: 0 6px 24px #080A184C; }
 .gbubble > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .gheld { font-size: 15px; font-weight: 550; color: #F6C4B2; transition: color .6s var(--in); white-space: nowrap; }
+.gtold { display: grid; gap: 4px; width: max-content; max-width: min(56ch, calc(100% - 32px)); font-size: 17px; line-height: 1.4; color: #E8EDF8; text-shadow: 0 1px 12px #0A0D18; text-wrap: pretty; }
+.gtold > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.gtold s { color: #AAB8E6; text-decoration-thickness: 1px; -webkit-line-clamp: 2; }
+.gbubble img { display: block; max-width: 200px; max-height: 150px; border-radius: 12px; margin: 0 -6px; }
 .gof { font-size: 14px; font-weight: 550; color: #1A2134; transition: color .6s var(--in); white-space: nowrap; }
 .gday { font-weight: 450; }
 .greplay > div:not(.greel) > .ghangs { pointer-events: auto; display: grid; gap: 1px; max-width: min(260px, 60vw); padding: 7px 12px 8px; border-radius: 12px; text-align: left; font-size: 14px; line-height: 1.3; color: #FFD9C2; background: #1810129E; transition: color .6s var(--in), background-color .6s var(--in); }
 .gsaid, .ghangs { z-index: 1; }
 .ghangs b { font-weight: 600; }
+.greplay > div:not(.greel) > .ghangs[data-over] { color: #D5DEFA; }
+.greplay:not([data-night]) > div:not(.greel) > .ghangs[data-over] { color: #2A3A66; }
 .ghangs span { font-size: 13px; opacity: .85; }
 .gat { position: absolute; left: clamp(20px, 3vw, 44px); top: calc(22px + env(safe-area-inset-top)); font-size: 15px; color: #1A2134; transition: color .6s var(--in); font-variant-numeric: tabular-nums; }
+.greplay:not([data-night]) .gtold { color: #1A2134; text-shadow: none; }
 .greplay[data-night] :is(.gof, .gat) { color: #C3CFF5; }
 .greplay:not([data-night]) .gheld { color: #8A3F2C; }
 .greplay:not([data-night]) > div:not(.greel) > .ghangs { color: #7A3413; background: #FFFAF4DB; }

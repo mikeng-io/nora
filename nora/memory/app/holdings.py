@@ -53,6 +53,8 @@ from nora.memory.domain.holdings import (
     MAX_HOLDINGS_PAGE,
     HoldingCursor,
     HoldingState,
+    gave_way,
+    says_what_it_was,
     sent_as,
     window,
 )
@@ -98,6 +100,16 @@ class ShownLine:
 
 
 @dataclass(frozen=True)
+class ShownBefore:
+    """What a row said until it was revised, and when that had been written."""
+
+    text: str
+    names: ClaimNames
+    due_at: datetime | None
+    written_at: datetime | None
+
+
+@dataclass(frozen=True)
 class ShownHolding:
     """A row's shape, and its words, thread and unit where the read gives them."""
 
@@ -133,6 +145,9 @@ class ShownHolding:
     emoji: str | None = None
     replies: int | None = None
     reactions: int | None = None
+    #: When Nora wrote a claim or an intention as it stands, and what it said before that.
+    written_at: datetime | None = None
+    before: ShownBefore | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +179,8 @@ class _Found:
     about: Mapping[str, GraphRow] = field(default_factory=dict)
     notes: Mapping[str, tuple[GraphRow, ...]] = field(default_factory=dict)
     sent: Sent = field(default_factory=dict)
+    #: The version before of each row that is told with it, as far as the viewer may see it.
+    before: Mapping[str, GraphRow] = field(default_factory=dict)
     #: The rows said in a direct room: their holder's, whose words stay in it.
     direct: frozenset[str] = frozenset()
 
@@ -366,12 +383,13 @@ class HoldingReads:
         about, notes = ({}, {}) if not words else (
             await _about(read, rows, messages), await _notes(read, rows))
         sent = await sent_with(read, (*rows, *about.values())) if words else {}
+        before = await _before(read, rows) if words else {}
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
             complete=lines.status == "ok" and not result.rows_withheld,
             more=len(result.values) > limit, stopped=result.status != "ok",
-            messages=messages, about=about, notes=notes, sent=sent,
+            messages=messages, about=about, notes=notes, sent=sent, before=before,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
 
@@ -425,7 +443,20 @@ class HoldingReads:
             replies=_number(counted.get("replies")),
             reactions=_number(counted.get("reactions")),
             attached=attached, kept=self._kept(row, attached) if words else None,
+            written_at=row.asserted_at if row.kind in ("claim", "intention") else None,
+            before=self._before(row, found) if text is not None else None,
         )
+
+    def _before(self, row: GraphRow, found: _Found) -> ShownBefore | None:
+        was = found.before.get(row.graph_id)
+        raw = raw_text(was) if was is not None else None
+        text = self._guard.safe_text(raw) if raw else None
+        if was is None or text is None:
+            return None
+        # When it was due is told as it stood when it was changed.
+        due = due_at(was, row.asserted_at or found.now) if was.kind == "intention" else None
+        return ShownBefore(text, claim_names(was, text, self._guard.safe_text), due,
+                           was.asserted_at)
 
     def _attached(self, row: GraphRow, found: _Found) -> tuple[SentThing, ...]:
         message = found.messages.get(_native(row))  # type: ignore[arg-type]
@@ -528,6 +559,23 @@ async def _about(
         if found is not None:
             about[key] = found
     return about
+
+
+async def _before(
+    read: MemberRead, rows: tuple[GraphRow, ...],
+) -> dict[str, GraphRow]:
+    """The version each row replaced, where the viewer may see it and nobody ever disputed it."""
+    asked = {row.replaces: row.graph_id for row in rows if row.replaces and says_what_it_was(row)}
+    if not asked:
+        return {}
+    opened = await read.open_rows(tuple(asked))
+    if opened.status == "unavailable" and not opened.rows_withheld:
+        raise Unsettled
+    were = tuple(row for row in opened.values if gave_way(row))
+    disputed = await read.disputed(tuple(row.graph_id for row in were if row.kind == "claim"))
+    if disputed.status != "ok":
+        raise Unsettled
+    return {asked[row.graph_id]: row for row in were if row.graph_id not in disputed.values}
 
 
 async def _notes(

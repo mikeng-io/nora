@@ -5,7 +5,7 @@ import type { Holding } from "../../api/holdings";
 import { store } from "../../shell/store";
 import { setMoving } from "../../thread/pace";
 import type { Held } from "../holdings";
-import { graphOf, line, matter, row } from "../testing";
+import { graphOf, hours, line, matter, row } from "../testing";
 import { Replay } from "./Replay";
 
 /** Whether the device can draw it. */
@@ -78,4 +78,20 @@ test.each([["there is no news", true, [row("said", "item", "message", 5, { by: "
   draws = can;
   await play(rows);
   expect(close).toHaveBeenCalled();
+});
+test("what gave way to another is struck through beside what holds now, and a picture is shown where nobody wrote a word", async () => {
+  const before = { title: null, summary: "On Friday, all six of us.", text: "On Friday, all six of us.", due_at: null, written_at: hours(-20) }, picture = { id: "p", kind: "picture" as const, small: null, width: 4, height: 3, seconds: null };
+  await play(matter().filter((r) => r.id !== "agreed").map((r) => (
+    r.id === "belief" ? { ...r, form: "situation", title: "Dinner with the cousins", summary: "On Wednesday, all eight of us.", before: { ...before, title: "Dinner with the cousins" } }
+      : r.id === "asked" ? { ...r, form: "media", text: "A long table", attached: [{ kind: "image" as const, description: "A long table", picture }] }
+        : r.id === "step" ? { ...r, before: { ...before, summary: null, due_at: hours(50) } } : r)));
+  expect(labels(".gtold s")).toEqual(["On Friday, all six of us."]);
+  expect(labels(".gtold span")).toEqual(["On Wednesday, all eight of us."]);
+  expect(labels(".gsaid .bare")).toEqual(["A long table"]);
+  expect(labels(".ghangs s")).toHaveLength(1);
+  expect(labels(".ghangs span")).toHaveLength(2);
+});
+test("what is over says so, and leads to its matter", async () => {
+  await play(matter().flatMap((r) => (r.id === "step" ? [] : r.id === "aim" ? { ...r, state: "ended" as const, ending: "achieved" as const, ended_at: hours(-1) } : r)));
+  expect(new Set(labels(".ghangs[data-over] span"))).toEqual(new Set([expect.stringMatching(/^Done/)]));
 });

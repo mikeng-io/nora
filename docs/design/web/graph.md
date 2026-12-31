@@ -91,9 +91,10 @@ name leads to that person's or that room's own page.
 
 - **The replay** answers "what did I miss?". It is the cloth from close by, at night, and one thread runs
   through it: Nora's own, in her colour. It goes back to what people said, picks up a few of their messages in
-  their own words, ties a knot, and her belief is sewn into the cloth beside it in her words. What she means to do next
-  leaves the knot in copper and hangs in an open ring over its day. In the morning all of it is seen from
-  above, and what still hangs leads to its matter.
+  their own words, ties a knot, and her belief is sewn into the cloth beside it in her words. Where nobody wrote a
+  word she goes back to their pictures and voices. What she means to do next, or what is to take place, leaves the
+  knot in copper and hangs in an open ring over its day; a matter that has just ended is closed into a ring on the day
+  it ended. In the morning all of it is seen from above, and every ring leads to its matter.
 
 The replay is drawn from the same rows, and what it shows keeps its meaning:
 
@@ -104,14 +105,21 @@ The replay is drawn from the same rows, and what it shows keeps its meaning:
 | cloth that ends in loose threads | now: what has not come is not woven |
 | a knot | a belief, tied loosely where she guesses |
 | copper | what has not landed yet |
+| an indigo ring that is closed | a matter that is over |
+| words that are unpicked, or struck through | what Nora held until she knew better |
+| a ring that is drawn over to another day | a plan she moved |
 
-- **Code chooses what is played**: at most three matters she came to understand something about in the last days,
-  those that concern the most people, in the order she came to them; of each what began it, what was said last and
-  somebody else's word between them. No model is asked, and the same rows are always played the same way.
+- **Code chooses what is played**: at most three matters she wrote something about in the last days or that ended in them,
+  with a plan or without one: first those of today, those of whoever looks, those that something comes of and those that
+  more people had a word in, and then in the order she came to them; of each what began it, what was said last and somebody
+  else's word between them. No model is asked, and the same rows are always played the same way.
 - **Who sees what holds here too.** Words that stay in a direct room are not played, and a matter with no words that
   may be shown is left out. Without anything new the replay is not offered.
-- **The place does not know when Nora wrote a belief, nor what it replaced**, since neither is in the read. So the
-  replay goes by when a belief is about, and shows none that gave way to another.
+- **What a row said before is shown only where it may be.** The read says when Nora wrote a row, and of a situation or an
+  intention what it said before its last revision, to those who may see that version too. Of a fact, a trait
+  or a guess, and of a version that somebody disputed, nothing is said.
+- **A busy week takes more cloth.** The more people talk with each other, the longer a day is, so their threads still
+  part between two conversations; in a large group whoever looks and those who are heard have their threads first.
 
 Every row, every telling, the replay and every person or room looked at alone has an address, so other pages lead
 here and one comes back to what was chosen. No way through it needs a wheel or a gesture: coming nearer and

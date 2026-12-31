@@ -11,9 +11,13 @@ import { clock, writer } from "../../time";
 import type { Held } from "../holdings";
 import { DAY, mattersOf, type Graph, type Knot } from "../model";
 import { aimOf, DEEP } from "../story";
-import { useRowWords, Words, wordsOf } from "../words";
+import { beyond, called, width } from "../../threads/called";
+import { Copy } from "../../threads/sent";
+import { threadTime } from "../../threads/when";
+import { nowMs } from "../../now";
+import { quoted, useRowWords, Words, wordsOf } from "../words";
 import { chaptersOf, knotsOf, type Chapter } from "./chapters";
-import { filmOf, ROW, type Film } from "./film";
+import { filmOf, ROW, type Film, type Worded } from "./film";
 import { clamp, ease as soft } from "./paths";
 import { letters, sew } from "./sewn";
 import { onPage, seen, yarnOn, type Drawing } from "./yarn";
@@ -28,7 +32,7 @@ const DOTS = 1_920;
 function colours(el: HTMLElement, dark: boolean) {
   const of = (name: string): Rgb => { el.style.color = `var(${name})`; const c = getComputedStyle(el).color.match(/[\d.]+/g)!.map(Number); el.style.color = ""; return [c[0]! / 255, c[1]! / 255, c[2]! / 255]; };
   // Her words are read on light cloth, whatever the page is like around it.
-  return { person: (id: string) => personRgb(hue(id), false), petal: hex("#BB6954"), copper: hex("#AF5321"), indigo: dark ? hex("#324575") : of("--indigo"), warm: hex("#DF7358"), bright: hex("#DB6A22"), lamp: (id: string) => personRgb(hue(id), true) };
+  return { person: (id: string) => personRgb(hue(id), false), petal: hex("#BB6954"), copper: hex("#AF5321"), indigo: dark ? hex("#324575") : of("--indigo"), warm: hex("#DF7358"), bright: hex("#DB6A22"), cool: hex("#8FA6E4"), lamp: (id: string) => personRgb(hue(id), true) };
 }
 
 export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => void; close: () => void }) {
@@ -50,11 +54,11 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
   useEffect(() => { if (there && !chapters.length) close(); }, [there, chapters, close]);
   const read = chapters.length > 0 && knotsOf(chapters).every((k) => k.read);
   // The same matters in the same words are the same film, whatever else is read meanwhile.
-  const same = read ? knotsOf(chapters).map((k) => k.row.id + wordsOf(k)).join("\n") : "";
+  const same = read ? knotsOf(chapters).map((k) => k.row.id + wordsOf(k) + (noteOf(k) ?? "") + (wasCalled(k) ?? "") + (k.row.before?.due_at ?? "")).join("\n") : "";
   useEffect(() => {
     if (!same) return;
     let left = false;
-    void letters(chapters.map((c) => wordsOf(c.belief)), getComputedStyle(box.current!).getPropertyValue("--display")).then(() => { if (!left) setLettered((n) => n + 1); });
+    void letters(chapters.flatMap((c) => [wordsOf(c.belief), wasCalled(c.belief) ?? ""]), getComputedStyle(box.current!).getPropertyValue("--display")).then(() => { if (!left) setLettered((n) => n + 1); });
     return () => { left = true; };
   }, [same]);
   const film = useMemo(() => (same && lettered && shape ? make(graph, chapters, getComputedStyle(box.current!).getPropertyValue("--display"), shape, dark) : null), [same, lettered, shape, dark]);
@@ -125,6 +129,7 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
         if (l.kind === "said") (px += 18, py -= oh + 34);
         else if (l.kind === "plan") (px -= ow / 2, py -= oh + (r.t > film.stops.at(-1)!.from ? 26 : 54));
         else if (l.kind === "belief") py -= oh + 6;
+        else if (l.kind === "note") (px = clamp(px, 16, Math.max(16, w - ow - 16)), py = Math.min(py, h - oh - 92));
         else if (l.kind === "day") (px -= ow / 2);
         else py -= oh + 6;
         const out = d < 0.5 || (l.kind === "day" || l.kind === "who" || l.kind === "belief" ? px < 8 || (l.kind === "day" && w >= 700 && px < w * 0.07 + 64) || px + ow > w - 8 || py < (l.kind === "belief" ? 8 : 58) || py > h - 90 : px < -ow || px > w || py < -oh || py > h);
@@ -159,15 +164,18 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
     e.stopPropagation();
     did();
   };
-  const said = stop?.knot && t("graph.heard", { what: words.what(stop.knot.row), when: words.ended(stop.knot.row) ?? words.when(stop.knot.row), words: wordsOf(stop.knot) });
+  /** When it takes place, is due or ended. */
+  const whenOf = (k: Knot) => words.ended(k.row) ?? (k.matter && threadTime(k.matter, nowMs()));
+  const said = stop?.knot && t("graph.heard", { what: words.what(stop.knot.row), when: (stop.says === "plan" ? whenOf(stop.knot) : words.ended(stop.knot.row)) ?? words.when(stop.knot.row), words: wordsOf(stop.knot) });
   return (
     <div className="greplay" ref={box} tabIndex={-1} role="group" aria-label={t("graph.replay")} onKeyDown={keys} data-there={film ? "" : undefined}>
       <canvas ref={canvas} aria-hidden="true" />
       <div ref={over}>
         {film?.labels.map((l, i) => (
-          l.kind === "said" ? <p key={i} className="gsaid"><Avatar person={l.knot.row.people.find((p) => p.id === l.knot.row.by)!} /><span className="gbubble"><span><Words k={l.knot} /></span></span></p>
+          l.kind === "said" ? <p key={i} className="gsaid"><Avatar person={l.knot.row.people.find((p) => p.id === l.knot.row.by)!} /><span className="gbubble">{seenIn(l.knot) ? <Copy picture={seenIn(l.knot)!} name={wordsOf(l.knot)} /> : <span><Words k={l.knot} /></span>}</span></p>
             : l.kind === "belief" ? <p key={i} className="gheld">{words.what(l.knot.row)}</p>
-              : l.kind === "plan" ? <button key={i} className="ghangs" onClick={() => open(chapters[l.chapter]!.aim)}><b>{wordsOf(l.knot)}</b><span>{words.ended(l.knot.row)}</span></button>
+              : l.kind === "note" ? <p key={i} className="gtold">{noteBefore(l.knot, noteOf(l.knot)) && <s>{noteBefore(l.knot, noteOf(l.knot))}</s>}<span>{noteOf(l.knot)}</span></p>
+              : l.kind === "plan" ? <button key={i} className="ghangs" data-over={chapters[l.chapter]!.comes!.over || undefined} onClick={() => open(chapters[l.chapter]!.aim)}><b>{wordsOf(l.knot)}</b>{l.moved ? <s>{clock(l.knot.row.before!.due_at!)}</s> : <span>{whenOf(l.knot)}</span>}</button>
                 : l.kind === "who" ? <p key={i} className="gof">{names([graph.people.get(l.id)!])}</p>
                   : <p key={i} className="gof gday">{weekday().format(l.ms)}</p>
         ))}
@@ -191,8 +199,20 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
   );
 }
 
+/** The picture that somebody sent without a word. */
+const seenIn = (k: Knot) => (quoted(k) ? null : k.row.attached.find((a) => a.picture)?.picture ?? null);
+/** What a belief says beyond its name, and what it said there before, where that was something else. */
+const noteOf = (k: Knot) => beyond(k.row, wordsOf(k))[0] ?? null;
+const noteBefore = ({ row: { before } }: Knot, now: string | null) => { const was = before && beyond(before, called(before) ?? "")[0]; return was && was !== now ? was : null; };
+/** What it was called before, where that was something else. */
+const wasCalled = (k: Knot) => { const was = k.row.before && called(k.row.before); return was && was !== wordsOf(k) ? was : null; };
+
 function make(graph: Graph, chapters: Chapter[], font: string, shape: number, dark: boolean): Film {
-  return filmOf(graph, chapters, chapters.map((c) => sew(wordsOf(c.belief), font, shape < 0.9 ? 5.4 : 9.5, ROW)), { shape, dark });
+  const sewn = (text: string) => sew(text, font, shape < 0.9 ? 5.4 : 9.5, ROW);
+  return filmOf(graph, chapters, chapters.map(({ belief }): Worded => {
+    const was = wasCalled(belief), note = noteOf(belief), before = noteBefore(belief, note);
+    return { now: sewn(wordsOf(belief)), was: was ? sewn(was) : null, reads: note ? Math.min(5, 0.5 + (Math.min(width(note), 170) + Math.min(width(before ?? ""), 110) * 0.6) * 0.022) : 0 };
+  }), { shape, dark });
 }
 /** Where a lane passes a line down the page, so many parts of it from the left. */
 function atLeft(m: Float32Array, z: number, part: number): [number, number, number] {

@@ -27,6 +27,7 @@ from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
+    disputed_ids,
     holding_lines,
     message_facts,
     message_media,
@@ -542,6 +543,17 @@ class _MemberSession(SqlGraphRead):
         """The live claims about each of `targets` the member may see, newest first."""
         return await note_ids(self, targets)
 
+    async def disputed(self, claims: tuple[str, ...]) -> GraphReadResult[str]:
+        """Those of `claims`, all of them admitted, that anybody ever disputed."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                found = await disputed_ids(self._conn, self._unit, claims)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", found)
+
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]:
@@ -660,6 +672,9 @@ class SqlMemberRead:
         self, targets: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, str]]:
         return await self._session.holding_notes(targets)
+
+    async def disputed(self, claims: tuple[str, ...]) -> GraphReadResult[str]:
+        return await self._session.disputed(claims)
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()
