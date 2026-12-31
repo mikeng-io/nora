@@ -1,24 +1,17 @@
 """The caller's own choice about their social accounts being read, off or on.
 
-It is held with each identity and any id that is off keeps the person off, so off is written
-under one id and on under every one of them."""
+It is recorded under each id a person has or had, and any that is off keeps them off, so off is
+written under one id and on under every one of them."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from types import MappingProxyType
 from uuid import UUID
 
 from nora.domain.api import Caller, OperationAnswer, OperationOutcome
-from nora.domain.managed import (
-    OperationJournalState,
-    OperationRecord,
-    OutcomeStatus,
-    social_choice_id,
-)
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore
 from nora.domain.values import now_utc
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.session_operations import ManagementOperation
@@ -35,12 +28,10 @@ class SocialChoiceOperations:
     the one read every reader of the choice asks (`IdentityAccess.social_off`)."""
 
     def __init__(
-        self, *, bindings: BindingStore, registry: IdentityRegistry,
-        social_off: Callable[[str], Awaitable[bool]],
+        self, *, bindings: BindingStore, social_off: Callable[[str], Awaitable[bool]],
         clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings = bindings
-        self._registry = registry
         self._social_off = social_off
         self._clock = clock
 
@@ -64,18 +55,8 @@ class SocialChoiceOperations:
             ids = await self._bindings.identity_ids(person_id)
             if not ids:
                 return OperationOutcome.UNAVAILABLE, None
-            for external_id in ids if on else ids[:1]:
-                written = await self._registry.set_social(external_id=external_id, enabled=on)
-                if external_id != ids[0] and written.status is OutcomeStatus.DENIED:
-                    continue  # a former id the registry never held keeps no choice
-                if written.status is not OutcomeStatus.COMPLETE:
-                    # Off may be sent again; on may have been the last id that kept them off.
-                    return (OperationOutcome.UNCERTAIN if on
-                            else OperationOutcome.UNAVAILABLE), None
-            if on:  # what they chose themselves decides for an id nobody holds a record of
-                await self._bindings.record_operation(OperationRecord(
-                    social_choice_id(ids[0]), kind, OperationJournalState.COMPLETE,
-                    MappingProxyType({})))
+            await self._bindings.set_social(
+                ids if on else ids[:1], reading=on, set_by=ids[0])
             if await self.own(person_id) is not on:
                 return OperationOutcome.UNCERTAIN, None
             return OperationOutcome.COMPLETE, None

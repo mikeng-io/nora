@@ -164,7 +164,7 @@ async def test_a_person_nobody_can_answer_for_is_not_named_and_the_page_says_so(
 def _registry_loses(*people: str) -> Callable[[GalleryWorld], None]:
     def _lose(world: GalleryWorld) -> None:
         for person in people:
-            del world.registry.identities[person]
+            del world.bindings.social[person]
     return _lose
 
 

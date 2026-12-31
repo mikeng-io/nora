@@ -15,7 +15,8 @@ from nora.infra.sql.metadata import METADATA
 #: The length of one face's numbers, as the default matcher makes them.
 FACE_VECTOR_DIMENSIONS = 128
 
-# A consent other than recognition, such as the social opt-out, may join as another value.
+# `recognition`: being recognised in pictures. `social`: one's own social accounts being read; every
+# identity has a row from its registration on, and an id without one is unknown, never a yes.
 PERSON_CONSENT = sa.Table(
     "person_consent",
     METADATA,
@@ -31,7 +32,8 @@ PERSON_CONSENT = sa.Table(
     sa.CheckConstraint(
         "length(person_id) > 0 AND length(set_by) > 0", name="ck_person_consent_ids",
     ),
-    sa.CheckConstraint("consent IN ('recognition')", name="ck_person_consent_consent"),
+    sa.CheckConstraint(
+        "consent IN ('recognition', 'social')", name="ck_person_consent_consent"),
     sa.CheckConstraint("state IN ('off', 'on')", name="ck_person_consent_state"),
 )
 

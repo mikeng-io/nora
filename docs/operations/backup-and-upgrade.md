@@ -379,16 +379,17 @@ right before the first write, and compare the restored `alembic_version` with th
 | no `RESTORED`, and there is a **new** `nora_before_restore_…`, made by this run | that one was the live database, and answers given during the run may be in it alone. Drop the `nora` beside it, if there is one, rename it back to `nora`, and run again. An older one is from an earlier restore: leave it |
 | `RESTORED` | go on |
 
-What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes) is carried over from
+What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes), and to their [social
+accounts being read](../design/identity/identity.md#social-consent), is carried over from
 the replaced database, and the later answer wins, so a no given after the dump stands. It is given to every id
 its person had by then.
 
-- **Somebody who said no is not in the dump:** the script refuses, because they would be registered anew without their no.
+- **Somebody who said no to being recognised is not in the dump:** the script refuses, because they would be registered anew without their no.
   Set `[media.recognition] members = "asked"` for Nora and the public door, keep it so, and run it again with `--members-asked`.
 - **The dump is older than these answers:** they wait in the table `person_consent_kept`, and a migration takes them in when
   a later release first starts on that database.
-- **There is no database to replace:** the answers are lost, and everybody the dump knows is turned off until they turn it on
-  themselves. Nobody can tell who said no and is not in it, so keep `members = "asked"` then.
+- **There is no database to replace:** the answers are lost, and everybody the dump knows is not recognised until they turn it
+  on themselves, while social reading stands as the dump has it. Nobody can tell who said no and is not in it, so keep `members = "asked"` then.
 
 ## Upgrades
 

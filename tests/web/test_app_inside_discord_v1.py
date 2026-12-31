@@ -175,7 +175,7 @@ async def _world(app: App = APP) -> AsyncIterator[World]:
         client = HydraClient(issuer.session, hydra.url)
         services: Any = SimpleNamespace(
             bindings=bindings, registry=registry, access=IdentityAccess(
-                bindings=bindings, topology=topology, registry=registry,
+                bindings=bindings, topology=topology,
                 authority=AuthorityService(
                     bindings, FakeStatementRecord(), FakeGrantStore(), topology)))
         door = build_public_door(

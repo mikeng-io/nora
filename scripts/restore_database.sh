@@ -102,7 +102,8 @@ if [ "$present" = 1 ]; then
   [ "$sessions" = 0 ] || refuse "$sessions connection(s) hold nora: stop every writer first"
 fi
 
-# Whether somebody may be recognised never goes back to an older answer. The answers in the database
+# Whether somebody may be recognised, or their social accounts read, never goes back to an older
+# answer. The answers in the database
 # `$1`: in their table, in the one where a restore left them for a migration, or nowhere (empty).
 answers_of() {
   local held
@@ -150,6 +151,10 @@ carry_answers() {
     ) TO STDOUT") || { echo "FAILED: the answers in $1 cannot be read" >&2; exit 1; }
   into="CREATE TEMP TABLE said (person_id text, consent text, state text, set_by text,
     set_at timestamptz) ON COMMIT DROP"
+  # A dump from before social reading was an answer refuses it; its migration then allows the same.
+  has_answers_table "$2" && into="$into; ALTER TABLE person_consent
+    DROP CONSTRAINT IF EXISTS ck_person_consent_consent, ADD CONSTRAINT ck_person_consent_consent
+    CHECK (consent IN ('recognition', 'social'))"
   take="INSERT INTO person_consent (person_id, consent, state, set_by, set_at) SELECT * FROM said
     ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
       set_by = excluded.set_by, set_at = excluded.set_at
@@ -183,7 +188,7 @@ if [ -n "$given" ]; then
   people=$(people_in nora)
   capture said_no "who said no to being recognised" "${DB[@]}" psql -U nora -d nora -XAtc \
     "WITH people AS ($people), refused AS (SELECT DISTINCT who FROM people
-       JOIN ($given) said ON person_id = id AND state = 'off')
+       JOIN ($given) said ON person_id = id AND state = 'off' AND consent = 'recognition')
      SELECT id FROM people JOIN refused USING (who)"
   strangers=$(grep -Fxv -c -f <(printf '%s\n' "$known") <<< "$said_no" || true)
   [ -n "$said_no" ] || strangers=0
@@ -239,7 +244,7 @@ elif [ "$mode" = production ] && [ "$present" = 0 ]; then
       SELECT person_id, 'recognition', 'off', 'operator' FROM managed_person
       ON CONFLICT DO NOTHING;
     UPDATE person_consent SET state = 'off', set_by = 'operator', set_at = clock_timestamp()
-      WHERE state = 'on'"
+      WHERE state = 'on' AND consent = 'recognition'"
   answers="answers given after the dump are lost, so nobody is recognised until they turn it on"
 fi
 

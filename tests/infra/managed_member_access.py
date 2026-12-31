@@ -34,7 +34,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.persons import Persons
 from nora.policy import Policy
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 
 
 class RoomViews:
@@ -130,13 +130,10 @@ def managed_member_access(
         for person in room.persons or ():
             bindings.memberships[(person, scope)] = ManagedMembership(
                 person, scope, MembershipState.MEMBER, "fixture")
-    registry = FakeIdentityRegistry()
-    for person in persons.by_person:
-        registry.identities[person] = {"id": f"kratos-{person}", "state": "active", "traits": {
-            "social": person not in persons.social_off_ids()}}
+    bindings.social = {
+        person: person not in persons.social_off_ids() for person in persons.by_person}
     return bindings, access(
         bindings=bindings, authority=RoomViews(policy), topology=FakeTopologySource(),
-        registry=registry,
         presence_accounts=None if circles is None else Circles(circles),
     )
 

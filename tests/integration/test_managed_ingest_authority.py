@@ -44,7 +44,6 @@ from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore, FakeMediaSource
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeIdentityRegistry,
     FakeTopologySource,
 )
 
@@ -104,7 +103,7 @@ async def _pipeline(engine):
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     access = IdentityAccess(
         bindings=bindings, authority=authority,
-        topology=topology, registry=FakeIdentityRegistry(),
+        topology=topology,
     )
     room = Conversation("signal", frozenset({ROOM_ID}), frozenset(), unit="generated-unit")
     policy = Policy((room,), _by_id={("signal", ROOM_ID): room})

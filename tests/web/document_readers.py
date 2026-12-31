@@ -11,7 +11,6 @@ from nora.agent.own_pages import OwnPages
 from nora.documents.wire import ClearedReaders
 from nora.domain.documents import DocumentReaders, RoomKey
 from nora.policy import Conversation, Policy
-from nora.testing.managed import FakeIdentityRegistry
 
 
 def _managed(
@@ -21,8 +20,7 @@ def _managed(
     held = tuple(Conversation(platform, frozenset({address}), frozenset(), unit=unit,
                               primary_id=address) for platform, address in rooms)
     policy = policy or Policy(held, _by_id={(r.platform, r.primary_id): r for r in held})
-    access = IdentityAccess(bindings=bindings, topology=topology, authority=authority,
-                            registry=FakeIdentityRegistry())
+    access = IdentityAccess(bindings=bindings, topology=topology, authority=authority)
     return access, LineagePolicy.from_policy(policy, access=access)
 
 

@@ -38,7 +38,7 @@ from nora.obs.metrics import Metrics
 from nora.people.app.managed_authority import AuthorityService
 from nora.testing import FakeRosterSource
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender
@@ -135,7 +135,6 @@ class _World:
 @pytest.fixture
 async def world(scenario) -> _World:
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _CountedGrants()
-    registry = FakeIdentityRegistry()
     topology = FakeTopologySource(
         rooms={f"signal/{room}": (UNIT, False) for room in (ROOM, OTHER_ROOM)},
         units={UNIT})
@@ -146,15 +145,13 @@ async def world(scenario) -> _World:
                 str(uuid4()), person, "signal",
                 frozenset({Identifier("signal", "uuid", f"account-{person}")}),
                 AccountState.BOUND))
-        await registry.ensure_identity(
-            external_id=person, traits={"display_name": person, "social": True})
         for room in (ROOM, OTHER_ROOM):
             await bindings.set_membership(
                 person_id=person, scope=Scope(ScopeKind.ROOM, f"signal/{room}"),
                 member=True, source="generated-source")
     authority = AuthorityService(bindings, statements, grants, topology)
     held = _World(scenario, IdentityAccess(
-        bindings=bindings, authority=authority, topology=topology, registry=registry,
+        bindings=bindings, authority=authority, topology=topology,
     ), authority, statements, grants)
     await held.change(add=tuple(
         statement for person in (STAYS, LEAVES) for room in (ROOM, OTHER_ROOM)

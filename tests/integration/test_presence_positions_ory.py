@@ -625,7 +625,7 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                 )
                 access = IdentityAccess(
                     bindings=services.bindings, authority=services.authority,
-                    topology=services.topology, registry=services.registry,
+                    topology=services.topology,
                     presence_accounts=presence_accounts)
                 metrics = Metrics()
                 door = build_public_door(

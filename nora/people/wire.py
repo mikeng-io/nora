@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from nora.config.identity import ManagedOryConfig
     from nora.domain.authentication import App
     from nora.domain.changes import ChangeAudience
-    from nora.domain.managed import ObservationFreshness
+    from nora.domain.managed import ObservationFreshness, Outcome
     from nora.domain.managed_ports import (
         BindingStore,
         LinkChallengeDelivery,
@@ -220,6 +220,41 @@ def app_sign_in(
         in_a_unit=services.access.in_a_unit)
 
 
+def _ory_key(credentials: Mapping[str, str], name: str) -> str | None:
+    if not name:
+        return None
+    value = credentials.get(name)
+    if not value:
+        raise ValueError("configured Ory credential is unavailable")
+    return value
+
+
+def _kratos_admin(
+    managed: ManagedOryConfig, session: OrySession, credentials: Mapping[str, str],
+) -> KratosClient:
+    from nora.infra.ory import KratosClient
+
+    return KratosClient(
+        session=session, admin_url=managed.kratos_admin_url,
+        timeout_seconds=managed.timeout_seconds,
+        api_key=_ory_key(credentials, managed.kratos_admin_key_env))
+
+
+async def take_facts_from_sign_in(
+    services: ManagedServices, *, managed: ManagedOryConfig, session: OrySession,
+    engine: AsyncEngine, credentials: Mapping[str, str],
+) -> Outcome:
+    """Bring what only the sign-in service held of people into Nora's record, before she reads it
+    there. Where nothing is left to bring it asks that service nothing."""
+    from nora.people.adapters.managed_handoff import KratosAdmission
+    from nora.people.adapters.person_facts import SqlChoiceRecord
+    from nora.people.app.person_facts import take_person_facts
+
+    return await take_person_facts(
+        services.bindings, SqlChoiceRecord(engine),
+        KratosAdmission(_kratos_admin(managed, session, credentials)))
+
+
 def managed_services(
     *, managed: ManagedOryConfig, session: OrySession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
@@ -236,7 +271,7 @@ def managed_services(
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora._member_lists import on_any_list
-    from nora.infra.ory import KetoClient, KratosClient
+    from nora.infra.ory import KetoClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
@@ -253,27 +288,14 @@ def managed_services(
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
-    def key(name):
-        if not name:
-            return None
-        value = credentials.get(name)
-        if not value:
-            raise ValueError("configured Ory credential is unavailable")
-        return value
-
     keto_client = KetoClient(
         session=session,
         read_url=managed.keto_read_url,
         write_url=managed.keto_write_url,
         timeout_seconds=managed.timeout_seconds,
-        api_key=key(managed.keto_key_env),
+        api_key=_ory_key(credentials, managed.keto_key_env),
     )
-    kratos_client = KratosClient(
-        session=session,
-        admin_url=managed.kratos_admin_url,
-        timeout_seconds=managed.timeout_seconds,
-        api_key=key(managed.kratos_admin_key_env),
-    )
+    kratos_client = _kratos_admin(managed, session, credentials)
     topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
     hydra = issuer(managed, session)
     erasure = LeaveUnitErasure(topology, recognition_erasers)
@@ -296,7 +318,7 @@ def managed_services(
         topology=topology,
         registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
         proofs=_proof_authority(managed, session, kratos_client,
-                                admin_key=key(managed.kratos_admin_key_env)),
+                                admin_key=kratos_client.api_key),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles, member_lists=SqlMemberLists(engine),
@@ -441,8 +463,8 @@ def own_choices(services: ManagedServices) -> SocialChoiceOperations:
     """The holder's own choice about their social accounts being read."""
     from nora.people.app.social_choice import SocialChoiceOperations
 
-    return SocialChoiceOperations(bindings=services.bindings, registry=services.registry,
-                                  social_off=services.access.social_off)
+    return SocialChoiceOperations(
+        bindings=services.bindings, social_off=services.access.social_off)
 
 
 def own_proofs(

@@ -43,7 +43,6 @@ from nora.people.app.managed_admission import FileAdmission, plan
 from nora.people.app.managed_authority import AuthorityService
 from nora.policy import load_policy
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeIdentityRegistry
 from tests.fakes import FakeAdmissionKratos
 
 IDENTITY = """\
@@ -288,7 +287,7 @@ async def test_fresh_engine_recovers_an_owned_create_after_process_loss(
         ada = await store.person("ada")
         assert ada is not None and ada.kratos_identity_id == created["id"]
         assert set(identities) == {"ada", "listed_only", "miles"}
-        assert identities["miles"]["traits"]["social"] is False
+        assert await store.social_choices(("ada", "miles")) == {"ada": True, "miles": False}
         journal = await store.operation(
             plan(identity_path, policy_path).import_id)
         assert journal is not None
@@ -367,7 +366,7 @@ async def test_an_independent_reader_never_sees_an_unheld_person(
                     state=AccountState.BOUND)
                 writer = asyncio.ensure_future(probe.publish_held_person(
                     person=person, accounts=(account,),
-                    operation_id="blocked-import"))
+                    operation_id="blocked-import", social=True))
                 await _blocked_on_advisory(reader, _PUBLISH_LOCK)
                 store = SqlBindingStore(reader)
                 assert await store.person("blocked") is None
@@ -507,7 +506,6 @@ def _reader_access(engine, grants, policy_path):
         bindings=store,
         authority=AuthorityService(store, statements, grants, topology),
         topology=topology,
-        registry=FakeIdentityRegistry(),
     )
 
 

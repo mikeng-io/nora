@@ -159,7 +159,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "person", "person_lifecycle", "person_lock", "persons",
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
-        "set_display_name", "set_lifecycle", "set_membership",
+        "set_display_name", "set_lifecycle", "set_membership", "set_social", "social_choices",
         "rosters_of", "set_scoped_name", "standings_of", "tell_in_force", "that_brought",
         "update_operation",
         # A first account's part of the binding store, called through its port by the claims.
@@ -241,7 +241,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
-        "account_links.py", "managed_claims.py", "managed_client_sign_ins.py",
+        "account_links.py", "managed_claims.py", "managed_client_sign_ins.py", "managed_social.py",
         "managed_identity.py",
         "statement_record.py", "dropped_history.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",

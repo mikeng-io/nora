@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -17,7 +17,6 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
-    Outcome,
     PersonLifecycle,
 )
 from nora.obs.metrics import Metrics
@@ -29,7 +28,6 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.managed_registry import unavailable_outcome
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -37,43 +35,29 @@ ADA, BEA = "ada-token-synthetic", "bea-token-synthetic"
 OFF, ON = "turn_off_social_reading", "turn_on_social_reading"
 
 
-class _Registry(FakeIdentityRegistry):
-    """The shared fake that stops answering a write after `writes_left` of them, and never
-    answers for an id in `unasked`."""
+class _Bindings(FakeBindingStore):
+    """The shared fake that stops taking a choice while `full`."""
 
-    writes_left: int | None = None
+    full = False
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.unasked: set[str] = set()
-
-    async def identity_traits(
-        self, *, external_id: str,
-    ) -> tuple[Outcome, Mapping[str, Any] | None]:
-        if external_id in self.unasked:
-            return unavailable_outcome(), None
-        return await super().identity_traits(external_id=external_id)
-
-    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
-        if self.writes_left == 0:
-            return unavailable_outcome()
-        if self.writes_left is not None:
-            self.writes_left -= 1
-        return await super().set_social(external_id=external_id, enabled=enabled)
+    async def set_social(
+        self, person_ids: Collection[str], *, reading: bool, set_by: str,
+    ) -> None:
+        if self.full:
+            raise RuntimeError("down")
+        await super().set_social(person_ids, reading=reading, set_by=set_by)
 
 
 class _World:
     def __init__(self) -> None:
-        self.bindings, self.registry = FakeBindingStore(), _Registry()
+        self.bindings = _Bindings()
         self.sessions = FakeSessionAuthority()
         self.services = ManagedServices(
             self.bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
-            self.registry, FakeLinkRequests())
+            FakeIdentityRegistry(), FakeLinkRequests())
         self.client: Any = None
 
     async def admit(self, name: str, token: str, *, proved: timedelta) -> None:
-        await self.registry.ensure_identity(
-            external_id=name, traits={"display_name": name, "social": True})
         await self.bindings.register(
             person=ManagedPerson(name, PersonLifecycle.ACTIVE, display_name=name),
             account=ManagedAccount(
@@ -135,55 +119,36 @@ async def test_off_needs_no_fresh_proof_and_on_does(aiohttp_client: Any) -> None
 
 async def test_on_reaches_an_id_that_was_linked_while_off(aiohttp_client: Any) -> None:
     world = await _world(aiohttp_client)
-    await world.registry.ensure_identity(external_id="ada-before", traits={"social": False})
+    world.bindings.social["ada-before"] = False
     world.bindings.aliases["ada-before"] = "ada"
     assert (await world.shown())["state"] == "off"
     assert await world.do(ON) == (200, "complete")
     assert (await world.shown())["state"] == "on"
 
 
-async def test_on_that_stopped_part_way_is_uncertain_and_the_person_still_off(
-    aiohttp_client: Any,
-) -> None:
-    world = await _world(aiohttp_client)
-    await world.registry.ensure_identity(external_id="ada-before", traits={"social": False})
-    world.bindings.aliases["ada-before"] = "ada"
-    world.registry.writes_left = 1
-    assert await world.do(ON) == (503, "uncertain")
-    assert (await world.shown())["state"] == "off"
-
-
-async def test_an_id_the_registry_never_held_leaves_the_choice_to_what_the_person_chose(
+async def test_an_id_without_a_choice_leaves_it_unknown_until_the_person_chooses(
     aiohttp_client: Any,
 ) -> None:
     world = await _world(aiohttp_client)
     world.bindings.aliases["ada-imported"] = "ada"
-    assert await world.shown() is None  # nothing chosen by herself: as before
+    assert await world.shown() is None
+    with pytest.raises(SocialPreferenceUnavailableError):
+        await world.services.access.social_off("ada")
     assert await world.do(ON) == (200, "complete")
     assert (await world.shown())["state"] == "on"
     assert await world.do(OFF) == (200, "complete")
     assert (await world.shown())["state"] == "off"
 
 
-async def test_an_id_that_could_not_be_asked_keeps_the_choice_unknown(aiohttp_client: Any) -> None:
-    world = await _world(aiohttp_client)
-    world.bindings.aliases["ada-imported"] = "ada"
-    assert await world.do(ON) == (200, "complete")
-    world.registry.unasked.add("ada-imported")
-    assert await world.shown() is None
-    with pytest.raises(SocialPreferenceUnavailableError):
-        await world.services.access.social_off("ada")
-
-
 async def test_an_off_that_did_not_reach_the_store_is_applied_when_sent_again(
     aiohttp_client: Any,
 ) -> None:
     world = await _world(aiohttp_client)
-    world.registry.writes_left = 0
+    world.bindings.full = True
     sent = str(uuid.uuid4())
-    assert await world.do(OFF, operation_id=sent) == (503, "unavailable")
+    assert await world.do(OFF, operation_id=sent) == (503, "uncertain")
     assert (await world.shown())["state"] == "on"
-    world.registry.writes_left = None
+    world.bindings.full = False
     assert await world.do(OFF, operation_id=sent) == (200, "complete")
     assert (await world.shown())["state"] == "off"
     assert await world.do(ON) == (200, "complete")
@@ -196,11 +161,11 @@ async def test_a_choice_that_cannot_be_read_is_null_and_can_still_be_turned_off(
     aiohttp_client: Any,
 ) -> None:
     world = await _world(aiohttp_client)
-    del world.registry.identities["ada"]["traits"]["social"]
+    del world.bindings.social["ada"]
     assert await world.shown() is None
     assert await world.do(OFF) == (200, "complete")
     assert (await world.shown())["state"] == "off"
-    world.registry.down = True
+    world.bindings.choices_down = True
     assert await world.shown() is None
 
 

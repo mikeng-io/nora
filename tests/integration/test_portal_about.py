@@ -72,7 +72,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -251,8 +251,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
                 {Identifier("signal", "uuid", DM[who])}), AccountState.BOUND))
         sessions.mint(token, _session(who, f"sess-{who}", datetime.now(UTC)))
     authority, topology = await _authority(bindings)
-    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                            registry=FakeIdentityRegistry())
+    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     documents, transcript = SqlDocumentStore(world.engine), SqlTranscriptHistory(world.engine)
     metrics = Metrics()

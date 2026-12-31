@@ -193,7 +193,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                                           units={MEMBER_OF.id})
             registry = KratosIdentityRegistry(KratosClient(http, kratos.admin_url))
             access = IdentityAccess(
-                bindings=bindings, topology=topology, registry=registry,
+                bindings=bindings, topology=topology,
                 authority=AuthorityService(
                     bindings, FakeStatementRecord(), FakeGrantStore(), topology))
 

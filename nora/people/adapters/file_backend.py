@@ -31,6 +31,7 @@ from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     CheckResult,
     ManagedAccount,
+    ManagedError,
     ManagedMembership,
     ManagedPerson,
     OperationRecord,
@@ -217,6 +218,14 @@ class FileBindingStore(BindingStore):
         self, *, person_id: str, display_name: str
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
+
+    async def social_choices(self, person_ids: Collection[str]) -> dict[str, bool]:
+        return {one: not self._persons.social_off(one) for one in person_ids}
+
+    async def set_social(
+        self, person_ids: Collection[str], *, reading: bool, set_by: str,
+    ) -> None:
+        raise ManagedError(_OPERATOR_MAINTAINED)
 
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)

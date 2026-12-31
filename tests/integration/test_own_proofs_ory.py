@@ -31,7 +31,6 @@ from nora.infra.ory import KratosProofClient
 from nora.people import GrantOperations
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.kratos_proofs import KratosProofAuthority
-from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
 from nora.people.app.management_reach import NOTHING_STANDS, resource_id, scope_of
@@ -662,16 +661,6 @@ async def test_the_ways_are_the_installations_and_the_same_for_everybody(world: 
     assert await world.stranger().step("ways") == offered
     await add_passkey(browser)
     assert await browser.step("ways") == offered
-
-
-async def test_choosing_about_social_reading_leaves_the_passkey_in_place(world: World) -> None:
-    name, browser = await world.person()
-    device = await add_passkey(browser)
-    registry = KratosIdentityRegistry(world.admin)
-    await registry.set_social(external_id=name, enabled=False)
-    _, traits = await registry.identity_traits(external_id=name)
-    assert traits is not None and traits["social"] is False
-    assert (await sign_in_with(world.stranger(), device))[0] == 200
 
 
 async def test_with_kratos_away_nothing_is_offered_refused_or_shown_as_none(

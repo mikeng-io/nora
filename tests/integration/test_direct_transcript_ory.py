@@ -42,7 +42,7 @@ from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeTopologySource
 from tests.infra.test_direct_transcript import T0, _Clock, say, walk
 from tests.integration.managed_ory import keto_module as keto_module
 
@@ -148,8 +148,7 @@ async def world(clean_pg_url, keto_module) -> AsyncIterator[_World]:
             ), operation_id=f"seed-{uuid4().hex[:8]}")
             assert out.status is OutcomeStatus.COMPLETE
             assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-            access = IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                                    registry=FakeIdentityRegistry())
+            access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
             store = SqlRecordStore(engine, direct_owner=access.direct_owner)
             yield _World(engine, bindings, grants, access, store, topology)
     finally:
@@ -271,7 +270,7 @@ async def test_keto_that_cannot_be_reached_is_unavailable(world):
             bindings=world.bindings,
             authority=AuthorityService(world.bindings, SqlStatementRecord(world.engine),
                                        KetoGrantStore(dead), world.topology),
-            topology=world.topology, registry=FakeIdentityRegistry(),
+            topology=world.topology,
         )
 
         read = await world.reads(access).list_messages("p1", room="accounts")

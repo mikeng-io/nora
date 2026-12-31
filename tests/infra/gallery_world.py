@@ -95,7 +95,6 @@ class GalleryWorld:
         self.bindings, self.access = managed_member_access(world.persons)
         #: Where the names of people on posts are read.
         self.naming = self.bindings
-        self.registry = self.access._registry
         for person in PEOPLE[:4]:
             self.bindings.people[person] = replace(
                 self.bindings.people[person], display_name=f"Name of {person}")
@@ -118,7 +117,7 @@ class GalleryWorld:
 
     async def start(self, aiohttp_client: Any) -> None:
         for person in PEOPLE:
-            await self.registry.ensure_identity(external_id=person, traits={"social": True})
+            self.bindings.social.setdefault(person, True)
         async with self.engine.begin() as conn:
             for unit in MEMBERS:  # A recorded line is what tells a shared room from a direct one.
                 key, at = f"line:{unit}", self.world.now - timedelta(days=400)
