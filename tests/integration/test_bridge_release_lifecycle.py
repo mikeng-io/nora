@@ -1,13 +1,7 @@
-"""The app-only release must leave the bridge cohort running — end to end.
+"""App-only releases leave the bridge cohort and projection publisher running unchanged.
 
-The approved lifecycle proof: two release manifests that differ in the app
-image alone reconcile through the real `komodo_deploy.apply_release` wrapper
-against a faithful container fixture (ids, start times and restart counts
-behaving like Docker's), and the bridges, Redis and the bridge-projection
-publisher keep the same container identity — only `nora` is recreated.
-Nothing here touches a real daemon; the fixture models compose's native
-"unchanged service keeps its container" contract.
-"""
+Reconciles two manifests through `komodo_deploy.apply_release` against a container fixture so
+only `nora` is recreated."""
 from __future__ import annotations
 
 import copy
@@ -128,11 +122,8 @@ def _apply(tmp_path: Path, monkeypatch, manifest: dict,
 
 def test_app_only_release_preserves_bridge_and_publisher_containers(
         tmp_path, monkeypatch):
-    """Two manifests differing in the app image alone leave the independent
-    cohort — every bridge, Redis and the projection publisher — on the same
-    container ids and start times. The publisher outliving the app is the
-    whole reason this service exists; a recreation here would drop the
-    authorization state the bridges read."""
+    """Two manifests differing in the app image alone leave every bridge and the projection
+    publisher on the same container ids and start times."""
     bundle = load('release_bundle')
     wrapper = load('komodo_deploy')
     compose, manifest_v1 = bundle.render(

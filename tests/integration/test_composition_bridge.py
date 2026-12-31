@@ -1,13 +1,7 @@
-"""The REAL composition path under `mode = "bridge"` (docs/design/platform/README.md).
+"""The real composition path under `mode = "bridge"` (docs/design/platform/README.md).
 
-`build_dependencies` is the one place config becomes collaborators — these
-tests drive it (and `App.run`'s own spawns/routes) rather than constructing
-the runtime classes by hand, so the proof covers the swaps the deployment
-actually boots: queue-only adapters, no app-side SDK client/music
-manager/voice hub, a `BridgeRuntime` with its inspector wired to the same
-Redis/Postgres/metrics the runner uses, and the authenticated queue
-readout mounted on the health app.
-"""
+Drives `build_dependencies` and `App.run` with queue-only adapters, Postgres-backed `BridgeRuntime`
+and `QueueInspector`, and the authenticated queue readout mounted on the health app."""
 
 from __future__ import annotations
 

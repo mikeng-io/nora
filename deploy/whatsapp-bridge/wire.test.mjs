@@ -386,6 +386,20 @@ test('IntakeSpool uses private permissions and IntakeProducer caps oversized ans
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('IntakeSpool.setAside adds a separator newline when the existing file has no trailing newline', () => {
+  const dir = tmpDir();
+  try {
+    const spool = new IntakeSpool(path.join(dir, 'intake'));
+    fs.mkdirSync(spool.directory, { recursive: true, mode: 0o700 });
+    writeFileSync(spool.setAsidePath, JSON.stringify({
+      at_ms: 1000, reason: 'broken', envelope: { event_id: 'v1:first' },
+    }));
+    spool.setAside({ event_id: 'v1:second', source_key: 'sk2' }, 'too_large', 2000);
+    const reloaded = new IntakeSpool(path.join(dir, 'intake')).setAsideEntries();
+    assert.deepEqual(reloaded.map((e) => e.envelope.event_id), ['v1:first', 'v1:second']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('journal capacity refuses instead of dropping oldest', () => {
   const dir = tmpDir();
   try {

@@ -4,8 +4,8 @@
  * beside the journal, and installation refusals holding the journal in place.
  */
 import {
-  closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
-  renameSync, rmSync, writeFileSync, writeSync,
+  closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync,
+  readSync, renameSync, rmSync, writeSync,
 } from 'node:fs';
 import path from 'node:path';
 
@@ -160,14 +160,15 @@ export class IntakeSpool {
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const entry = { at_ms: atMs, reason, envelope };
     const held = this.#held();
-    let prefix = '';
-    if (existsSync(this.setAsidePath)) {
-      const existing = readFileSync(this.setAsidePath);
-      if (existing.length > 0 && existing[existing.length - 1] !== 0x0a) prefix = '\n';
-    }
-    const bytes = Buffer.from(`${prefix}${JSON.stringify(entry)}\n`, 'utf8');
-    const fd = openSync(this.setAsidePath, 'a', 0o600);
+    const fd = openSync(this.setAsidePath, 'a+', 0o600);
     try {
+      let prefix = '';
+      const { size } = fstatSync(fd);
+      if (size > 0) {
+        const tail = Buffer.alloc(1);
+        if (readSync(fd, tail, 0, 1, size - 1) === 1 && tail[0] !== 0x0a) prefix = '\n';
+      }
+      const bytes = Buffer.from(`${prefix}${JSON.stringify(entry)}\n`, 'utf8');
       writeSync(fd, bytes);
       fsyncSync(fd);
     } finally {

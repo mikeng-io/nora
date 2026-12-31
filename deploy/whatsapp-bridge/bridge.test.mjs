@@ -10,7 +10,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -1156,9 +1156,10 @@ test('the QR Baileys builds fits a terminal of 80 columns', () => {
 });
 
 /** `bridge.js` as compose starts it, on a port the system picks, with a session or without one. */
-function boot(t, accountKey, { session: paired, intakeCred = `nora_service_${'b'.repeat(43)}` }) {
+function boot(t, accountKey, { session: paired, intakeCred = `nora_service_${'b'.repeat(43)}`, prepare = null }) {
   const root = mkdtempSync(path.join(tmpdir(), 'nora-whatsapp-boot-'));
   if (paired) writeFileSync(path.join(root, 'creds.json'), '{}\n');
+  if (prepare) prepare(root);
   const child = spawn(process.execPath, [
     fileURLToPath(new URL('./bridge.js', import.meta.url)), '--port', '0', '--session', root,
   ], {
@@ -1173,7 +1174,7 @@ function boot(t, accountKey, { session: paired, intakeCred = `nora_service_${'b'
   t.after(() => { child.kill('SIGKILL'); rmSync(root, { recursive: true, force: true }); });
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (piece) => { said += piece; });
-  return { child, said: () => said };
+  return { child, root, said: () => said };
 }
 
 /** Waits for the line, then on, since the start runs on behind it. */
@@ -1206,4 +1207,13 @@ test('a session with the key `default` starts: it is what Nora reads where none 
 
 test('with no session it waits and needs neither account key nor intake credential yet', async (t) => {
   await stays(boot(t, '', { session: false, intakeCred: '' }), 'NOT PAIRED');
+});
+
+test('with no session and an intake credential set, a blank account key does not start clearing', async (t) => {
+  const started = boot(t, '', {
+    session: false,
+    prepare: (root) => writeFileSync(path.join(root, 'journal.jsonl.shorter'), 'marker'),
+  });
+  await stays(started, 'NOT PAIRED');
+  assert.equal(existsSync(path.join(started.root, 'journal.jsonl.shorter')), true);
 });

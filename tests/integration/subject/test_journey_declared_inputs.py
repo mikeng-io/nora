@@ -107,10 +107,8 @@ async def _running(driver: JourneyDriver):
 
 async def test_declared_input_survives_real_ingress_and_admission(
         clean_pg_url, evaluation_config, tmp_path, monkeypatch):
-    """The declared envelope crosses StreamProducer and production
-    admission byte-for-byte: the settled event's identity, actor, room
-    and declared clock are the declaration's own — and a past sent_ms
-    reaches the event row, proving no wall-clock substitution."""
+    """The declared envelope crosses intake and production admission byte-for-byte with its
+    declared identity, actor, room, and clock intact."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     async with _world(clean_pg_url, tmp_path, "declared") as subject:
         driver = JourneyDriver(subject)

@@ -1,14 +1,7 @@
-"""`build_dependencies` owns what it acquires BEFORE `Dependencies` exists.
+"""`build_dependencies` owns what it acquires before `Dependencies` exists, unwinding on failure.
 
-Every factory registers its resource with the `StartupOwner` the moment it
-is built — before the next `await` that could strand it — and a failed or
-cancelled build unwinds them in normal shutdown order. A successful build
-transfers that ownership to `close_dependencies` — exactly once, never
-twice. These tests observe REAL resources: aiohttp sessions against local
-fake bridges, a real `flock` on the scoped computer's journal, a real Redis
-client on the disposable container, the SQL engine's dispose, and the
-reload task's cancellation.
-"""
+Tests observe real aiohttp sessions, scoped computer journal `flock`, SQL engine disposal, and
+reload-task cancellation."""
 
 from __future__ import annotations
 
