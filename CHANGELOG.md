@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.104](https://github.com/mikeng-io/nora/compare/v8.0.103...v8.0.104) (2026-12-31)
+
+
+### Features
+
+* **evals:** people in an invented story answer Nora ([f9f1735](https://github.com/mikeng-io/nora/commit/f9f17354a5dcc2b837659cbc8ec66a5c752dabfe))
+
 ## [8.0.103](https://github.com/mikeng-io/nora/compare/v8.0.102...v8.0.103) (2026-12-31)
 
 
