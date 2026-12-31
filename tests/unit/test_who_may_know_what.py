@@ -328,6 +328,10 @@ async def test_a_room_where_anyone_may_look_hears_nothing_of_a_room_that_names_i
                   {"lineage": _played(BEN)}):
         assert not await _asks(PLAZA, **known, **WITH_PLAZA), known
     assert await _asks(PLAZA, origin=P, **WITH_PLAZA)
+    park = {**WITH_PLAZA, "people": {**WITH_PLAZA["people"], "park": {ANNA}},
+            "opened": {PLAZA, "park"}}
+    assert not await _asks(PLAZA, origin="signal:park", **park), "nor of another such room"
+    assert await _asks(FRIENDS, origin="signal:park", **park)
 
 
 @pytest.mark.parametrize("live", [

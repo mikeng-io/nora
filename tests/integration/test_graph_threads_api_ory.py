@@ -265,8 +265,8 @@ async def _assert_reads(
         doc = await resp.json()
     assert {"/v1/graph/threads", "/v1/graph/threads/{id}"} <= set(doc["paths"])
 
-    # Neither another person's private chat nor another unit counts, nor a room open to anyone:
-    # who heard what was said there is not known.
+    # Neither another person's private chat nor another unit counts. Where anyone may look, she is
+    # among the people of the room.
     statements = 0
 
     def _count(*_args: Any) -> None:
@@ -277,7 +277,7 @@ async def _assert_reads(
     grants.asks = grants.questions = 0
     status, texts = await _texts(http, base)
     listed = (statements, grants.asks, grants.questions)
-    assert (status, texts) == (200, ["", "Group errand", "My own errand"])
+    assert (status, texts) == (200, ["", "Group errand", "My own errand", "Open room errand"])
 
     statements = 0
     grants.asks = grants.questions = 0
@@ -342,7 +342,7 @@ async def _assert_stop_and_room(
         }) as resp:
             return resp.status, (await resp.json())["payload"]
 
-    assert await listed(ROOM_OPEN) == ("ok", {})
+    assert await listed(ROOM_OPEN) == ("ok", {"Open room errand": False})
     outcome, group = await listed(ROOM_GROUP)
     assert outcome == "ok" and (group["Remind Alice"], group["Remind Bob"]) == (True, False)
     # A room of another unit, another's direct room and an unknown one answer alike.
@@ -376,7 +376,7 @@ async def _assert_failures(
     grants.asks, grants.revoke_on = 0, 2
     assert (await _texts(http, base))[0] == 503
     # A deny on a room removes its rows from the next read.
-    assert (await _texts(http, base)) == (200, ["My own errand"])
+    assert (await _texts(http, base)) == (200, ["My own errand", "Open room errand"])
     await _change(statements, authority, add=(
         Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW, authored()),
     ))
