@@ -3,7 +3,13 @@ from __future__ import annotations
 import logging
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
-from nora.agent.toolkit.results import ACCESS_NOT_TOLD, NO_LONGER_ALLOWED, NOBODY_WAITS, _record
+from nora.agent.toolkit.results import (
+    ACCESS_NOT_TOLD,
+    NO_LONGER_ALLOWED,
+    NOBODY_WAITS,
+    _record,
+    guard_note,
+)
 from nora.domain.observation_render import parse_handle
 from nora.domain.observations import SourceScope
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
@@ -77,6 +83,7 @@ def _make_poll_create(deps):
         closes = f" It closes in {hours} hours." if hours else ""
         result = _result(outcome, act="poll", platform=platform,
                          done=f"The poll is posted and it is your answer.{closes} End your turn.")
+        result["note"] = guard_note(deliverer, result["note"])
         _record(metrics, "poll_create", result["status"], options=len(labels))
         return result
 

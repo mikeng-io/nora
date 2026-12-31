@@ -15,8 +15,11 @@ from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr, undash
 from ..memory import (
+    Barred,
+    BarredAs,
     corpus_kept_from,
     corpus_kept_from_outside,
+    corpus_to_keep,
     internal_corpus,
     internal_rows,
     portal_corpus,
@@ -240,11 +243,37 @@ def internal_span(text: str, *, drawn: str | None = None, said: str = "") -> str
 
 def rows_behind(text: str, *, drawn: str | None = None, said: str = "") -> tuple[str, ...]:
     """The ids of the rows whose words `internal_span` finds in `text`."""
+    return tuple(dict.fromkeys(row.row for _, row in _matched(text, drawn=drawn, said=said)))
+
+
+def barred_parts(
+    text: str, *, drawn: str | None = None, said: str = "",
+) -> Mapping[BarredAs, tuple[str, ...]]:
+    """The parts of `text` in which `internal_span` finds barred words, as `text` has them, by what
+    the row that held them is to Nora."""
+    parts: dict[BarredAs, dict[str, None]] = {}
+    for words, row in _matched(text, drawn=drawn, said=said):
+        parts.setdefault(row.what, {}).update(dict.fromkeys(_runs(
+            text, frozenset((words,)), drawn=drawn, own=said)))
+    return {what: tuple(p for p in found if not any(p != o and p in o for o in found))
+            for what, found in parts.items()}
+
+
+def _matched(text: str, *, drawn: str | None, said: str) -> Iterator[tuple[str, Barred]]:
     # `said` is long and read anew for each row, so it is asked only about the rows that match.
-    return tuple(dict.fromkeys(
-        row for words, row in internal_rows().items()
-        if _exposed(text, held := frozenset((words,)), drawn=drawn)
-        and _exposed(text, held, drawn=drawn, own=said)))
+    for words, row in internal_rows().items():
+        held = frozenset((words,))
+        if (_exposed(text, held, drawn=drawn)
+                and _exposed(text, held, drawn=drawn, own=said)):
+            yield words, row
+
+
+def holds_nothing_barred(draft: object) -> bool:
+    """Whether a text of this pass repeats nothing the pass was shown for nobody or for its room
+    alone, so that a later pass in the room may still say it."""
+    texts = tuple(text_fragments(draft))
+    barred = corpus_to_keep()
+    return bool(texts) and not any(_exposed(text, barred) for text in (*texts, " ".join(texts)))
 
 
 def kept_from(text: str, *, location: bool, asked: str) -> str | None:
@@ -261,17 +290,23 @@ def kept_in_portal(text: str, *, but: str) -> str | None:
 def _exposed(
     text: str, corpus: frozenset[str], *, drawn: str | None = None, own: str = "",
 ) -> str | None:
+    found = next(_runs(text, corpus, drawn=drawn, own=own), None)
+    return "internal_exposure" if found is not None else None
+
+
+def _runs(
+    text: str, corpus: frozenset[str], *, drawn: str | None = None, own: str = "",
+) -> Iterator[str]:
+    """The stretches of `text` that `corpus` holds verbatim and `own` does not."""
     if not text or not corpus:
-        return None
+        return
     spans = _Spans((
         _normalize(_canonical(undash(form), split=True))
         for row in corpus for form in (row, strip_markdown(row))
     ), _MIN_SPAN)
     theirs = _unmarked(_canonical(undash(own), split=True))
     for form in (text, strip_markdown(text) if drawn is None else drawn):
-        if spans.first(_normalize(_canonical(undash(form), split=True)), but=theirs) is not None:
-            return "internal_exposure"
-    return None
+        yield from spans.runs(_normalize(_canonical(undash(form), split=True)), but=theirs)
 
 
 def scan_outside(text: str, *, content_checks: bool = True) -> str | None:
@@ -341,12 +376,28 @@ class _Spans:
             h[at:at + self._size] for h in self._haystacks
             for at in range(0, len(h) - self._size + 1, self._size))
 
-    def first(self, candidate: str, *, but: str = "") -> str | None:
-        """The first `min_span` window of `candidate` that a haystack holds verbatim and `but` does
-        not, marks at its ends aside."""
+    def first(self, candidate: str) -> str | None:
+        """The first `min_span` window of `candidate` that a haystack holds verbatim."""
+        at = next(self._starts(candidate), None)
+        return None if at is None else candidate[at:at + self._min_span]
+
+    def runs(self, candidate: str, *, but: str = "") -> Iterator[str]:
+        """Each stretch of `candidate` whose every `min_span` window a haystack holds verbatim and
+        `but` does not, marks at its ends aside."""
+        begin = end = -1
+        for at in self._starts(candidate, but):
+            if at != end + 1 or begin < 0:
+                if begin >= 0:
+                    yield candidate[begin:end + self._min_span]
+                begin = at
+            end = at
+        if begin >= 0:
+            yield candidate[begin:end + self._min_span]
+
+    def _starts(self, candidate: str, but: str = "") -> Iterator[int]:
         last, size = len(candidate) - self._min_span, self._size
         if last < 0 or not self._blocks:
-            return None
+            return
         starts = {start for at in range(len(candidate) - size + 1)
                   if candidate[at:at + size] in self._blocks
                   for start in range(max(0, at - self._min_span + size), min(at, last) + 1)}
@@ -356,6 +407,6 @@ class _Spans:
             if span not in refused:
                 if _unmarked(span).strip(_EDGE_MARKS) not in but and any(
                         span in haystack for haystack in self._haystacks):
-                    return span
-                refused.add(span)
-        return None
+                    yield start
+                else:
+                    refused.add(span)

@@ -1,5 +1,7 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
@@ -24,6 +26,7 @@ from nora.domain.lineage import (
 )
 from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.memory.app.act_scope import remember_heard_by
 from nora.memory.domain.retrieval import (
     ReaderAuthority,
     ReadingRoom,
@@ -196,11 +199,24 @@ class RetrievalAccess:
                 room_keys, clearance=clearance, document_rooms=self._document_rooms((here,)),
                 unsettled=self._lineage.unsettled(here.unit),
             )
+            remember_heard_by(key, heard_by(rendered, key))
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:
             raise
         except Exception as exc:
             raise RetrievalUnavailableError(read_cause(exc)) from exc
+
+
+def heard_by(target: RenderRoom, key: str) -> str:
+    """A fingerprint of who hears the room `key`, whether places may be told there and who shares
+    where they are; empty where not everybody in it is surely known."""
+    here, live = target.room, target.live
+    if (here is None or here.persons is None or here.unnamed or live is None
+            or not live.everybody_known or target.unknown_members or target.circles_unread):
+        return ""
+    people = sorted({target.canonical(who) for who in here.persons | live.person_ids})
+    told = [key, people, here.location, sorted(sorted(circle) for circle in target.circles)]
+    return hashlib.sha256(json.dumps(told, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def read_cause(exc: Exception, outage: str = "access_view_unavailable") -> str:

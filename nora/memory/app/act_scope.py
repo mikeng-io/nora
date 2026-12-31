@@ -7,7 +7,7 @@ import hashlib
 import logging
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -30,6 +30,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.audit_kinds import PASS_KINDS, TOOL_USE, pass_end, tool_end
+from nora.memory.domain.authored_output import authored_text
 from nora.memory.domain.threads import thread_address
 
 
@@ -82,6 +83,19 @@ class WakeWrites:
         return not self.pending
 
 
+#: What a barred row is to Nora: what she holds open, a text of hers that never went out, what else
+#: an earlier pass kept, or anything that is not hers.
+BarredAs = Literal["plan", "draft", "record", "other"]
+
+
+@dataclass(frozen=True, slots=True)
+class Barred:
+    """The row that held words no room may hear."""
+
+    row: str
+    what: BarredAs = "other"
+
+
 @dataclass(slots=True)
 class ActPass:
     authority: ActAuthority
@@ -93,13 +107,21 @@ class ActPass:
     handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
-    #: Words no room may hear, each with the id of the row that held them.
-    internal: dict[str, str] = field(default_factory=dict)
+    #: Words no room may hear, each with the row that held them.
+    internal: dict[str, Barred] = field(default_factory=dict)
     #: What may be said in this pass's room and not in every other: true where only a room
     #: without location is closed to it.
     kept_here: dict[str, bool] = field(default_factory=dict)
     #: A person's own restricted notes: theirs to hear, and no outside service's.
     own_notes: set[str] = field(default_factory=set)
+    #: Texts of Nora's that did not go out and may still be said here: in no other room, to no
+    #: outside service.
+    own_drafts: set[str] = field(default_factory=set)
+    #: A fingerprint of who hears this pass's room. None: nobody asked yet. Empty: not everybody
+    #: there is known, or it changed under way.
+    heard_by: str | None = None
+    #: Whether a tool told something of a person that they may withdraw, which no row shows.
+    asked_of_people: bool = False
     #: Every word a portal pass was shown: another room hears none of it as written.
     portal_words: set[str] = field(default_factory=set)
     #: The line of Nora's that the message calling a portal pass answers.
@@ -143,12 +165,44 @@ def pass_started_by() -> str | None:
     return active.started_by if active is not None else None
 
 
-def remember_internal(text: str, row: str) -> None:
+def remember_internal(text: str, row: str, what: BarredAs = "other") -> None:
     """Note words no room may hear, which `row` held."""
     active = _active_pass.get()
     if active is not None and text:
-        active.internal.setdefault(text, row)
+        active.internal.setdefault(text, Barred(row, what))
         active.saw_do_not_share = True
+
+
+def remember_heard_by(room: str, people: str) -> None:
+    """Note who hears `room` now, a fingerprint or empty, where it is this pass's own."""
+    active = _active_pass.get()
+    context = active.authority.pass_context if active is not None else None
+    if active is not None and context is not None and context.room == room:
+        active.heard_by = people if active.heard_by in (None, people) else ""
+
+
+def pass_heard_by() -> str | None:
+    """The fingerprint of who hears this pass's room, or None where that is not surely known."""
+    active = _active_pass.get()
+    return (active.heard_by or None) if active is not None else None
+
+
+def mark_asked_of_people() -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.asked_of_people = True
+
+
+def _may_be_said_to(draft: object, clean: Callable[[object], bool]) -> str | None:
+    """The people of this pass's room, if they may still hear its unsent `draft`. None: nobody."""
+    active = _active_pass.get()
+    if active is None or not active.heard_by or active.asked_of_people:
+        return None
+    try:
+        return active.heard_by if clean(draft) else None
+    except Exception as exc:  # noqa: BLE001 - its traceback would carry the draft
+        logging.getLogger(__name__).error("A draft could not be checked (%s)", type(exc).__name__)
+        return None
 
 
 def remember_kept_here(text: str, *, location: bool) -> None:
@@ -165,6 +219,14 @@ def remember_own_note(text: str) -> None:
         active.own_notes.add(text)
         active.kept_here[text] = False
         active.saw_do_not_share = True  # A handoff note of this pass may repeat them.
+
+
+def remember_own_draft(text: str) -> None:
+    """Note a text of Nora's that did not go out and may still be said in this room."""
+    active = _active_pass.get()
+    if active is not None and text:
+        active.own_drafts.add(text)
+        active.saw_do_not_share = True
 
 
 def remember_in_portal(text: str) -> None:
@@ -270,8 +332,8 @@ def internal_corpus() -> frozenset[str]:
     return frozenset(active.internal) if active is not None else frozenset()
 
 
-def internal_rows() -> Mapping[str, str]:
-    """The words of `internal_corpus`, each with the id of the row that held them."""
+def internal_rows() -> Mapping[str, Barred]:
+    """The words of `internal_corpus`, each with the row that held them."""
     active = _active_pass.get()
     return dict(active.internal) if active is not None else {}
 
@@ -279,7 +341,16 @@ def internal_rows() -> Mapping[str, str]:
 def corpus_kept_from_outside() -> frozenset[str]:
     """What this pass may hand to no outside service."""
     active = _active_pass.get()
-    return frozenset(active.own_notes.union(active.internal)) if active is not None else frozenset()
+    return (frozenset(active.own_notes.union(active.own_drafts, active.internal))
+            if active is not None else frozenset())
+
+
+def corpus_to_keep() -> frozenset[str]:
+    """What this pass was shown for nobody, or for its room alone. Nora's own draft that may be
+    said is no such thing: it was found to hold nothing of it."""
+    active = _active_pass.get()
+    return (frozenset(active.kept_here.keys() | active.internal.keys())
+            if active is not None else frozenset())
 
 
 def corpus_kept_from(*, location: bool) -> frozenset[str]:
@@ -289,7 +360,8 @@ def corpus_kept_from(*, location: bool) -> frozenset[str]:
     if active is None:
         return frozenset()
     return frozenset(
-        text for text, by_location in active.kept_here.items() if not (by_location and location))
+        text for text, by_location in active.kept_here.items() if not (by_location and location)
+    ) | active.own_drafts
 
 
 def remember_answered(text: str | None) -> None:
@@ -514,9 +586,15 @@ def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
     return tool_use
 
 
+def _never(_: object) -> bool:
+    return False
+
+
 async def record_pass_tool(
-    tool_use: dict[str, Any], status: str, result: object,
+    tool_use: dict[str, Any], status: str, result: object, *,
+    clean: Callable[[object], bool] = _never,
 ) -> None:
+    """`clean`: whether a message for this room that did not go out holds nothing barred."""
     active = _active_pass.get()
     if active is None:
         return
@@ -530,10 +608,15 @@ async def record_pass_tool(
         tool_use.get("toolUseId", ""), (None, False, None))
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
+    kept = _without_handoff_note(tool_use)
+    said = kept.get("input")
+    unsent = (kept.get("name") == "message_send" and status not in ("ok", "success")
+              and isinstance(said, dict) and not said.get("room"))
     try:
         await active.envelope.record_tool(
-            active.authority, ordinal, _without_handoff_note(tool_use), status, result,
+            active.authority, ordinal, kept, status, result,
             native=native, seconds=None if started is None else time.monotonic() - started,
+            heard_by=_may_be_said_to(said, clean) if unsent else None,
         )
     except Exception:
         active.lost_tool_records += 1
@@ -547,10 +630,14 @@ async def record_interrupted_pass_tools() -> None:
             await record_pass_tool(tool_use, "cancelled", None)
 
 
-async def record_pass_expression(raw: object) -> None:
+async def record_pass_expression(
+    raw: object, *, clean: Callable[[object], bool] = _never,
+) -> None:
+    """`clean`: whether what Nora wrote holds nothing barred."""
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
-        await active.envelope.record_expression(active.authority, raw)
+        await active.envelope.record_expression(
+            active.authority, raw, heard_by=_may_be_said_to(authored_text(raw), clean))
 
 
 async def record_pass_failure(

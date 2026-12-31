@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 from nora.memory.domain.exchanges import clip_exchange_text
 
@@ -13,6 +13,44 @@ _PRIVATE = frozenset({
     "redacted_thinking", "reasoningText", "reasoning_text", "analysis", "hidden_reasoning",
 })
 _GRAPH_ROWS = frozenset({"rows", "neighbourhood", "other_neighbourhoods"})
+
+
+#: With a text of Nora's that did not go out and held nothing barred: a fingerprint of who heard its
+#: room. They alone may still be told it. Without this mark it is told to nobody.
+HEARD_BY: Final = "heard_by"
+
+
+def kept_draft(texts: list[str], heard_by: str | None) -> list[str] | dict[str, Any]:
+    return texts if heard_by is None else {"text": texts, HEARD_BY: heard_by}
+
+
+def read_draft(kind: object, content: object) -> tuple[object, str | None]:
+    """What a pass wrote or called without the mark kept with it, and the mark."""
+    if kind == "expression" and isinstance(content, dict):
+        return content.get("text"), _mark(content)
+    if kind != "tool_call" or not isinstance(content, list) or not content:
+        return content, None
+    try:
+        call = json.loads(content[0])
+    except (TypeError, ValueError):
+        return content, None
+    if not isinstance(call, dict) or HEARD_BY not in call:
+        return content, None
+    mark = _mark(call)
+    del call[HEARD_BY]
+    return [json.dumps(call, ensure_ascii=False)], mark
+
+
+def is_send(output: Mapping[str, Any]) -> bool:
+    """Whether a kept pass output is a call that was to send a message."""
+    held = output.get("content")
+    return (output.get("output_kind") == "tool_call" and isinstance(held, list) and bool(held)
+            and str(held[0]).startswith('{"tool": "message_send"'))
+
+
+def _mark(held: dict[str, Any]) -> str | None:
+    mark = held.get(HEARD_BY)
+    return mark if isinstance(mark, str) and mark else None
 
 
 def authored_text(raw: object) -> list[str]:

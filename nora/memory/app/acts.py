@@ -16,7 +16,9 @@ from nora.domain.kept import kept
 from nora.domain.story_reads import STORY_RECEIPT, asks_for_story, is_story_text
 from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import (
+    HEARD_BY,
     authored_text,
+    kept_draft,
     without_graph_rows,
     without_reasoning,
 )
@@ -102,18 +104,21 @@ class ActEnvelope:
     async def record_act_outcome(self, act: Act, outcome: Outcome) -> None:
         await self._store.observe(act, outcome)
 
-    async def record_expression(self, authority: ActAuthority, raw: object) -> None:
+    async def record_expression(
+        self, authority: ActAuthority, raw: object, *, heard_by: str | None = None,
+    ) -> None:
+        """`heard_by`: who may still be told it, where it was found to hold nothing barred."""
         content = authored_text(raw)
         if content:
-            await self._store.append_pass(authority, "expression", content)
+            await self._store.append_pass(authority, "expression", kept_draft(content, heard_by))
 
     async def record_tool(
         self, authority: ActAuthority, ordinal: int,
         tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
-        seconds: float | None = None,
+        seconds: float | None = None, heard_by: str | None = None,
     ) -> None:
         """`native`: the tool is Nora's own, so its name may be said in a deed. `seconds`: how long
-        it took, where that was measured."""
+        it took, where that was measured. `heard_by`: as for an expression."""
         name = tool_use.get("name", "")
         arguments = tool_use.get("input", {})
         texts = authored_text(without_reasoning(result))
@@ -150,6 +155,7 @@ class ActEnvelope:
             "status": status,
             **measured,
             "result": receipts,
+            **({} if heard_by is None else {HEARD_BY: heard_by}),
         }
         await self._store.append_pass(
             authority, "tool_call", [json.dumps(content, ensure_ascii=False, default=str)],

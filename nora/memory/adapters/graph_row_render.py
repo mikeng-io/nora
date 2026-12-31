@@ -18,16 +18,20 @@ from nora.domain.sightings import said_beside
 from nora.domain.time_text import ZONE
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS
 from nora.memory.app.act_scope import (
+    BarredAs,
     graph_handles,
     mark_pass_do_not_share,
+    pass_heard_by,
     pass_may_answer,
     remember_deed_revision,
     remember_in_portal,
     remember_internal,
     remember_kept_here,
+    remember_own_draft,
     remember_own_note,
 )
 from nora.memory.domain import comes_back
+from nora.memory.domain.authored_output import HEARD_BY, is_send
 from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.matters import overdue
@@ -482,6 +486,24 @@ def _own_note(row: RetrievedRow, room: RoomFacts) -> bool:
             and bool(subjects) and subjects == room.persons)
 
 
+def _barred_as(row: RetrievedRow) -> BarredAs:
+    """What a row whose words may not be shared is to Nora."""
+    if row.kind == "intention":
+        return "plan"
+    if row.source not in ("nora_pass_output", "graph_deed", "nora_act", "nora_act_outcome"):
+        return "other"
+    content = row.content if isinstance(row.content, Mapping) else {}
+    own_words = content.get("output_kind") == "expression" or is_send(content)
+    return "draft" if own_words else "record"
+
+
+def _own_draft(row: RetrievedRow, room: RoomFacts) -> bool:
+    """An unsent text of Nora's, found clean, in its room and with the people who heard it then."""
+    held = row.content.get(HEARD_BY) if isinstance(row.content, Mapping) else None
+    return (row.source == "nora_pass_output" and held is not None and held == pass_heard_by()
+            and room.is_room(row.origin_room))
+
+
 def _guarded(
     row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str], said: str,
 ) -> tuple[str, str]:
@@ -489,12 +511,16 @@ def _guarded(
     words = (*text_fragments(row.content), render_graph_content(row.content), said)
     _keep_in_portal(room, words)
     private = origin_marker(row, room, dm_rooms)
+    draft = _own_draft(row, room)
     own = not private and _own_note(row, room)
-    internal = bool(private) or not (own or may_disclose(row.exposure, room.location))
+    internal = bool(private) or not (own or draft or may_disclose(row.exposure, room.location))
     if internal:
         mark_pass_do_not_share()
         for fragment in words:
-            remember_internal(mask_coordinates(fragment), row.graph_id)
+            remember_internal(mask_coordinates(fragment), row.graph_id, _barred_as(row))
+    elif draft:
+        for fragment in words:
+            remember_own_draft(mask_coordinates(fragment))
     elif own:
         for fragment in words:
             remember_own_note(mask_coordinates(fragment))
@@ -586,7 +612,9 @@ def _line(
             if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 mark_pass_do_not_share()
                 for fragment in (*text_fragments(ref.content), value):
-                    remember_internal(mask_coordinates(fragment), ref.graph_id)
+                    remember_internal(
+                        mask_coordinates(fragment), ref.graph_id,
+                        "plan" if ref.label == "intention" else "other")
             elif value:
                 _keep_here((*text_fragments(ref.content), value), ref.exposure,
                            direct=any(source in dm_rooms for source in ref.source_rooms))
@@ -602,7 +630,7 @@ def _line(
         if isinstance(note, Mapping) and note.get("do_not_share"):
             mark_pass_do_not_share()
             if isinstance(note.get("text"), str):
-                remember_internal(mask_coordinates(note["text"]), row.graph_id)
+                remember_internal(mask_coordinates(note["text"]), row.graph_id, "record")
     parts.extend(said for _, said in row.came_of)
     return _masked(f"{handle} {_sentences(parts)}", handles)
 

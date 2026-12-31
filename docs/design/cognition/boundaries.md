@@ -67,8 +67,11 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   may reach a place where [location is on](../principles.md#what-may-cross-and-only-when-somebody-asks) for everybody they rest on, a private chat
   included. Shown elsewhere they read as rows that do not exist; a pass that shows nobody reads them. Nora reads
   internal rows without sharing them, but for the account of a
-  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread).
+  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread) and her own unsent text, next.
   Operator rows are outside her reads.
+- **A text of Nora's that did not go out may be said by a later pass in its room**, while the same
+  people hear it, if it repeated nothing its pass was to keep. That is checked when the text is
+  kept; one that failed, or that could not be checked, is told to nobody. The record of it stays internal.
 - A person in two units has independent state in each.
 - **A revised row is judged at its current revision.** For a read that seeks the
   current state, resolving forward comes before scope: when the current revision is

@@ -14,12 +14,16 @@ from strands.hooks import (
     HookRegistry,
 )
 
-from nora.agent.catalog.entries import is_own_tool
+from nora.agent.catalog.entries import NATIVE_TOOLS, is_own_tool
 from nora.agent.catalog.groups import SOCIAL_ACTION_TOOLS
+from nora.agent.egress import holds_nothing_barred
 from nora.domain.blocks import graph_result_status
-from nora.memory import begin_pass_tool, mark_social_act, record_pass_tool
+from nora.memory import begin_pass_tool, mark_asked_of_people, mark_social_act, record_pass_tool
 
 log = logging.getLogger(__name__)
+
+#: Groups whose tools tell something of a person that they may withdraw, such as where they are.
+_OF_PEOPLE = frozenset({"places", "people"})
 
 
 def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
@@ -45,7 +49,10 @@ class PassToolRecorder(HookProvider):
                 mark_social_act()
 
     def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
-        begin_pass_tool(dict(event.tool_use), native=is_own_tool(event.tool_use["name"]))
+        name = event.tool_use["name"]
+        if name in NATIVE_TOOLS and NATIVE_TOOLS[name].group in _OF_PEOPLE:
+            mark_asked_of_people()
+        begin_pass_tool(dict(event.tool_use), native=is_own_tool(name))
 
     async def _record_pass_tool(self, event: AfterToolCallEvent) -> None:
         try:
@@ -54,7 +61,8 @@ class PassToolRecorder(HookProvider):
                 "cancelled" if getattr(event, "cancel_message", None) is not None else
                 _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
             )
-            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
+            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()),
+                                   clean=holds_nothing_barred)
         except Exception:
             log.exception("Pass tool evidence write failed")
 

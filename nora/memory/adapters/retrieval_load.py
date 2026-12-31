@@ -6,7 +6,7 @@ from typing import Any
 
 from nora.agent.social_read import location_shown
 from nora.domain.lineage import Lineage, RenderRoom
-from nora.memory.domain.authored_output import shown_tool_call
+from nora.memory.domain.authored_output import HEARD_BY, read_draft, shown_tool_call
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
 from nora.memory.domain.told_of import acquaintances_in
@@ -88,6 +88,10 @@ def _content(
         output = {key: image[key] for key in (
             "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
         ) if image.get(key) is not None}
+        if "content" in output:
+            output["content"], heard_by = read_draft(output["output_kind"], output["content"])
+            if heard_by is not None:
+                output[HEARD_BY] = heard_by
         if output.get("output_kind") == "tool_call":
             output["content"] = shown_tool_call(output.get("content"), call_bytes)
         return output

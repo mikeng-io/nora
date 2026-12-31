@@ -28,10 +28,11 @@ from ..domain.models import (
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..domain.room_hold import CURRENT_HOLD
-from ..memory import STOPPED, ActRefused
+from ..memory import STOPPED, ActRefused, BarredAs
 from ..obs.metrics import Metrics
 from .egress import (
     LeakGuard,
+    barred_parts,
     has_position,
     internal_span,
     rows_behind,
@@ -163,6 +164,8 @@ class Deliverer(PollActs):
         self._sent_texts: list[str] = []
         # A false result alone cannot distinguish guard refusal from a failed platform send.
         self._last_outcome = ""
+        #: The parts of the text judged last that repeat barred words, by what barred them.
+        self.repeats: Mapping[BarredAs, tuple[str, ...]] = {}
         # The room hold this pass speaks under; none outside a room's slot.
         self._hold = CURRENT_HOLD.get()
     @property
@@ -273,6 +276,7 @@ class Deliverer(PollActs):
     def _repeats_internal(self, form: str, *, said: str, drawn: str | None = None) -> str | None:
         """`internal_span`, naming in the log the rows whose words it finds."""
         kind = internal_span(form, drawn=drawn, said=said)
+        self.repeats = barred_parts(form, drawn=drawn, said=said) if kind else {}
         if kind:
             log.warning("draft repeats what may not be shared (tag=%s, rows=%s)", self._tag_id,
                         ", ".join(rows_behind(form, drawn=drawn, said=said)))

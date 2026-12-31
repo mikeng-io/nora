@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from nora.agent import factory
+from nora.agent.egress import holds_nothing_barred
 from nora.agent.finished_answer import send_finished_answer
 from nora.agent.guards import ReplyGuard
 from nora.agent.model_watch import ModelWatch
@@ -73,7 +74,7 @@ async def _record_pass_output(messages: object, tag_id: str) -> None:
     except Exception:
         log.exception("engagement interrupted tool write failed (tag=%s)", tag_id)
     try:
-        await record_pass_expression(messages)
+        await record_pass_expression(messages, clean=holds_nothing_barred)
     except Exception:
         log.exception("engagement expression write failed (tag=%s)", tag_id)
 

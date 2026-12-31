@@ -2,16 +2,20 @@ from importlib import import_module
 from typing import Any
 
 from nora.memory.app.act_scope import ActRefused as ActRefused
+from nora.memory.app.act_scope import Barred as Barred
+from nora.memory.app.act_scope import BarredAs as BarredAs
 from nora.memory.app.act_scope import act_event as act_event
 from nora.memory.app.act_scope import act_pass as act_pass
 from nora.memory.app.act_scope import active_act_authority as active_act_authority
 from nora.memory.app.act_scope import begin_pass_tool as begin_pass_tool
 from nora.memory.app.act_scope import corpus_kept_from as corpus_kept_from
 from nora.memory.app.act_scope import corpus_kept_from_outside as corpus_kept_from_outside
+from nora.memory.app.act_scope import corpus_to_keep as corpus_to_keep
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
 from nora.memory.app.act_scope import internal_rows as internal_rows
+from nora.memory.app.act_scope import mark_asked_of_people as mark_asked_of_people
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import mark_social_act as mark_social_act
 from nora.memory.app.act_scope import note_pass_end as note_pass_end
