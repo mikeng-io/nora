@@ -34,14 +34,10 @@ from nora.persons import Life360Membership
 from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from nora.testing.query_embedder import FakeQueryEmbedder
-from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
+from tests.infra.test_pass_anchors import pointers, reader
 from tests.infra.test_pass_assembly import (
     CountedRetrieval,
-    _assembler,
-    _called,
     _counted,
-    _elements,
-    _floor,
 )
 from tests.infra.test_retrieval_scope import (
     DM,
@@ -391,21 +387,3 @@ async def test_a_profile_tells_what_another_room_of_everyone_here_said(
     profiles = "".join(elements(rendered).find("profiles").itertext())
     assert "Generated sender fact" in profiles
     assert ("other-room-fact" in profiles) is told
-
-
-async def test_a_claim_whose_link_was_past_the_bound_is_not_merely_more_than_fits(scenario):
-    """Its situations are read, and no block can tell whose they are: that is lost, not full."""
-    data = await _called(scenario)
-    for number in range(30):
-        await scenario.item(f"item-{number}")
-    for index in range(30):
-        await scenario.claim(f"situation-{index}", part="situation", exposure="external")
-        # The links are read in the order of their ids, and these come after all the others.
-        await write_edge(scenario, f"situation-{index}", "room-here", "about", id=f"z-{index}")
-        for number in range(30):
-            await write_edge(scenario, f"situation-{index}", f"item-{number}", "cites")
-    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
-    block = blocks.find("intentions_and_situations")
-    assert not (block.text or "").strip()
-    assert {"edges_limit", "claims_rows"} <= {*block.get("limit").split(", ")}
-    assert (block.get("status"), block.get("cause")) == ("partial", "claim_links_unread")

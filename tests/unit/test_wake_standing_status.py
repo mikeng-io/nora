@@ -12,6 +12,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import LINKS_UNREAD
 from nora.memory.domain.retrieval import (
     DEEDS_UNREAD,
+    OCCURRENCES_UNREAD,
     SETTLED_UNREAD,
     RetrievalAnchors,
     RetrievalBounds,
@@ -57,7 +58,8 @@ def test_a_commitment_that_did_not_come_back_was_not_read_however_full_the_walk(
         "status": "partial", "limit": "standing_limit", "cause": lost}
 
 
-@pytest.mark.parametrize("lost", [SETTLED_UNREAD, DEEDS_UNREAD, LINKS_UNREAD])
+@pytest.mark.parametrize("lost", [
+    SETTLED_UNREAD, DEEDS_UNREAD, LINKS_UNREAD, OCCURRENCES_UNREAD])
 def test_of_what_the_walk_lost_the_block_tells_what_it_would_have_shown(lost):
-    walk = WALK_CUT.ended_by("query_embedding_failed", lost)
+    walk = WALK_CUT.ended_by("aggregate_input_revoked", "questions_unread", lost)
     assert _standing(cut=False, walk=walk) == {"status": "partial", "cause": lost}

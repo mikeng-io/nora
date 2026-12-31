@@ -189,7 +189,7 @@ async def _served(
         edges, _ = await read.edge_batch(tuple(part), ("serves", "rests_on"))
         whole = whole and edges.stop is None
         links = [(row.edge.source, row.edge.target)
-                 for row in (edges.values if edges.stop else _whole(edges))
+                 for row in _whole(replace(edges, stop=None))
                  if row.edge is not None and row.edge.source in part]
         current = dict(_whole(await read.current(tuple(dict.fromkeys(t for _, t in links)))))
         for source, target in links:

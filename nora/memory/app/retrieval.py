@@ -12,6 +12,7 @@ from typing import Literal
 
 from nora.domain.memory_index import QueryEmbedder
 from nora.memory.domain.retrieval import (
+    OCCURRENCES_UNREAD,
     Candidates,
     ReaderAuthority,
     ReadingRoom,
@@ -202,7 +203,7 @@ class RetrievalService:
         if any(row.items_since_cause == "items_since_unavailable" for row in rows):
             walk.reasons["items_since_unavailable"] = None
         if any(row.close_when.get("published_occurrences", 0) is None for row in rows):
-            walk.reasons["occurrences_unavailable"] = None
+            walk.reasons[OCCURRENCES_UNREAD] = None
         return RetrievalResult(
             "ok", bounds, rows, new_count=sum(not row.already_shown for row in rows), claims=claims,
         ).ended_by(*walk.reasons, left_out, *edge_causes(rows))
@@ -345,10 +346,5 @@ async def _load_claims(
         "ok", bounds, (*rows, *(row for row in evidence if row.kind == "item")),
         new_count=len(rows), cut=claims.cut,
     ).ended_by(
-        # One whose link to whom it is about was past the bound is read, and yet shown nowhere.
-        "claim_links_unread" if any(
-            "edges_limit" in (row.edge_cause or "")
-            and set(subjects).isdisjoint(edge.target for edge in row.edges) for row in rows
-        ) else None,
         *claims.reasons, "profile_evidence_limit" if len(evidence_ids) > bounds.rows else None,
         *edge_causes((*rows, *evidence)))

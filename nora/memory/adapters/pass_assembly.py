@@ -33,6 +33,7 @@ from nora.memory.domain.query_engine import LINKS_UNREAD
 from nora.memory.domain.retrieval import (
     ACCESS_UNREAD,
     DEEDS_UNREAD,
+    OCCURRENCES_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
     SETTLED_UNREAD,
     ReadingRoom,
@@ -341,12 +342,13 @@ def _presentation_order(
         ))
         if seeds.whole_unit and result.status != "unavailable":
             # A wake reads its intentions apart from the walk: the walk's own limits say
-            # nothing about them, only whether that read was cut or a row did not come back.
+            # nothing about them, nor does a talk or a thing it lost; only what they are shown with.
             missing = not {row.graph_id for row in result.rows}.issuperset(seeds.standing)
             standing = replace(standing, limits=(), cause=None).ended_by(
                 "standing_limit" if seeds.standing_cut else None,
                 *(("standing_unread", result.cause) if missing else (
-                    cause for cause in (SETTLED_UNREAD, DEEDS_UNREAD, LINKS_UNREAD)
+                    cause for cause in (
+                        SETTLED_UNREAD, DEEDS_UNREAD, OCCURRENCES_UNREAD, LINKS_UNREAD)
                     if cause in (result.cause or ""))),
                 *edge_causes(standing.rows))
         situations = claims.of_share("situations")

@@ -40,6 +40,8 @@ from nora.memory import (
 )
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.tools.offers import _make_offer_create
+from nora.memory.app.offers import Unsettled, _served
+from nora.memory.domain.query_engine import REVISIONS_UNREAD, GraphReadResult, GraphStop
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
@@ -424,3 +426,16 @@ async def test_an_mcp_client_reads_the_offers_of_shared_rooms_and_picks_nothing(
             INTENTION.c.id == shown["intention"]).values(exposure="location"))
     assert await client.items(f"/v1/graph/offers?unit={UNIT}") == []
     assert (await client.get(f"/v1/graph/offers/{offer}"))[1]["outcome"] == "nothing_found"
+
+
+async def test_links_that_were_not_all_read_settle_nothing_however_many_there_are():
+    class Read:
+        async def edge_batch(self, *_asked):
+            return GraphReadResult(
+                "partial", (), GraphStop("edges", "edges"), REVISIONS_UNREAD), {}
+
+        async def current(self, _ids):
+            return GraphReadResult("ok")
+
+    with pytest.raises(Unsettled):
+        await _served(Read(), ("step",))

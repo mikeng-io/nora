@@ -326,8 +326,9 @@ class SearchMatches:
     reasons: tuple[str, ...] = ()
 
 
-#: The newest of what is settled, or of the deeds, was not read.
+#: The newest of what is settled, or of the deeds, was not read, or how often a plan came due.
 SETTLED_UNREAD, DEEDS_UNREAD = "settled_read_unavailable", "deed_read_unavailable"
+OCCURRENCES_UNREAD = "occurrences_unavailable"
 
 #: Causes of an unavailable read that say who may read could not be told, not that nobody may.
 ACCESS_UNREAD = frozenset({"access_view_unavailable", "anchor_identity_unavailable"})
