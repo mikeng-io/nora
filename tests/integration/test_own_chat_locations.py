@@ -19,6 +19,7 @@ from nora.domain.api import Page, Read, ReadOutcome
 from nora.domain.api import Scope as ReadScope
 from nora.domain.api import ScopeKind as ReadScopeKind
 from nora.domain.clearance import Clearance
+from nora.domain.lineage import PRESENCE, LineageEntry, message
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
@@ -34,7 +35,13 @@ from nora.location.domain.positions import (
     PersonPosition,
     PlaceName,
 )
-from nora.memory import ActAuthority, CreateClaim, corpus_kept_from, corpus_kept_from_outside
+from nora.memory import (
+    ActAuthority,
+    CreateClaim,
+    before_the_model,
+    corpus_kept_from,
+    corpus_kept_from_outside,
+)
 from nora.memory import Scope as GraphScope
 from nora.memory.app.act_scope import act_event
 from nora.memory.wire import SqlPastDays
@@ -114,7 +121,7 @@ def _tools(
         made.append(reads)
     return own_chat_tools(
         lineage, asker, presence=world.presence, map_reads=reads if mapped else None,
-        circles=(EVERYBODY,), refresher=refresher, clock=lambda: NOW)
+        circles=(EVERYBODY,), refresher=refresher, clock=lambda: NOW, unit=UNIT)
 
 
 @pytest.mark.parametrize("name", ["Alice", "Bob"])
@@ -268,6 +275,29 @@ async def test_a_phone_is_asked_only_for_somebody_the_map_shows(world: World) ->
     await read(person="Dora")
     await read(person="Bob")
     assert asked == ["bob"]
+
+
+@pytest.mark.parametrize(("tool", "asked", "whose"), [
+    ("location_read", {"person": "Bob"}, {"bob"}),
+    ("location_read", {"person": "Dora"}, set()),
+    ("location_query", {"what": "day", "name": "me", "date": "2026-12-18"}, {"alice"}),
+    ("location_query", {"what": "day", "name": "Bob", "date": "2026-12-18"}, {"bob"}),
+    ("place_list", {}, {"alice"}),
+])
+async def test_what_is_told_there_rests_on_whose_whereabouts_it_is(
+    world: World, tool: str, asked: dict[str, Any], whose: set[str],
+) -> None:
+    await _outsider(world)
+    for one in ("alice", "bob"):
+        home = await world.place(one, kind="home", label="Home", saved_in="c1", saved_id=one)
+        await world.stay(one, hour(1), hour(9), place=home)
+    with act_event("fixture-pass", ActAuthority("unit", room="portal:alice")):
+        answer = await _tools(world)[tool](**asked)
+        seen = before_the_model()
+    assert answer["status"] == ("ok" if whose else "refused"), answer
+    assert seen is not None and not seen.untold
+    assert {entry for made_from in seen.records for entry in made_from.entries()} == {
+        message("portal:alice"), *(LineageEntry(PRESENCE, one) for one in whose)}
 
 
 async def test_a_place_told_there_is_kept_from_groups_and_outside_services(world: World) -> None:

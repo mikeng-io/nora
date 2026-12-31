@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from nora.agent.whereis import note_whereabouts
 from nora.domain.mobility_habits import time_forecast
 from nora.domain.mobility_place_forecast import forecast_window
 from nora.location.adapters.tools.routine import (
@@ -18,6 +19,7 @@ from nora.location.adapters.tools.routine import (
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.memory import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -109,6 +111,7 @@ def _make_routine_read(deps):
             telling_places,
         )
 
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         here = await telling_places(deps)
         c = SimpleNamespace(
             date=date,
@@ -387,6 +390,7 @@ async def _routine_read__gather(c):
     if c.refusal is not None:
         c.results.append(c.refusal)
         return (False, "continue", None)
+    note_whereabouts(*(ref.person_id for ref in c.refs))
     try:
         c.people: list[dict] = []
         c.unavailable_windows = []

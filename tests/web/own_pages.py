@@ -77,7 +77,7 @@ def own_pages(bindings: Any, authority: Any, topology: Any, **world: Any) -> Own
 
 def own_chat_tools(
     lineage: LineagePolicy, asker: str, *, presence: Any, map_reads: Any, circles: Any,
-    clock: Any, refresher: Any = None,
+    clock: Any, refresher: Any = None, unit: str | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Nora's own tools as they are bound in the web chat of `asker`."""
     access = lineage._access
@@ -91,5 +91,5 @@ def own_chat_tools(
                 presence_source=presence, presence_circles=circles, map_reads=map_reads,
                 refresher=refresher, mobility=SimpleNamespace()),
             memory=MemoryDeps(lineage=lineage),
-            runtime=RuntimeDeps(content_checks=False, clock=clock))))
+            runtime=RuntimeDeps(content_checks=False, clock=clock, unit_for=lambda *_: unit))))
     return {spec.name: spec.call for spec in specs}

@@ -23,7 +23,6 @@ _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
 
 _COMPUTER = "What lies on the unit's computer keeps no sources, and neither does an answer that " \
     "comes from its queue."
-_ELSEWHERE = "Its own part of Nora does not say them yet."
 #: The tools that bring something in and cannot always say where it is from, each with the reason.
 #: What they bring counts as not known. Every other tool that brings something in says its sources.
 NOT_KNOWN: Mapping[str, str] = {
@@ -40,11 +39,7 @@ NOT_KNOWN: Mapping[str, str] = {
     "media_fetch": "The code of a story's frame does not say whose story it is.",
     "social_fetch": "An Instagram handle or link does not say whether it is a member's, or who "
                     "may see it.",
-    "location_read": _ELSEWHERE,
-    "location_query": _ELSEWHERE,
-    "place_list": _ELSEWHERE,
-    "routine_read": _ELSEWHERE,
-    "music_read": _ELSEWHERE,
+    "place_list": "A saved place is the unit's, and a source cannot say that of a thing.",
 }
 
 

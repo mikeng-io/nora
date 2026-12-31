@@ -17,6 +17,7 @@ from nora.agent.whereis import (
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 from nora.location.domain.page_limits import habit_told
+from nora.memory import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -42,6 +43,7 @@ def _make_location_read(deps):
         Args:
             person: Who they asked about, exactly as they said it.
         """
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
             # Missing presence wiring cannot establish an empty result.

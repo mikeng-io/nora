@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nora.agent.room import _key, who_is_meant
-from nora.agent.whereis import STALE_AFTER_MS, recorded_iso
+from nora.agent.whereis import STALE_AFTER_MS, note_whereabouts, recorded_iso
 from nora.domain.api import MAX_PAGE_LIMIT, ReadOutcome
 from nora.domain.models import PersonRef
 from nora.domain.presence_circles import CircleUnavailableError
@@ -17,7 +17,7 @@ from nora.location.app.circles import record_result as _record
 from nora.location.domain.days import ShownStay, day_bounds
 from nora.location.domain.page_limits import habit_told
 from nora.location.domain.positions import PersonPosition, PlaceName
-from nora.memory import remember_own_note
+from nora.memory import note_beside, remember_own_note
 
 Tool = Callable[..., Any]
 
@@ -50,6 +50,7 @@ class _OwnChat:
 
     async def _whom(self, asked: str | None) -> tuple[PersonRef | None, dict[str, Any] | None]:
         """Whom `asked` names of those the viewer may locate; anybody else reads as unknown."""
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         circles = await self._reader.read()
         viewer = await self._reader.viewer()
         clearance = await self._deps.clearance()
@@ -96,6 +97,7 @@ class _OwnChat:
             if read.outcome is not ReadOutcome.OK or read.payload is None:
                 return self._told("location_read", _unchecked(ref))
             shown = next((p for p in read.payload.items if p.person_id == ref.person_id), None)
+            note_whereabouts(ref.person_id)
             answer = _unchecked(ref) if shown is None else _position(ref, shown)
             return self._told("location_read", self._said_alone(person, answer))
 
@@ -158,6 +160,7 @@ class _OwnChat:
         seen = (await reads.days.shared_now(viewer)).get(ref.person_id)
         if any(one.person != seen for one in (*stays.payload.items, *trips.payload.items)):
             return _unchecked(ref)
+        note_whereabouts(ref.person_id)
 
         def at(ms: int) -> str:
             return datetime.fromtimestamp(ms / 1000, tz=zone).isoformat(timespec="seconds")

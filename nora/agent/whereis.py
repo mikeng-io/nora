@@ -13,9 +13,11 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from ..domain.clearance import Clearance
+from ..domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
+from ..memory import note_sources
 from .room import Room, find_by_name, who_is_meant
 
 log = logging.getLogger("nora.agent.whereis")
@@ -185,6 +187,12 @@ def asked_about(
     return _dedupe(find_by_name((*circle, *here), name) or who_is_meant((*located, *here), name))
 
 
+def note_whereabouts(*people: str) -> None:
+    """Say of an answer that it rests on where `people` are or were. It is from no one group: a
+    position is told in each in which they share it."""
+    note_sources(Lineage.of({ROW: (LineageEntry(PRESENCE, person) for person in people)}))
+
+
 def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
     if metrics is not None:
         metrics.inc("nora_presence_disclosure_refusals_total", reason=reason)
@@ -305,6 +313,7 @@ class Whereis:
             fix = None
         if fix is None:
             return self._unlocated(ref)
+        note_whereabouts(ref.person_id)
         age_seconds = max(0, (now - fix.ts) // 1000)
         # The household's own name for the spot, when the fix sits inside a saved
         # place's geofence: «喺屋企» is the answer a person wants, and carrying
