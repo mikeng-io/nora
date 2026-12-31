@@ -258,14 +258,21 @@ def test_a_social_choice_waits_with_the_rest_where_the_dump_is_older_than_every_
     assert _read(server, "social") == {"ada": ("off", "ada")}
 
 
-def test_lost_answers_leave_the_social_choices_of_the_dump(
-    server: PostgresContainer, dump: Path, tmp_path: Path,
+@pytest.mark.parametrize("knows", [True, False])
+def test_lost_answers_leave_nobodys_social_accounts_read(
+    server: PostgresContainer, dump: Path, tmp_path: Path, knows: bool,
 ) -> None:
-    _social(server, ada="on", bea="off")
+    """A no given after the dump is as lost as one to being recognised."""
+    if knows:
+        _social(server, ada="on", bea="off")
+    else:
+        _sql(server, *_ONLY_RECOGNITION)
     known = _dumped(server, tmp_path / "known.dump")
     _docker(server, "dropdb", "-U", "nora", "--force", "nora")
     _restore(server, known, tmp_path)
-    assert _read(server, "social") == {"ada": ("on", "ada"), "bea": ("off", "bea")}
+    said = _read(server, "social")
+    assert said["ada"] == ("off", "operator") and {state for state, _ in said.values()} == {"off"}
+    assert said["bea"] == ("off", "bea" if knows else "operator")
     assert _read(server)["ada"] == ("off", "operator")
 
 

@@ -388,8 +388,8 @@ its person had by then.
   Set `[media.recognition] members = "asked"` for Nora and the public door, keep it so, and run it again with `--members-asked`.
 - **The dump is older than these answers:** they wait in the table `person_consent_kept`, and a migration takes them in when
   a later release first starts on that database.
-- **There is no database to replace:** the answers are lost, and everybody the dump knows is not recognised until they turn it
-  on themselves, while social reading stands as the dump has it. Nobody can tell who said no and is not in it, so keep `members = "asked"` then.
+- **There is no database to replace:** the answers are lost, so everybody the dump knows is not recognised, and their social
+  accounts are not read, until they turn it on themselves. Nobody can tell who said no and is not in it, so keep `members = "asked"` then.
 
 ## Upgrades
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import importlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,6 +11,8 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess, SocialPreferenceUnavailableError
@@ -276,6 +279,23 @@ async def test_a_choice_that_an_older_nora_took_since_is_brought_in_at_the_next_
     await world.journaled("bea", TURN_OFF_SOCIAL_READING, minutes=-60)  # before it was taken
     assert (await world.take()).status is OutcomeStatus.COMPLETE
     assert await world.chosen("ada", "bea", "cy") == {"ada": False, "bea": True, "cy": True}
+
+
+async def test_a_no_outlives_the_way_to_the_version_before_and_back(world: World) -> None:
+    await world.person("ada", held={"social": True})
+    await world.take()
+    await world.bindings.set_social(("ada",), reading=False, set_by="ada")
+    step = importlib.import_module("nora.infra.sql.migrations.versions.0249_social_choice")
+
+    def there_and_back(conn: sa.Connection) -> None:
+        with Operations.context(MigrationContext.configure(conn)):
+            step.downgrade()
+            step.upgrade()
+
+    async with world.engine.begin() as conn:
+        await conn.run_sync(there_and_back)
+    await world.take()
+    assert await world.chosen("ada") == {"ada": False}
 
 
 async def test_a_no_that_came_with_a_link_outlives_an_earlier_yes_of_the_survivors(

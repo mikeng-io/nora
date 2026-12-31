@@ -54,7 +54,7 @@ from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
 from nora.policy import Conversation, Policy
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.test_item_registration import _registration
 from tests.integration.managed_ory import _docker, ory_stack
@@ -219,7 +219,6 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                 await _seed(engine)
                 access = _FailingDirectRooms(
                     bindings=bindings, authority=authority, topology=topology,
-                    registry=FakeIdentityRegistry(),
                 )
                 registration = _registration(also=("alice", "bob"))
 
