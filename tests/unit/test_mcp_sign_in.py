@@ -354,8 +354,8 @@ def test_an_issuer_that_cannot_be_trusted_with_a_login_is_sent_nothing(
     ("https://nora.example", "https://localhost.example/token", True),
     *(("https://nora.example", f"https://{alias}/token", False) for alias in (
         "localhost.", "LOCALHOST", "a.localhost", "127.0.0.2", "127.0.0.1.", "127.1", "2130706433",
-        "0x7f.1", "0.0.0.0", "[::]", "[::1]", "[::ffff:127.0.0.1]",
-        "%6cocalhost", "\uff11\uff12\uff17.0.0.1")),
+        "0127.0.0.1", "000127.0.0.1", "127.0.0.0x1", "0x7f.1", "0.0.0.0",
+        "[::]", "[::1]", "[::ffff:127.0.0.1]", "%6cocalhost", "\uff11\uff12\uff17.0.0.1")),
     # Without TLS only the plain names of this device are taken.
     *(("http://127.0.0.1:1", f"http://{alias}/token", False) for alias in (
         "localhost.", "127.0.0.2", "127.1", "0.0.0.0"))])

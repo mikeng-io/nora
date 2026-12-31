@@ -12,7 +12,6 @@ import ipaddress
 import queue
 import re
 import secrets
-import socket
 import socketserver
 import sys
 import threading
@@ -250,10 +249,8 @@ def _leads_here(netloc: str) -> bool:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        try:
-            address = ipaddress.ip_address(socket.inet_aton(host))  # `127.1`, `0x7f000001`
-        except OSError:
-            return False  # a name
+        last = host.rsplit(".", 1)[-1]  # a number, as in `127.1`, is read in more than one way
+        return last.isdigit() or last.startswith("0x")
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     return address.is_loopback or address.is_unspecified
