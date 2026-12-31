@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.101](https://github.com/mikeng-io/nora/compare/v8.0.100...v8.0.101) (2026-12-31)
+
+
+### Features
+
+* **location:** the tools for whereabouts and places say whose they are ([dc8eeb3](https://github.com/mikeng-io/nora/commit/dc8eeb3f3096775bd8818d7ea450d5be51aa7caa))
+
+
+### Bug Fixes
+
+* **access:** a page is unavailable while some rooms cannot be listed ([6751fdb](https://github.com/mikeng-io/nora/commit/6751fdb976ba7bb5d83a1d7872a7f5095a6c5365))
+* **documents:** a listing that ran out during the read is unavailable ([796a8ec](https://github.com/mikeng-io/nora/commit/796a8ec9607b84fc2d859a4a6ba4d95bce2f9a34))
+* **location:** circles that were not read make the map, days and places unavailable ([7359e9a](https://github.com/mikeng-io/nora/commit/7359e9a6ca8540610b159b430b66693a9f7d86db))
+* **location:** the places page compares whom each circle is told to ([f73844a](https://github.com/mikeng-io/nora/commit/f73844a7275656907442e5a3c1e39a39a99e2138))
+
 ## [8.0.100](https://github.com/mikeng-io/nora/compare/v8.0.99...v8.0.100) (2026-12-31)
 
 
