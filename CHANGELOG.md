@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.108](https://github.com/mikeng-io/nora/compare/v8.0.107...v8.0.108) (2026-12-31)
+
+
+### Bug Fixes
+
+* **evals:** a story part ends by what is due, not by a released claim ([a9d8d26](https://github.com/mikeng-io/nora/commit/a9d8d267dbe371c8255a61be0398b68fb1587d58))
+
 ## [8.0.107](https://github.com/mikeng-io/nora/compare/v8.0.106...v8.0.107) (2026-12-31)
 
 
