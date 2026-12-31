@@ -1,6 +1,6 @@
 """The Signal bridge beside the contract: acts, capture and publisher, over a signal-cli stand-in
-that speaks its real wire, a real Redis and a real Postgres. An outage is a refused or cut
-connection."""
+that speaks its real wire, a real Nora private door intake and a real Postgres. An outage is a
+refused or cut connection."""
 
 import asyncio
 import contextlib
@@ -8,25 +8,29 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import redis.asyncio as aioredis
 import sqlalchemy as sa
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from nora.app.api import build_private_door, private_operations
 from nora.domain.actions import ActionOwner
+from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.media import MediaRef
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.room_holds import SqlRoomHolds
-from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_WORK, MESSAGES, OTP_CHALLENGE
+from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_EVENT, BRIDGE_WORK, MESSAGES, OTP_CHALLENGE
+from nora.obs.metrics import Metrics
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter, BridgeMediaSource
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.serving import bridge_services
 from nora.testing.signal_daemon import FakeSignalDaemon
-from nora.web.v1.services import issue_service_credential
+from nora.web.v1.services import Services, issue_service_credential
 from tests.bridge_worlds import signal_wrapper
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
@@ -34,6 +38,7 @@ pytestmark = pytest.mark.integration
 
 wrapper = signal_wrapper()
 CREDENTIAL, RECOGNISER = issue_service_credential()
+INTAKE_CREDENTIAL, INTAKE_RECOGNISER = issue_service_credential()
 AUTH = {"Authorization": f"Bearer {CREDENTIAL}"}
 ACCT = "sig-acct-1"
 OWN = "+00000000001"
@@ -116,19 +121,38 @@ class GatedEngine:
         return getattr(self._inner, name)
 
 
-def _redis_url(redis_client) -> str:
-    kw = redis_client.connection_pool.connection_kwargs
-    return f"redis://{kw['host']}:{kw['port']}/{kw.get('db', 0)}"
+@contextlib.asynccontextmanager
+async def _intake_door(database_url: str):
+    engine = create_async_engine(database_url)
+    reg = ServiceRegistration(
+        name="signal-bridge", contracts=frozenset({ContractName.INTAKE}),
+        kinds=frozenset({"intake.event"}), sources=frozenset({"signal"}),
+        platform_account=f"signal:{ACCT}")
+    door = build_private_door(
+        routes=(), metrics=Metrics(), token="",
+        operations=private_operations(SimpleNamespace(bridge_runtime=SimpleNamespace(
+            store=SqlBridgeStore(engine)))),
+        services=Services([(reg, INTAKE_RECOGNISER)]))
+    client = TestClient(TestServer(door))
+    await client.start_server()
+    try:
+        url = str(client.make_url("")).rstrip("/")
+        yield client, engine, IntakeSettings(url, INTAKE_CREDENTIAL)
+    finally:
+        await client.close()
+        await engine.dispose()
 
 
-def _cfg(tmp_path, *, signal_http: str, redis_url: str, database_url: str):
+def _cfg(tmp_path, *, signal_http: str, database_url: str,
+         intake: IntakeSettings | None = None):
     return wrapper.BridgeConfig(
         account_key=ACCT, services=bridge_services(RECOGNISER),
         signal_http=signal_http, signal_account=OWN,
-        port=0, redis_url=redis_url, database_url=database_url,
+        port=0, database_url=database_url,
         journal_path=tmp_path / "journal.jsonl",
         attach_dir=tmp_path / "att", projection_dir=tmp_path / "proj",
-        correlation_key=b"test-correlation-key", key_version=1)
+        correlation_key=b"test-correlation-key", key_version=1,
+        intake=intake or IntakeSettings("http://127.0.0.1:1", INTAKE_CREDENTIAL))
 
 
 def _projection(tmp_path, **over) -> None:
@@ -152,9 +176,9 @@ async def daemon(request):
     await client.close()
 
 
-async def _spawn(cfg, *, store=None, redis_client=None):
+async def _spawn(cfg, *, store=None):
     """One Bridge + publisher + /v1 client — the real runtime shape."""
-    bridge = wrapper.Bridge(cfg, store=store, redis_client=redis_client)
+    bridge = wrapper.Bridge(cfg, store=store)
     bridge.journal.probe()  # what supervise() does before the child may run
     started = asyncio.Event()
 
@@ -175,7 +199,7 @@ async def _spawn(cfg, *, store=None, redis_client=None):
 
 async def _teardown(bridge, publisher, client) -> None:
     async with contextlib.AsyncExitStack() as resources:
-        resources.push_async_callback(bridge.redis.aclose)
+        resources.push_async_callback(bridge.producer.close)
         resources.push_async_callback(bridge.store._engine.dispose)
         resources.push_async_callback(client.close)
         bridge.stop_replay()
@@ -183,15 +207,15 @@ async def _teardown(bridge, publisher, client) -> None:
 
 
 @pytest.fixture
-async def bridge_app(clean_pg_url, redis_client, tmp_path, daemon):
+async def bridge_app(clean_pg_url, tmp_path, daemon):
     _projection(tmp_path)
-    cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url=_redis_url(redis_client), database_url=clean_pg_url)
-    bridge, publisher, client = await _spawn(cfg)
-    try:
-        yield bridge, client, daemon
-    finally:
-        await _teardown(bridge, publisher, client)
+    async with _intake_door(clean_pg_url) as (_, _, intake):
+        cfg = _cfg(tmp_path, signal_http=daemon.url, database_url=clean_pg_url, intake=intake)
+        bridge, publisher, client = await _spawn(cfg)
+        try:
+            yield bridge, client, daemon
+        finally:
+            await _teardown(bridge, publisher, client)
 
 
 def _send(aid: str, owner: dict, text: str = "hello", **said: Any) -> dict:
@@ -311,22 +335,16 @@ async def _captured(bridge, daemon, events: list, deadline_s: float = 5.0):
             await cap
 
 
-async def _stream_envelopes(redis_client):
-    kw = redis_client.connection_pool.connection_kwargs
-    client = aioredis.Redis(host=kw["host"], port=kw["port"])
-    try:
-        rows = await client.xrange(f"nq:in:signal:{ACCT}")
-        return [wrapper.Envelope.from_fields(json.loads(f[b"e"].decode()))
-                for _sid, f in rows]
-    finally:
-        await client.aclose()
-
-
-async def _stream_envelopes_for(bridge):
-    """Read the stream through the BRIDGE's own redis client."""
-    rows = await bridge.redis.xrange(bridge.cfg.stream)
-    return [wrapper.Envelope.from_fields(json.loads(f[b"e"].decode()))
-            for _sid, f in rows]
+async def _intake_envelopes(engine):
+    """Read durable inbound envelopes accepted into Postgres `bridge_event`."""
+    async with engine.connect() as conn:
+        rows = (await conn.execute(
+            sa.select(BRIDGE_EVENT.c.payload)
+            .where(BRIDGE_EVENT.c.platform == "signal",
+                   BRIDGE_EVENT.c.account_key == ACCT)
+            .order_by(BRIDGE_EVENT.c.seq)
+        )).scalars().all()
+    return [wrapper.Envelope.from_fields(row["envelope"]) for row in rows]
 
 
 async def _wait_for(fn, deadline_s: float = 8.0) -> None:
@@ -364,7 +382,6 @@ async def test_db_unavailable_refuses_before_effect(tmp_path, daemon):
     """Without its ledger nothing is done: an unrecorded effect is the one thing it must never
     produce."""
     cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url="redis://127.0.0.1:1/0",
                database_url="postgresql+asyncpg://u:p@127.0.0.1:1/none")
     bridge = wrapper.Bridge(cfg)
     client = TestClient(TestServer(bridge.routes()))
@@ -375,6 +392,8 @@ async def test_db_unavailable_refuses_before_effect(tmp_path, daemon):
         assert len(daemon.sent) == 0
     finally:
         await client.close()
+        await bridge.producer.close()
+        await bridge.store._engine.dispose()
 
 
 @pytest.mark.parametrize("mime,filename", [
@@ -444,7 +463,7 @@ async def test_dm_send_action_reaches_the_daemon(bridge_app):
     ("application/octet-stream", "generated.bin", False),
 ])
 async def test_capture_binds_custody_handles_before_the_journal_handoff(
-        clean_pg_url, redis_client, tmp_path, result_shape, mime, filename, voice):
+        clean_pg_url, tmp_path, result_shape, mime, filename, voice):
     """Finding 3 at the real boundary: an attachment event captured through
     the REAL SSE daemon path lands in the journal with
     `MediaRef.platform_id` already rebound to the custody hash key — and
@@ -458,84 +477,62 @@ async def test_capture_binds_custody_handles_before_the_journal_handoff(
     await daemon_client.start_server()
     daemon.url = str(daemon_client.make_url("")).rstrip("/")
     _projection(tmp_path)
-    cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url=_redis_url(redis_client), database_url=clean_pg_url)
-    # `supervise`'s own order — the custody dir exists before capture.
-    cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-    bridge, publisher, client = await _spawn(cfg)
-    try:
-        event = {"envelope": {
-            "source": SENDER, "sourceNumber": SENDER, "timestamp": 7001,
-            "dataMessage": {
-                "message": "with-attachment", "timestamp": 7001,
-                "groupInfo": {"groupId": ROOM},
-                "attachments": [{"id": "upstream-att-1",
-                                 "contentType": mime, "filename": filename,
-                                 "voiceNote": voice}]}}}
-        await _captured(bridge, daemon, [event])
-        rec = next(r for r in bridge.journal.recover() if "envelope" in r)
-        env = wrapper.Envelope.from_fields(rec["envelope"])
-        key = hashlib.sha256(payload).hexdigest()[:32]
-        # The serialized reference IS the custody handle — the app never
-        # sees the upstream id the daemon answered getAttachment with.
-        assert env.message["media"][0]["platform_id"] == key
-        assert env.message["media"][0]["media_type"] == mime
-        assert env.message["media"][0]["filename"] == filename
-        assert env.message["media"][0]["voice_note"] == voice
-        assert env.attachments[0]["key"] == key
-        source = BridgeMediaSource("signal", _endpoint(client))
-        got = await source.fetch(ref=MediaRef(platform_id=key))
-        assert got.available is True and got.data == payload
-        # The upstream handle answers nothing — it was never a custody key.
-        stale = await source.fetch(ref=MediaRef(platform_id="upstream-att-1"))
-        assert stale.available is False
-    finally:
-        await _teardown(bridge, publisher, client)
-        await daemon_client.close()
+    async with _intake_door(clean_pg_url) as (_, _, intake):
+        cfg = _cfg(tmp_path, signal_http=daemon.url, database_url=clean_pg_url, intake=intake)
+        cfg.attach_dir.mkdir(parents=True, exist_ok=True)
+        bridge, publisher, client = await _spawn(cfg)
+        try:
+            event = {"envelope": {
+                "source": SENDER, "sourceNumber": SENDER, "timestamp": 7001,
+                "dataMessage": {
+                    "message": "with-attachment", "timestamp": 7001,
+                    "groupInfo": {"groupId": ROOM},
+                    "attachments": [{"id": "upstream-att-1", "contentType": mime,
+                                     "filename": filename, "voiceNote": voice}]}}}
+            await _captured(bridge, daemon, [event])
+            rec = next(r for r in bridge.journal.recover() if "envelope" in r)
+            env = wrapper.Envelope.from_fields(rec["envelope"])
+            key = hashlib.sha256(payload).hexdigest()[:32]
+            assert env.message["media"][0]["platform_id"] == key
+            assert env.message["media"][0]["media_type"] == mime
+            assert env.message["media"][0]["filename"] == filename
+            assert env.message["media"][0]["voice_note"] == voice
+            assert env.attachments[0]["key"] == key
+            source = BridgeMediaSource("signal", _endpoint(client))
+            got = await source.fetch(ref=MediaRef(platform_id=key))
+            assert got.available is True and got.data == payload
+            assert not (await source.fetch(ref=MediaRef(platform_id="upstream-att-1"))).available
+        finally:
+            await _teardown(bridge, publisher, client)
+            await daemon_client.close()
 
 
-# ---- capture → journal → sole publisher --------------------------------------
-
-
-async def test_capture_publishes_in_order_through_redis_outage(
-        redis_client, clean_pg_url, tmp_path, daemon):
-    """Real outage: Redis refused, capture keeps receiving into the journal,
-    nothing is published, the head is never skipped. On recovery the head
-    drains in FIFO order and a NEW capture (arriving during recovery) still
-    cannot outrun it — reverting _handle to a direct XADD makes this RED."""
+async def test_capture_publishes_in_order_through_intake_outage(
+        clean_pg_url, tmp_path, daemon):
     _projection(tmp_path)
-    kw = redis_client.connection_pool.connection_kwargs
-    proxy = TcpProxy(kw["host"], kw["port"])
-    await proxy.start()
-    cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url=f"redis://127.0.0.1:{proxy.port}/0",
-               database_url=clean_pg_url)
-    bridge, publisher, client = await _spawn(cfg)
-    try:
-        proxy.set_up(False)
-        await _captured(bridge, daemon, [
-            sig_event(SENDER, "first", 1001),
-            sig_event(SENDER, "second", 1002)])
-        await _wait_for(lambda: len([
-            r for r in bridge.journal.recover() if "envelope" in r]) >= 2)
-        # The head is blocked: only non-envelope records (preflight probes)
-        # ever pass it — no envelope was published during the outage.
-        recs = bridge.journal.recover()
-        assert all("envelope" not in r
-                   for r in recs[:bridge._replay_offset])
-        proxy.set_up(True)
-        await _wait_for(lambda: _drained(bridge))
-        # A fresh capture after recovery joins the journal tail — it may
-        # only publish AFTER the journaled head.
-        await _captured(bridge, daemon, [sig_event(SENDER, "third", 1003)])
-        await _wait_for(lambda: _drained(bridge))
-        bodies = [e.message["body"] for e in
-                  await _stream_envelopes(redis_client)]
-        assert bodies[:2] == ["first", "second"]
-        assert "third" in bodies
-    finally:
-        await _teardown(bridge, publisher, client)
-        await proxy.close()
+    async with _intake_door(clean_pg_url) as (intake_client, intake_engine, _):
+        proxy = TcpProxy(intake_client.host, intake_client.port)
+        await proxy.start()
+        cfg = _cfg(tmp_path, signal_http=daemon.url, database_url=clean_pg_url,
+                   intake=IntakeSettings(f"http://127.0.0.1:{proxy.port}", INTAKE_CREDENTIAL))
+        bridge, publisher, client = await _spawn(cfg)
+        try:
+            proxy.set_up(False)
+            await _captured(bridge, daemon, [
+                sig_event(SENDER, "first", 1001), sig_event(SENDER, "second", 1002)])
+            await _wait_for(lambda: len([
+                r for r in bridge.journal.recover() if "envelope" in r]) >= 2)
+            recs = bridge.journal.recover()
+            assert all("envelope" not in r for r in recs[:bridge._replay_offset])
+            proxy.set_up(True)
+            await _wait_for(lambda: _drained(bridge))
+            await _captured(bridge, daemon, [sig_event(SENDER, "third", 1003)])
+            await _wait_for(lambda: _drained(bridge))
+            bodies = [e.message["body"] for e in await _intake_envelopes(intake_engine)]
+            assert bodies[:2] == ["first", "second"] and "third" in bodies
+        finally:
+            await _teardown(bridge, publisher, client)
+            await proxy.close()
 
 
 async def test_receipt_intent_frozen_in_envelope(bridge_app):
@@ -609,7 +606,7 @@ async def test_denied_sender_mention_captured_but_no_receipt(bridge_app):
     await asyncio.sleep(0.3)
     assert len(daemon.reactions) == 0
     # …but the event was still captured and published.
-    assert len(await _stream_envelopes_for(bridge)) == 1
+    assert len(await _intake_envelopes(bridge.store._engine)) == 1
 
 
 async def test_wildcard_room_member_addressed_gets_receipt(
@@ -638,60 +635,50 @@ async def test_journal_entry_without_intent_stays_silent(bridge_app):
 
 
 async def test_revoked_intent_suppresses_queued_receipt(
-        redis_client, clean_pg_url, tmp_path, daemon):
-    """Intent frozen at capture is still re-checked against CURRENT
-    projection at effect time: disabling receipts while the head is blocked
-    suppresses the queued reaction entirely."""
+        clean_pg_url, tmp_path, daemon):
     _projection(tmp_path)
-    kw = redis_client.connection_pool.connection_kwargs
-    proxy = TcpProxy(kw["host"], kw["port"])
-    await proxy.start()
-    cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url=f"redis://127.0.0.1:{proxy.port}/0",
-               database_url=clean_pg_url)
-    bridge, publisher, client = await _spawn(cfg)
-    try:
-        proxy.set_up(False)
-        await _captured(bridge, daemon, [
-            sig_event(SENDER, "￼ hey", 1501, mention_own=True)])
-        await _wait_for(lambda: len([
-            r for r in bridge.journal.recover() if "envelope" in r]) >= 1)
-        _projection(tmp_path, receipt_emoji="")  # revoke before recovery
-        proxy.set_up(True)
-        await _wait_for(lambda: _drained(bridge))
-        await asyncio.sleep(0.3)
-        assert len(daemon.reactions) == 0  # suppressed — intent revoked
-    finally:
-        await _teardown(bridge, publisher, client)
-        await proxy.close()
+    async with _intake_door(clean_pg_url) as (intake_client, _, _):
+        proxy = TcpProxy(intake_client.host, intake_client.port)
+        await proxy.start()
+        cfg = _cfg(tmp_path, signal_http=daemon.url, database_url=clean_pg_url,
+                   intake=IntakeSettings(f"http://127.0.0.1:{proxy.port}", INTAKE_CREDENTIAL))
+        bridge, publisher, client = await _spawn(cfg)
+        try:
+            proxy.set_up(False)
+            await _captured(bridge, daemon, [sig_event(SENDER, "￼ hey", 1501, mention_own=True)])
+            await _wait_for(lambda: len([
+                r for r in bridge.journal.recover() if "envelope" in r]) >= 1)
+            _projection(tmp_path, receipt_emoji="")  # revoke before recovery
+            proxy.set_up(True)
+            await _wait_for(lambda: _drained(bridge))
+            await asyncio.sleep(0.3)
+            assert len(daemon.reactions) == 0
+        finally:
+            await _teardown(bridge, publisher, client)
+            await proxy.close()
 
 
 async def test_receipt_reserve_failure_retries_without_restart(
-        redis_client, clean_pg_url, tmp_path, daemon):
-    """Enqueue succeeds while the action ledger is down: the receipt stays
-    PENDING in the publisher's retry set — it lands when Postgres returns,
-    no restart, exactly one effect."""
+        clean_pg_url, tmp_path, daemon):
     _projection(tmp_path)
-    gated = GatedEngine(clean_pg_url)
-    gated.down = True
-    cfg = _cfg(tmp_path, signal_http=daemon.url,
-               redis_url=_redis_url(redis_client), database_url=clean_pg_url)
-    bridge, publisher, client = await _spawn(
-        cfg, store=SqlBridgeStore(gated))
-    try:
-        await _captured(bridge, daemon, [
-            sig_event(SENDER, "￼ hey", 1601, mention_own=True)])
-        await _wait_for(lambda: _drained(bridge))
-        await _wait_for(lambda: bool(bridge._pending_receipts))
-        assert len(daemon.reactions) == 0  # enqueued; receipt still pending
-        canonical_id = next(iter(bridge._pending_receipts))
-        gated.down = False
-        await _wait_for(lambda: not bridge._pending_receipts)
-        assert len(daemon.reactions) == 1
-        action = await bridge.store.action(bridge._receipt_action_id(canonical_id))
-        assert action["state"] == "confirmed"
-    finally:
-        await _teardown(bridge, publisher, client)
+    async with _intake_door(clean_pg_url) as (_, _, intake):
+        gated = GatedEngine(clean_pg_url)
+        gated.down = True
+        cfg = _cfg(tmp_path, signal_http=daemon.url, database_url=clean_pg_url, intake=intake)
+        bridge, publisher, client = await _spawn(cfg, store=SqlBridgeStore(gated))
+        try:
+            await _captured(bridge, daemon, [sig_event(SENDER, "￼ hey", 1601, mention_own=True)])
+            await _wait_for(lambda: _drained(bridge))
+            await _wait_for(lambda: bool(bridge._pending_receipts))
+            assert len(daemon.reactions) == 0
+            canonical_id = next(iter(bridge._pending_receipts))
+            gated.down = False
+            await _wait_for(lambda: not bridge._pending_receipts)
+            assert len(daemon.reactions) == 1
+            assert (await bridge.store.action(
+                bridge._receipt_action_id(canonical_id)))["state"] == "confirmed"
+        finally:
+            await _teardown(bridge, publisher, client)
 
 
 # ---- closed typed owner authority + durable pending-row mapping -------------
@@ -1018,10 +1005,11 @@ async def test_lost_post_answer_reconciles_same_row_by_get(bridge_app):
 
 
 def _envelope(sk: str, receipt: dict | None):
-    from nora.platform.bridge.envelope import Envelope, event_id
+    from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
+    source_key = canonical_source_key("signal", ACCT, ROOM, "message", sk)
     return Envelope(
-        platform="signal", account_key=ACCT, kind="message", source_key=sk,
-        event_id=event_id(sk, key=b"test-correlation-key", key_version=1),
+        platform="signal", account_key=ACCT, kind="message", source_key=source_key,
+        event_id=event_id(source_key, key=b"test-correlation-key", key_version=1),
         conversation_id=ROOM, conversation_type="group",
         sender_id=SENDER, sender_name="Peer", sent_ms=1000,
         received_ms=1000, queued_ms=1000, time_quality="upstream",
@@ -1078,7 +1066,7 @@ async def test_an_invalid_or_absent_action_context_never_blocks(
 
 @pytest.mark.parametrize("refused", [False, True])
 async def test_teardown_finishes_an_inflight_receipt_before_disposing_its_database(
-    clean_pg_url, redis_client, tmp_path, daemon, refused,
+    clean_pg_url, tmp_path, daemon, refused,
 ):
     from aiohttp import web
 
@@ -1097,41 +1085,38 @@ async def test_teardown_finishes_an_inflight_receipt_before_disposing_its_databa
     upstream = TestClient(TestServer(app))
     await upstream.start_server()
     _projection(tmp_path)
-    cfg = _cfg(tmp_path, signal_http=str(upstream.make_url("")).rstrip("/"),
-               redis_url=_redis_url(redis_client), database_url=clean_pg_url)
-    bridge, publisher, client = await _spawn(cfg)
-    shutdown = None
-    try:
-        env = _envelope("delayed-receipt", receipt={"emoji": "👍"})
-        env.message["mentions"] = [OWN]
-        bridge.journal.append({"envelope": env.to_fields()})
-        bridge._publisher.wake()
-        async with asyncio.timeout(8):
-            await entered.wait()
-            assert daemon.rpc_calls == ["sendReaction"]
-            action_id = bridge._receipt_action_id(env.event_id)
-            assert (await bridge.store.action(action_id))["state"] == "started"
-            shutdown = asyncio.create_task(_teardown(bridge, publisher, client))
-            await bridge._publisher._stop.wait()
-            assert publisher.cancelling() == 0
-            assert not publisher.done()
-            release.set()
-            done, _ = await asyncio.wait({shutdown}, timeout=5)
-            assert shutdown in done, "publisher stop lost its wake during receipt completion"
-            await shutdown
-        assert not publisher.cancelled()
+    async with _intake_door(clean_pg_url) as (_, _, intake):
+        cfg = _cfg(tmp_path, signal_http=str(upstream.make_url("")).rstrip("/"),
+                   database_url=clean_pg_url, intake=intake)
+        bridge, publisher, client = await _spawn(cfg)
+        shutdown = None
         try:
-            row = await bridge.store.action(action_id)
-            assert row["state"] == ("uncertain" if refused else "confirmed")
+            env = _envelope("delayed-receipt", receipt={"emoji": "👍"})
+            env.message["mentions"] = [OWN]
+            bridge.journal.append({"envelope": env.to_fields()})
+            bridge._publisher.wake()
+            async with asyncio.timeout(8):
+                await entered.wait()
+                assert daemon.rpc_calls == ["sendReaction"]
+                action_id = bridge._receipt_action_id(env.event_id)
+                assert (await bridge.store.action(action_id))["state"] == "started"
+                shutdown = asyncio.create_task(_teardown(bridge, publisher, client))
+                await bridge._publisher._stop.wait()
+                assert publisher.cancelling() == 0 and not publisher.done()
+                release.set()
+                done, _ = await asyncio.wait({shutdown}, timeout=5)
+                assert shutdown in done, "publisher stop lost its wake during receipt completion"
+                await shutdown
+            assert not publisher.cancelled()
+            try:
+                row = await bridge.store.action(action_id)
+                assert row["state"] == ("uncertain" if refused else "confirmed")
+            finally:
+                await bridge.store._engine.dispose()
         finally:
-            await bridge.store._engine.dispose()
-    finally:
-        release.set()
-        if shutdown is None:
-            await _teardown(bridge, publisher, client)
-        else:
-            await shutdown
-        await upstream.close()
+            release.set()
+            await (_teardown(bridge, publisher, client) if shutdown is None else shutdown)
+            await upstream.close()
 
 
 @pytest.mark.parametrize("daemon", [{

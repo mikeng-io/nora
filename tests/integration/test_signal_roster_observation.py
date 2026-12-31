@@ -15,7 +15,6 @@ from tests.integration.test_signal_bridge_routes import (
     _cfg,
     _endpoint,
     _projection,
-    _redis_url,
     _spawn,
     _teardown,
 )
@@ -26,13 +25,13 @@ ACI = "a1000001-0000-4000-8000-000000000001"
 
 
 @pytest.fixture
-async def roster_bridge(clean_pg_url, redis_client, tmp_path, aiohttp_server):
+async def roster_bridge(clean_pg_url, tmp_path, aiohttp_server):
     daemon = FakeSignalDaemon()
     daemon.groups = [{"id": ROOM, "members": [{"number": PHONE, "uuid": ACI}]}]
     upstream = await aiohttp_server(daemon.app())
     _projection(tmp_path)
     cfg = _cfg(tmp_path, signal_http=str(upstream.make_url("")),
-               redis_url=_redis_url(redis_client), database_url=clean_pg_url)
+               database_url=clean_pg_url)
     bridge, publisher, client = await _spawn(cfg)
     try:
         yield client, daemon

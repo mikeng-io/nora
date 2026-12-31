@@ -24,7 +24,6 @@ def _push_close_order(
     computer_close: CloseFn | None = None,
     discord_control: Any = None,
     adapter_closes: Iterable[CloseFn] = (),
-    bridge_redis: Any = None,
     bridge_stop: Callable[[], None] | None = None,
     health_runner: Any = None,
     api_runner: Any = None,
@@ -55,8 +54,6 @@ def _push_close_order(
         stack.push_async_callback(discord_control.close)
     for close in reversed(tuple(adapter_closes)):
         stack.push_async_callback(close)
-    if bridge_redis is not None:
-        stack.push_async_callback(bridge_redis.aclose)
     if bridge_stop is not None:
         stack.callback(bridge_stop)
     if api_runner is not None:
@@ -94,9 +91,6 @@ async def close_dependencies(
                 close
                 for adapter in deps.registry.adapters.values()
                 if (close := getattr(adapter, "close", None)) is not None
-            ),
-            bridge_redis=(
-                deps.bridge_runtime.redis if deps.bridge_runtime is not None else None
             ),
             bridge_stop=(
                 deps.bridge_runtime.stop if deps.bridge_runtime is not None else None
@@ -137,7 +131,6 @@ class StartupOwner:
         self._computer_close: CloseFn | None = None
         self._discord_control: Any = None
         self._adapter_closes: list[CloseFn] = []
-        self._bridge_redis: Any = None
         self._bridge_stop: Callable[[], None] | None = None
         self._background: Any = None
         self._subagent_backend: Any = None
@@ -168,8 +161,7 @@ class StartupOwner:
     def own_adapter(self, close: CloseFn) -> None:
         self._adapter_closes.append(close)
 
-    def own_bridge(self, *, redis: Any, stop: Callable[[], None] | None = None) -> None:
-        self._bridge_redis = redis
+    def own_bridge(self, *, stop: Callable[[], None] | None = None) -> None:
         self._bridge_stop = stop
 
     def own_background(self, background: Any) -> None:
@@ -191,7 +183,6 @@ class StartupOwner:
                 computer_close=self._computer_close,
                 discord_control=self._discord_control,
                 adapter_closes=self._adapter_closes,
-                bridge_redis=self._bridge_redis,
                 bridge_stop=self._bridge_stop,
                 background=self._background,
                 subagent_backend=self._subagent_backend,

@@ -42,7 +42,6 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeRosterSource,
     FakeSandboxRuntime,
-    FakeStreamRedis,
 )
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
@@ -74,7 +73,6 @@ class _Rig:
         self.tasks = FakeComputerTaskStore()
         self.admission = ComputerAdmission(
             tasks=self.tasks,
-            redis=FakeStreamRedis(),
             clock=lambda: NOW,
             reconcile=lambda scope: asyncio.sleep(0, "quiet"),
         )

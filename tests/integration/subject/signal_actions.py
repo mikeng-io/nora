@@ -40,7 +40,7 @@ def action_records(
     executor = _wrapper()._SignalExecutor(SignalSender(address), SignalReactor(address))
     return BridgeActionRecords(DurableActionService(
         store=runtime.store, platform="signal",
-        account_key=runtime.readers[0]._account_key, execute=executor,
+        account_key=runtime.accounts["signal"], execute=executor,
         receipt_intents=frozenset), source="signal-bridge"), executor
 
 

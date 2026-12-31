@@ -50,6 +50,8 @@ type Part struct {
 	NotSetUp func() bool
 	// NotCapturing is the one word for why what arrives cannot be kept, "" while it can.
 	NotCapturing func() string
+	// HandOver reports the intake hand-over part's closed health summary.
+	HandOver func() bridge.HandOverReport
 	// StartedAt is when the program began.
 	StartedAt time.Time
 

@@ -1,19 +1,11 @@
-"""`build_dependencies` owns what it acquires BEFORE `Dependencies` exists.
+"""`build_dependencies` owns what it acquires before `Dependencies` exists, unwinding on failure.
 
-Every factory registers its resource with the `StartupOwner` the moment it
-is built — before the next `await` that could strand it — and a failed or
-cancelled build unwinds them in normal shutdown order. A successful build
-transfers that ownership to `close_dependencies` — exactly once, never
-twice. These tests observe REAL resources: aiohttp sessions against local
-fake bridges, a real `flock` on the scoped computer's journal, a real Redis
-client on the disposable container, the SQL engine's dispose, and the
-reload task's cancellation.
-"""
+Tests observe real aiohttp sessions, scoped computer journal `flock`, SQL engine disposal, and
+reload-task cancellation."""
 
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -22,14 +14,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import redis.asyncio as aioredis
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from openai import AsyncOpenAI
 
 import nora.app.composition as composition
-import nora.app.composition_bridge as composition_bridge
-import nora.computer.wire as computer_wire
 from nora.agent import factory
 from nora.app.computer_queue import ComputerQueueRunner
 from nora.app.computer_registry import SegmentRegistry
@@ -44,6 +33,7 @@ from nora.platform.bridge.calls import BridgeCalls
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.tag import Debounce
+from nora.web.v1.services import issue_service_credential
 from tests.builders import override_config
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -169,8 +159,7 @@ def unwind_spies(monkeypatch):
     REAL close through, so "called" means "actually closed"."""
     seen = SimpleNamespace(
         record_store=[], created_clients=[], closed_clients=[],
-        created_redis=[], closed_redis=[], reload_started=None,
-        reload_cancelled=None,
+        reload_started=None, reload_cancelled=None,
     )
 
     orig_aclose = SqlRecordStore.aclose
@@ -191,19 +180,6 @@ def unwind_spies(monkeypatch):
         seen.closed_clients.append(self)
         await orig_cclose(self)
     monkeypatch.setattr(AsyncOpenAI, "close", client_close)
-
-    orig_from_url = aioredis.from_url
-    def from_url(url, **kwargs):
-        c = orig_from_url(url, **kwargs)
-        seen.created_redis.append(c)
-        return c
-    monkeypatch.setattr(aioredis, "from_url", from_url)
-
-    orig_raclose = aioredis.Redis.aclose
-    async def redis_aclose(self, *args, **kwargs):
-        seen.closed_redis.append(self)
-        await orig_raclose(self, *args, **kwargs)
-    monkeypatch.setattr(aioredis.Redis, "aclose", redis_aclose)
 
     orig_run = ReloadFiles.run
     def run(self):
@@ -254,11 +230,7 @@ async def _bridge_cfg(base: Any, state: dict[str, Any], monkeypatch):
     """`base` with signal in BRIDGE mode against a local fake bridge."""
     async with _serve(state) as base_url:
         monkeypatch.setenv("SIGNAL_BRIDGE_CREDENTIAL", TOKEN)
-        # Bridge mode refuses to start without a Redis URL before any adapter
-        # is built; these builds fail (or are cancelled) before the bridge
-        # runtime ever dials it. A test that reaches Redis sets its own.
-        if not os.environ.get("NORA_REDIS_URL"):
-            monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
+        monkeypatch.setenv("SIGNAL_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
         yield override_config(base, {
             "platforms.signal.mode": "bridge",
             "platforms.signal.base_url": base_url,
@@ -442,41 +414,12 @@ async def test_cancelling_the_build_unwinds_and_keeps_cancellation(
     assert unwind_spies.record_store
 
 
-async def test_a_failure_inside_bridge_wiring_still_closes_its_redis(
-    cfg, monkeypatch, unwind_spies, _redis_container,
-):
-    """The bridge Redis is owned the moment `from_url` returns: a raise while
-    the runtime is still being assembled (before `BridgeRuntime` exists)
-    unwinds the client too, not only failures after it."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
-    monkeypatch.setenv("NORA_REDIS_URL", redis_url)
-    state = _state("signal")
-    async with _bridge_cfg(cfg, state, monkeypatch) as bridge:
-        def inspector_fails(*args, **kwargs):
-            raise RuntimeError("inspector broke")
-        monkeypatch.setattr(composition_bridge, "QueueInspector", inspector_fails)
-
-        with pytest.raises(RuntimeError, match="inspector broke"):
-            await composition.build_dependencies(bridge)
-
-    assert len(unwind_spies.created_redis) == 1
-    assert unwind_spies.created_redis[0] in unwind_spies.closed_redis
-
-
 async def test_a_late_build_failure_unwinds_bridge_and_model_resources(
-    cfg, monkeypatch, unwind_spies, track_bridge_sessions, _redis_container,
+    cfg, monkeypatch, unwind_spies, track_bridge_sessions,
 ):
-    """After the bridge runtime built its real Redis client and the model
-    lane its real AsyncOpenAI, a failure still unwinds everything — and one
-    broken close (`background.cancel_all`) stops nothing else."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
-    monkeypatch.setenv("NORA_REDIS_URL", redis_url)
+    """After the bridge runtime and the model lane's AsyncOpenAI are built,
+    a failure still unwinds everything — and one broken close
+    (`background.cancel_all`) stops nothing else."""
     state = _state("signal")
     async with _bridge_cfg(cfg, state, monkeypatch) as bridge:
         def otp_fails(**kwargs):
@@ -491,11 +434,6 @@ async def test_a_late_build_failure_unwinds_bridge_and_model_resources(
         with pytest.raises(RuntimeError, match="otp broke"):
             await composition.build_dependencies(bridge)
 
-    # The bridge Redis was REALLY created (positive control), then closed —
-    # the `aclose` call ran on that exact client object.
-    assert len(unwind_spies.created_redis) == 1
-    assert unwind_spies.created_redis[0] in unwind_spies.closed_redis
-
     # The model lane's client closed; the adapter session and engine are all
     # unwound PAST the failing `cancel_all`.
     assert unwind_spies.created_clients
@@ -507,15 +445,10 @@ async def test_a_late_build_failure_unwinds_bridge_and_model_resources(
 
 
 async def test_a_successful_build_transfers_each_resource_once(
-    cfg, monkeypatch, unwind_spies, track_bridge_sessions, _redis_container,
+    cfg, monkeypatch, unwind_spies, track_bridge_sessions,
 ):
     """On success NOTHING registered unwinds early — every resource is open
     at return — and `close_dependencies` then closes each exactly once."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
-    monkeypatch.setenv("NORA_REDIS_URL", redis_url)
     state = _state("signal")
     async with _bridge_cfg(cfg, state, monkeypatch) as bridge:
         deps = await composition.build_dependencies(bridge)
@@ -525,33 +458,24 @@ async def test_a_successful_build_transfers_each_resource_once(
     assert track_bridge_sessions.sessions
     assert not any(s.closed for s in track_bridge_sessions.sessions)
     assert not unwind_spies.closed_clients
-    assert not unwind_spies.closed_redis
     assert not unwind_spies.record_store
-    assert unwind_spies.created_redis
-    assert await unwind_spies.created_redis[0].ping()
 
     await close_dependencies(deps)
 
     assert all(s.closed for s in track_bridge_sessions.sessions)
     assert all(
         c in unwind_spies.closed_clients for c in unwind_spies.created_clients)
-    assert len(unwind_spies.closed_redis) == len(unwind_spies.created_redis)
     assert len(unwind_spies.record_store) == 1
     assert unwind_spies.reload_cancelled is not None
 
 
-async def test_a_scoped_computer_acquisition_unwinds_redis_and_journal(
-    cfg, monkeypatch, unwind_spies, tmp_path, _redis_container,
+async def test_a_scoped_computer_acquisition_unwinds_journal(
+    cfg, monkeypatch, unwind_spies, tmp_path,
 ):
-    """The scoped runtime's Redis client and journal flock exist BEFORE the
-    queue await — a later failure must release both, measured by a second
-    `SegmentRegistry` taking the lock the leaked one would still hold."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
+    """The scoped runtime's journal flock exists BEFORE the queue await — a
+    later failure must release it, measured by a second `SegmentRegistry`
+    taking the lock the leaked one would still hold."""
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "test-token")
-    monkeypatch.setenv("NORA_COMPUTER_REDIS_URL", redis_url)
     scoped_cfg = override_config(cfg, {
         "computer.enabled": True,
         "computer.base_url": "http://127.0.0.1:1",
@@ -566,10 +490,6 @@ async def test_a_scoped_computer_acquisition_unwinds_redis_and_journal(
 
     with pytest.raises(RuntimeError, match="adapters broke"):
         await composition.build_dependencies(scoped_cfg)
-
-    # The scoped Redis client was REALLY created, then closed.
-    assert len(unwind_spies.created_redis) == 1
-    assert unwind_spies.created_redis[0] in unwind_spies.closed_redis
 
     # The pending journal's flock was released — a second owner takes it
     # (while the leak lived, `_open_pending_store` would raise).
@@ -651,17 +571,12 @@ async def test_a_close_failure_during_cancellation_keeps_the_cancellation(
 
 
 async def test_a_scoped_computer_close_unwinds_past_a_failing_manager_close(
-    cfg, monkeypatch, unwind_spies, tmp_path, _redis_container,
+    cfg, monkeypatch, unwind_spies, tmp_path,
 ):
     """`browser_manager.aclose` failing inside the one outer close callback
     must not strand `runner.close` — the inner unwind keeps drain order and
-    still releases Redis and the journal flock."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
+    still releases the journal flock."""
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "test-token")
-    monkeypatch.setenv("NORA_COMPUTER_REDIS_URL", redis_url)
     scoped_cfg = override_config(cfg, {
         "computer.enabled": True,
         "computer.base_url": "http://127.0.0.1:1",
@@ -695,46 +610,6 @@ async def test_a_scoped_computer_close_unwinds_past_a_failing_manager_close(
 
     assert stops == [0], "no executor had started — the drain was trivially empty"
     assert len(manager_closes) == 1
-    assert len(unwind_spies.created_redis) == 1
-    assert unwind_spies.created_redis[0] in unwind_spies.closed_redis
-    second = SegmentRegistry(pending_dir=tmp_path / "computer")
-    second.close()
-
-
-async def test_a_scoped_computer_early_close_releases_the_journal_past_a_redis_failure(
-    cfg, monkeypatch, tmp_path, _redis_container,
-):
-    """Before the queue wiring finishes the close owns only Redis + the
-    journal flock: a `redis.aclose` failure must not keep the flock held."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
-    monkeypatch.setenv("NORA_COMPUTER_TOKEN", "test-token")
-    monkeypatch.setenv("NORA_COMPUTER_REDIS_URL", redis_url)
-    scoped_cfg = override_config(cfg, {
-        "computer.enabled": True,
-        "computer.base_url": "http://127.0.0.1:1",
-        "computer.state_dir": str(tmp_path),
-        "computer.scoped.enabled": True,
-        "computer.scoped.registry": str(tmp_path / "scopes"),
-    })
-
-    attempts: list[Any] = []
-    async def redis_close_fails(self, *args, **kwargs):
-        attempts.append(self)
-        raise RuntimeError("redis close broke")
-    monkeypatch.setattr(aioredis.Redis, "aclose", redis_close_fails)
-
-    async def queues_fail(**kwargs):
-        raise RuntimeError("queues broke")
-    monkeypatch.setattr(computer_wire, "_scoped_computer_queues", queues_fail)
-
-    with pytest.raises(RuntimeError, match="queues broke"):
-        await composition.build_dependencies(scoped_cfg)
-
-    assert len(attempts) == 1, "the redis close ran and failed"
-    # The flock was still released — a second owner takes it.
     second = SegmentRegistry(pending_dir=tmp_path / "computer")
     second.close()
 
@@ -743,15 +618,10 @@ async def test_a_scoped_computer_early_close_releases_the_journal_past_a_redis_f
 
 
 async def test_a_late_build_failure_unwinds_direct_describer_clients(
-    cfg, monkeypatch, unwind_spies, track_bridge_sessions, _redis_container,
+    cfg, monkeypatch, unwind_spies, track_bridge_sessions,
 ):
     """A direct describer lane's `AsyncOpenAI` is folded into the model
     lane's client list — a late build failure closes it like the rest."""
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}/0"
-    )
-    monkeypatch.setenv("NORA_REDIS_URL", redis_url)
     monkeypatch.setenv("MEDIA_ALT_API_KEY", "test-media-key")
     state = _state("signal")
     async with _bridge_cfg(cfg, state, monkeypatch) as bridge:

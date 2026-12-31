@@ -262,4 +262,14 @@ export class ActionStore {
       [actionId, this.platform, this.accountKey]);
     return res.rows[0] || null;
   }
+
+  /** The digests of the arrivals of this account whose recording in Nora is not over. */
+  async unfinishedSources() {
+    const res = await this.pool.query(
+      `SELECT source_digest FROM bridge_event
+       WHERE platform = $1 AND account_key = $2
+         AND state NOT IN ('done', 'intentional_skip', 'failed_retained', 'uncertain')`,
+      [this.platform, this.accountKey]);
+    return new Set(res.rows.map((r) => String(r.source_digest)));
+  }
 }

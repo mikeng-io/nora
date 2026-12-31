@@ -4,15 +4,13 @@ from dataclasses import replace
 
 from nora.domain.identity import Identifier
 from nora.platform.bridge.envelope import canonical_source_key, event_id
-from nora.platform.bridge.queue import CONSUMER_GROUP
 from nora.platform.signal.discovery import SignalDiscovery
 from tests.integration.test_bridge_queue import (
     ACCOUNT,
     KEY,
     PLATFORM,
     _envelope,
-    _produce,
-    _reader,
+    _register_event,
     _runner,
 )
 from tests.integration.test_bridge_queue import bridge as bridge
@@ -39,8 +37,8 @@ async def test_a_resolved_bridged_sender_enriches_its_later_identifier_group(
     harness = await harness_factory(identity_toml=(
         '[persons.generated]\nname = "Generated"\n'
         '[[persons.generated.signal]]\nphone = "+00000000002"\n'))
-    store, redis, stream = bridge
-    runner = _runner(store, redis, harness, onboarding=runtime)
+    store = bridge
+    runner = _runner(store, harness, onboarding=runtime)
     for number in (1, 2):
         rows[:] = [{"number": phone.value}] if number == 1 else [
             {"number": phone.value, "uuid": aci.value}]
@@ -49,10 +47,7 @@ async def test_a_resolved_bridged_sender_enriches_its_later_identifier_group(
         env = replace(env, conversation_id="g1", source_key=source_key,
             event_id=event_id(source_key, key=KEY, key_version=1),
             message={**env.message, "conversation_id": "g1"})
-        await _produce(redis, stream, env)
-        batch = await redis.xreadgroup(CONSUMER_GROUP, "sender-reader", {stream: ">"}, count=1)
-        sid, fields = batch[0][1][0]
-        await _reader(redis, store, stream)._register(sid, fields)
+        await _register_event(store, env)
         work = await store.claim_next(owner="sender-worker", lease_seconds=60)
         assert work is not None and work.kind == "ingest"
         await runner._execute(work)

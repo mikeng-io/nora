@@ -399,12 +399,8 @@ async def _unknown_mode(aiohttp_server):
     (_unknown_mode, "mode"),
 ], ids=["discord-token", "signal-account", "bridge-401", "bridge-403", "unknown-mode"])
 async def test_misconfiguration_still_refuses_to_start(aiohttp_server, case, error):
-    """Misconfiguration is FATAL, never degraded: a missing token, an
-    underivable Signal account, a bridge answering 401/403 to Nora's own
-    credentials (refused on the first answer, no wait, no retry), and an
-    unknown `mode` (refused by config load, so it never reaches the registry).
-    The bridge bearer and Redis URL are composition's own checks
-    (`tests/test_composition.py`)."""
+    """Misconfiguration is fatal (missing token, underivable Signal account, 401/403 bridge
+    refusal, unknown mode); bridge bearer and intake recogniser are checked at composition."""
     from pydantic import ValidationError
 
     with pytest.raises((AdapterRegistryError, ValidationError), match=error):
@@ -412,22 +408,14 @@ async def test_misconfiguration_still_refuses_to_start(aiohttp_server, case, err
 
 
 async def _inbound_rig(registry, database_url):
-    """The telegram stream reader, and a runner over one older telegram row."""
-    import asyncio
-    import functools
-
+    """A work runner over one older telegram row and one live sibling row."""
     import sqlalchemy as sa
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from nora.app.bridge_queue import StreamReader, WorkRunner
+    from nora.app.bridge_queue import WorkRunner
     from nora.infra.sql.bridge_store import SqlBridgeStore
     from nora.infra.sql.schema import BRIDGE_WORK
-    from tests.integration.test_platform_liveness import _CountingRedis, _ElectedStore
 
-    redis = _CountingRedis()
-    reader = asyncio.ensure_future(StreamReader(
-        platform="telegram", account_key="a", redis=redis, store=_ElectedStore(),
-        wait_live=functools.partial(registry.wait_live, "telegram")).run())
     engine = create_async_engine(database_url)
     store = SqlBridgeStore(engine)
     async with engine.begin() as conn:
@@ -435,10 +423,10 @@ async def _inbound_rig(registry, database_url):
             await conn.execute(sa.insert(BRIDGE_WORK).values(
                 kind="stimulus", ordinal=0, platform=platform,
                 account_key="a", conversation_id="g", payload={}))
-    runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
+    runner = WorkRunner(store=store, ingest=None, engagement=None,
                         slots=None, adapters={},
                         live_platforms=registry.live_platforms)
-    return redis, reader, runner, engine
+    return runner, engine
 
 
 async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_url):
@@ -516,13 +504,13 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     target = ConversationTarget(platform="telegram", conversation_id="g",
                                 conversation_type="group")
     assert not (await fake.send(target=target, text="hi")).ok
-    # Its stream reader makes no stream call, and the work runner claims the
-    # live sibling's row first and never the OLDER degraded row (real SQL).
-    redis, reader, runner, engine = await _inbound_rig(registry, clean_pg_url)
+    # The work runner claims the live sibling's row first and never the OLDER
+    # degraded row (real SQL).
+    runner, engine = await _inbound_rig(registry, clean_pg_url)
     lane = frozenset({"stimulus"})
     for _ in range(5):
         await asyncio.sleep(0)
-    assert fake.listen_calls == 0 and fake.sent == [] and redis.calls == []
+    assert fake.listen_calls == 0 and fake.sent == []
     first = await runner._claim_next(lane)
     assert first is not None and first.platform == "sibling"
     assert await runner._claim_next(lane) is None
@@ -535,7 +523,6 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     for _ in range(5):
         await asyncio.sleep(0)
     assert seen == [True]
-    assert redis.calls, "the reader made its first stream call once live"
     promoted = await runner._claim_next(lane)
     assert promoted is not None and promoted.platform == "telegram"
     assert registry.state_of("telegram") == "live"
@@ -544,5 +531,5 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     entry = (await (await client.get("/health")).json())["platforms"]["telegram"]
     assert entry["state"] == "live" and entry["account"] == "tg-nora"
     task.cancel()
-    await asyncio.gather(task, reader, return_exceptions=True)
+    await asyncio.gather(task, return_exceptions=True)
     await engine.dispose()

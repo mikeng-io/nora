@@ -85,8 +85,8 @@ function mkDeps(dir, tracer, { logs = [], producer } = {}) {
       // records); a resolved call lands the envelope in the fake stream.
       producer: { async enqueue(env) {
         if (producer) await producer(env);
-        const id = `1-${stream.push(env) - 1}`;
-        return { streamId: id, eventId: env.event_id };
+        stream.push(env);
+        return { streamId: 'intake', eventId: env.event_id };
       } },
       projection: {
         revision: 1, receiptEmoji: '👀',
@@ -190,14 +190,14 @@ test('a credential-bearing SDK exception never reaches spans or logs', async () 
   const exporter = new InMemorySpanExporter();
   const tracer = initTracing({ exporter, serviceName: 'wa-test' });
   const logs = [];
-  const SECRET = 's3cr3t-redis-auth-token';
+  const SECRET = 's3cr3t-intake-auth-token';
   try {
     let calls = 0;
     const producer = async () => {
       calls += 1;
       if (calls === 1) {
         throw new Error(
-          `redis://bridge:${SECRET}@redis.internal:6379/0 auth failed ` +
+          `http://bridge:${SECRET}@intake.internal:9110/v1/intake/operations auth failed ` +
           `for +85290000100 in 152099@g.us body="héllo"`,
         );
       }
@@ -210,7 +210,7 @@ test('a credential-bearing SDK exception never reaches spans or logs', async () 
     assert.equal(stream.length, 1);                    // delivery completed anyway
     for (const s of exporter.getFinishedSpans()) {
       const blob = spanJson(s);
-      for (const needle of [SECRET, 'redis.internal', '85290000100', '152099@g.us', 'héllo', 'redis://']) {
+      for (const needle of [SECRET, 'intake.internal', '85290000100', '152099@g.us', 'héllo', 'http://bridge:']) {
         assert.ok(!blob.includes(needle), `${s.name} leaked ${JSON.stringify(needle)}`);
       }
       // No exception event was recorded anywhere.
@@ -291,7 +291,7 @@ test('attribute writes are allowlisted — ids/urls/foreign keys cannot land', a
   span.setAttribute('conversation.id', '152099@g.us');   // not allowlisted
   span.setAttribute('bridge.op', 'send');                // allowlisted
   span.setAttribute('bridge.op2', 'x');                  // not
-  span.end({ type: 'redis', reason: 'timeout' });
+  span.end({ type: 'intake', reason: 'timeout' });
   await tracer.flush();
   const s = exporter.getFinishedSpans()[0];
   assert.equal(s.attributes['nora.trace_kind'], 'queue');
@@ -303,7 +303,7 @@ test('attribute writes are allowlisted — ids/urls/foreign keys cannot land', a
   assert.ok(!('conversation.id' in s.attributes));
   assert.ok(!('bridge.op2' in s.attributes));
   assert.equal(s.status.code, 2);
-  assert.equal(s.status.message, 'redis:timeout');
+  assert.equal(s.status.message, 'intake:timeout');
 });
 
 test('W3C validation: all-zero and malformed contexts are not links', async () => {

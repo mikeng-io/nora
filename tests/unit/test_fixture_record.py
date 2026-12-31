@@ -329,7 +329,6 @@ def test_owned_processes_and_opaque_listings_cover_the_repo(mini_repo, call):
 
 
 @pytest.mark.parametrize(("program", "start", "argument", "listed", "opened"), [
-    pytest.param("redis-server", "popen", "'target.py'", [], ["data/target.py"], id="redis-server"),
     pytest.param("ffmpeg", "popen", "'--input=target.py'", [], ["data/target.py"], id="ffmpeg"),
     pytest.param("ffprobe", "outside_cwd", "absolute_input", [], ["data/target.py"], id="ffprobe"),
     pytest.param("ffmpeg", "popen", "outside_input", [], [], id="outside-path"),
@@ -393,8 +392,8 @@ def test_other_programs_and_wrappers_stay_repo_wide(mini_repo, program):
     ]
 
 
-def test_only_the_three_ruled_programs_read_arguments():
-    assert {"redis-server", "ffmpeg", "ffprobe"} == _ARGUMENT_READ_PROGRAMS
+def test_only_the_two_ruled_programs_read_arguments():
+    assert {"ffmpeg", "ffprobe"} == _ARGUMENT_READ_PROGRAMS
 
 
 def test_git_process_cause_names_its_program_and_starter(mini_repo):

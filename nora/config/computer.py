@@ -81,8 +81,6 @@ class ComputerScopedConfig(BaseModel):
     enabled: bool = False
     registry: str = ""
     lifecycle_socket: str = ""
-    # The computer's own credential; scoped mode refuses to start without it.
-    redis_url_env: str = "NORA_COMPUTER_REDIS_URL"
     browser_idle_seconds: float = Field(default=600.0, gt=0)
     browser_sweep_seconds: float = Field(default=30.0, gt=0)
 

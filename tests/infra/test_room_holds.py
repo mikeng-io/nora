@@ -161,7 +161,7 @@ async def test_while_one_process_holds_a_room_every_speaking_path_in_another_is_
 
     # Called, durable: the worker reparks the turn as it does for a busy room.
     store = _Reparks()
-    runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None, slots=b,
+    runner = WorkRunner(store=store, ingest=None, engagement=None, slots=b,
                         adapters={})
     turn = SimpleNamespace(id=7, generation=1, kind="turn", platform="signal",
                            conversation_id="g1", event_id="e", payload={}, attempts=0)

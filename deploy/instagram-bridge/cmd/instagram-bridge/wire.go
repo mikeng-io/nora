@@ -21,7 +21,7 @@ import (
 type durable struct {
 	journal    *bridge.Journal
 	projection *bridge.ProjectionSource
-	queue      *bridge.Queue
+	intake     *bridge.IntakeProducer
 	custody    *bridge.Custody
 	actions    *bridge.ActionStore
 	metrics    *bridge.Metrics
@@ -66,7 +66,7 @@ func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d 
 	gw.UpstreamGate(sink.UpstreamOK)
 	part := &httptransport.Part{
 		App: svc, Callers: callers, Custody: d.custody, Metrics: d.metrics,
-		NotCapturing: sink.NotCapturing, StartedAt: startedAt,
+		NotCapturing: sink.NotCapturing, HandOver: sink.HandOverReport, StartedAt: startedAt,
 		NotSetUp: func() bool { return !o.Store.HasCredential() },
 	}
 	if d.actions != nil { // a nil store in the interface would not be nil
@@ -86,8 +86,8 @@ func (d *durable) sinkConfig() bridge.SinkConfig {
 		Custody:    d.custody,
 		Metrics:    d.metrics,
 	}
-	if d.queue != nil {
-		c.Queue = d.queue
+	if d.intake != nil {
+		c.Queue = d.intake
 	}
 	if d.actions != nil {
 		c.Actions = d.actions
@@ -111,14 +111,19 @@ func (b bridgeParts) handler(token, writeToken string) http.Handler {
 
 // durableFromEnv builds the durable half. Anything missing is an error, because a bridge that
 // cannot keep what arrives must not start. The account key is opaque, never derived from a platform
-// id at runtime.
-func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHex string, keyVersion int) (*durable, error) {
+// id at runtime. Without a credential on disk, intake may be absent until the platform is set up.
+func durableFromEnv(journalPath, intakeURL, intakeCred string, requireIntake bool, dsn, projectionDir, accountKey, keyHex string, keyVersion int) (*durable, error) {
 	var missing []string
 	if journalPath == "" {
 		missing = append(missing, "NORA_BRIDGE_JOURNAL")
 	}
-	if redisURL == "" {
-		missing = append(missing, "NORA_REDIS_URL")
+	if requireIntake {
+		if intakeURL == "" {
+			missing = append(missing, "NORA_BRIDGE_INTAKE_URL")
+		}
+		if intakeCred == "" {
+			missing = append(missing, "NORA_BRIDGE_INTAKE_CREDENTIAL")
+		}
 	}
 	if keyHex == "" {
 		missing = append(missing, "NORA_BRIDGE_CORRELATION_KEY")
@@ -146,8 +151,11 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 	if d.custody, err = bridge.NewCustody(custodyDir); err != nil {
 		return nil, err
 	}
-	if d.queue, err = bridge.NewQueue(redisURL, "instagram", accountKey, "nora-v1"); err != nil {
-		return nil, err
+	if requireIntake || (intakeURL != "" && intakeCred != "") {
+		spool := bridge.NewIntakeSpool(journalPath + ".intake")
+		if d.intake, err = bridge.NewIntakeProducer(intakeURL, intakeCred, spool, nil); err != nil {
+			return nil, err
+		}
 	}
 	if dsn != "" {
 		if d.actions, err = bridge.NewActionStore(context.Background(), dsn, "instagram", accountKey); err != nil {

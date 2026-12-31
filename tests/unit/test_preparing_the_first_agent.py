@@ -23,17 +23,14 @@ from scripts.secret_delivery import dotenv
 ROOTS = {"POSTGRES_PASSWORD": "the-server's", "RUSTFS_ROOT_PASSWORD": "the-store's"}
 SERVICES = {"nora": "MAIN", "public-door": "DOOR", "discord-bridge": "DISCORD_BRIDGE"}
 WITH_FILES = ("nora", "public-door")
-SERVERS = ("db", "redis", "rustfs")
+SERVERS = ("db", "rustfs")
 _REPLACE = Path.replace
 RELEASE = type("Release", (), {"image": "image", "model": {"services": {
-    "nora": "${NORA_FILES_USER}",
-    "redis": {"image": "redis", "entrypoint": "${NORA_ADDED_AGENTS:+}"}}}})()
+    "nora": "${NORA_FILES_USER}"}}})()
 
 
 class KilledError(BaseException):
     """No more of the program after this one."""
-
-NO_RIGHTS_TO_LOAD = ["/bin/sh", "-c", "printf '%s' 'user default off' \"user nq-producer on\""]
 
 
 class Host:
@@ -50,9 +47,8 @@ class Host:
         self.roles = {"nora": ROOTS["POSTGRES_PASSWORD"], "monitor": "of-monitor"}
         self.owner, self.users = "nora", {"root": ROOTS["RUSTFS_ROOT_PASSWORD"]}
         self.buckets = {"nora-media"} if media else set()
-        self.configured, self.connections, self.keeper = "100", "100", False
+        self.configured, self.connections = "100", "100"
         self.told, self.now = False, 0.0
-        self.redis_start = ["/bin/sh", "-c", "printf '%s' 'user default off resetpass ~* &* +@all'"]
         #: Whose definition cannot start, and who is unwell as soon as it is started anew.
         self.broken: set[str] = set()
         self.turns_ill: set[str] = set()
@@ -75,7 +71,7 @@ class Host:
     def given_to(self, service: str) -> dict[str, str]:
         given = dotenv(self.env)
         if service not in SERVICES:
-            return {"loads": given.get("NORA_ADDED_AGENTS", "")} if service == "redis" else ROOTS
+            return ROOTS
         made = {"DATABASE_URL": given.get(f"NORA_{SERVICES[service]}_DATABASE_URL") or
                 f"postgresql+asyncpg://nora:{ROOTS['POSTGRES_PASSWORD']}@db/nora"}
         if service in WITH_FILES:
@@ -161,12 +157,9 @@ class Host:
         if "printenv" in words:
             return ROOTS[words[-1]] + "\n"
         if words[0] == "compose":
-            if words[words.index("-f") + 1] == "-":
-                assert [*json.loads(given)["services"]] == [words[-1]] == ["redis"]
-            else:
-                assert words[words.index("-f") + 1].endswith("mine.yml"), "not as it was started"
-                if self.lies_over_a_part and "--no-consistency" not in words:
-                    raise StepError('service "portal" has neither an image nor a build context')
+            assert words[words.index("-f") + 1].endswith("mine.yml"), "not as it was started"
+            if self.lies_over_a_part and "--no-consistency" not in words:
+                raise StepError('service "portal" has neither an image nor a build context')
             if "--services" in words:
                 return " ".join([*SERVICES, *SERVERS, "signal-bridge"])
             if "config" in words:
@@ -207,7 +200,7 @@ class Host:
     def _resolved(self, env: dict[str, str]) -> str:
         whole = self.env.read_text()
         self.env.write_text(whole + "".join(f"{name}={value}\n" for name, value in env.items()))
-        services = {name: {"environment": self.given_to(name)} for name in (*SERVICES, "redis")}
+        services = {name: {"environment": self.given_to(name)} for name in SERVICES}
         self.env.write_text(whole)
         door = {"public-door": services.pop("public-door")}  # as the release has it
         door["public-door"]["environment"] = [
@@ -223,7 +216,7 @@ class Host:
                     "Health": {"Status": "unhealthy" if box["ill"] else "healthy"}},
                  "Mounts": [{"Destination": "/app/instances"}] if self.told else [],
                  "NetworkSettings": {"Networks": {"nora": {"IPAddress": name}}},
-                 "Config": {"Image": "redis", "Entrypoint": self.redis_start, "Labels": {
+                 "Config": {"Image": "nora", "Labels": {
                      "com.docker.compose.service": box["service"],
                      "com.docker.compose.oneoff": str(box["oneoff"]),
                      "com.docker.compose.project.config_files": str(self.home.compose)},
@@ -270,26 +263,11 @@ class Host:
             def opens(self, user: str, password: str, _bucket: str) -> bool:
                 return host.users.get(user) == password
 
-        class Queue:
-            container = "redis"
-
-            def __init__(self, home: Installation) -> None:
-                if not host.runs("redis"):
-                    raise RefusedError("Redis does not run")
-
-            def make_keeper(self) -> None:
-                host.call("make the keeper")
-                host.keeper = True
-
-            def shared(self) -> bool:
-                return host.runs("redis")["env"]["loads"] == "1" and host.keeper
-
         for module in (prepare, release_module):
             monkeypatch.setattr(module, "docker", self.docker)
             monkeypatch.setattr(module, "inspect", self.inspect)
         monkeypatch.setattr(prepare, "Postgres", Postgres)
         monkeypatch.setattr(prepare, "Objects", Objects)
-        monkeypatch.setattr(prepare, "Queue", Queue)
         monkeypatch.setattr(prepare.neighbours, "tell_all", lambda _home: self.call("tell"))
         monkeypatch.setattr(prepare.neighbours, "read_by_the_first", lambda _home: self.told)
         monkeypatch.setattr(prepare, "named", lambda _kind, *filters: self.docker(
@@ -406,7 +384,7 @@ def test_killed_anywhere_the_same_command_goes_on_and_ends_ready(new):
     at = 0
     while _killed(host := new(), at := at + 1):
         _ready(host)
-    assert at > 25
+    assert at > 20
 
 
 def test_killed_twice_it_goes_on_all_the_same(new):
@@ -485,27 +463,6 @@ def test_one_that_is_not_well_beforehand_is_named_and_nothing_is_changed(host, i
     assert host.calls == [] and host.env.read_text() == before
 
 
-def test_a_redis_that_starting_anew_would_give_old_messages_is_left_alone(host):
-    host.redis_start = NO_RIGHTS_TO_LOAD
-    before = host.env.read_text()
-    with pytest.raises(RefusedError, match="no rights to load its own file"):
-        _command(host)
-    assert host.calls == [] and host.env.read_text() == before
-
-
-@pytest.mark.parametrize("status", ["running", "exited"])
-def test_going_on_after_a_run_was_cut_short_leaves_such_a_redis_alone_as_well(host, status):
-    _ready(host)
-    host.again()
-    host.keeper, host.redis_start = False, NO_RIGHTS_TO_LOAD
-    host.boxes["redis"]["status"] = status
-    assert prepare.begun(host.home)
-    with pytest.raises(RefusedError, match="no rights to load its own file"):
-        _command(host)
-    assert not [call for call in host.calls if "redis" in call or "keeper" in call]
-    assert host.boxes["redis"]["status"] == status
-
-
 def test_a_process_that_would_keep_a_servers_password_is_named_before_anything_changes(host):
     host.boxes["exporter"] = {**host.made_of("exporter"), "status": "running", "env": {
         "DATABASE_URL": f"postgresql://nora:{ROOTS['POSTGRES_PASSWORD']}@db"}}
@@ -521,11 +478,8 @@ def test_every_part_of_the_release_that_names_a_process_is_looked_at(host):
     assert host.calls == []
 
 
-@pytest.mark.parametrize("services", [
-    {"nora": "", "redis": {"image": "redis", "entrypoint": "${NORA_ADDED_AGENTS:+}"}},
-    {"nora": "${NORA_FILES_USER}", "redis": {"image": "redis"}}])
-def test_a_release_that_has_no_room_for_another_is_refused_before_anything(host, services):
-    older = type("Release", (), {"model": {"services": services}})()
+def test_a_release_that_has_no_room_for_another_is_refused_before_anything(host):
+    older = type("Release", (), {"model": {"services": {"nora": ""}}})()
     with pytest.raises(RefusedError, match="newer"):
         prepare.refuse(host.home, older)
     assert host.calls == []
@@ -599,13 +553,6 @@ def test_after_the_way_back_of_the_guide_it_can_be_done_again(host):
     host.look()
     assert "nora, public-door has not started" in "; ".join(prepare.missing(host.home)).replace(
         "discord-bridge, ", "")
-    _ready(host)
-
-
-def test_a_redis_that_was_made_anew_takes_other_agents_again(host):
-    _ready(host)
-    host.keeper = False
-    assert prepare.missing(host.home) == ["Redis takes no other agent's users"]
     _ready(host)
 
 

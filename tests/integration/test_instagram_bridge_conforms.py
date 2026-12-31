@@ -13,7 +13,6 @@ import signal
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 import aiohttp
@@ -39,21 +38,15 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
 ]
 
-STREAM = "nq:in:instagram:acct-1"
-
-
 @pytest.fixture(scope="module")
 def program(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build(tmp_path_factory.mktemp("instagram-bridge"))
 
 
 @pytest.fixture
-async def world(program: Path, clean_pg_url: str, tmp_path: Path, redis_client: Any,
+async def world(program: Path, clean_pg_url: str, tmp_path: Path,
                 ) -> AsyncIterator[InstagramWorld]:
-    told = redis_client.connection_pool.connection_kwargs
-    await redis_client.delete(STREAM)
-    async with InstagramWorld(clean_pg_url, tmp_path, program,
-                              f"redis://{told['host']}:{told['port']}/{told.get('db', 0)}") as one:
+    async with InstagramWorld(clean_pg_url, tmp_path, program) as one:
         yield one
 
 
@@ -106,7 +99,7 @@ async def test_the_bridge_keeps_every_rule_of_the_one_api(world: InstagramWorld)
 
 
 async def test_what_arrives_is_captured_once_while_nobody_can_ask(
-    world: InstagramWorld, redis_client: Any,
+    world: InstagramWorld,
 ) -> None:
     """Without the credential the bridge is not ready and answers nobody, and loses no message. A
     message Instagram repeats after a restart is not handed over twice."""
@@ -122,18 +115,18 @@ async def test_what_arrives_is_captured_once_while_nobody_can_ask(
                 f"{address}/v1/platform/operations",
                 json=act("send", "instagram", world.line)) as done:
             assert (told.status, done.status) == (401, 401)
-    await _until(redis_client, 1)
+    await _until(world, 1)
     assert world.outside.effects == 0
 
     world.settings = {}
     address = await world.start()
     world.arrive("second", "another message")
-    await _until(redis_client, 2)
+    await _until(world, 2)
     async with _nora() as nora, nora.get(f"{address}/ready") as ready:
         assert ready.status == 200
-    entries = await redis_client.xrange(STREAM)
+    entries = await world.received()
     texts = [text for text in ("a message", "another message")
-             if sum(json.dumps(text) in str(entry) for entry in entries) == 1]
+             if sum(json.dumps(text) in json.dumps(entry) for entry in entries) == 1]
     assert (len(entries), texts) == (2, ["a message", "another message"])
     assert "a message" not in world.log.read_text()
 
@@ -141,7 +134,7 @@ async def test_what_arrives_is_captured_once_while_nobody_can_ask(
 @pytest.mark.parametrize("torn", ['99 deadbeef {"type', '99 deadbeef {"type":"event"}\n'],
                          ids=["half a line", "a whole line that is wrong"])
 async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_message(
-    world: InstagramWorld, redis_client: Any, torn: str,
+    world: InstagramWorld, torn: str,
 ) -> None:
     """At a start and while the connection stays, over a volume that turned read-only."""
     _admits(world)
@@ -164,7 +157,7 @@ async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_mes
     address = await world.start()
     await _becomes(address, "up")
     world.arrive("one", "message one")
-    await _until(redis_client, 1)
+    await _until(world, 1)
     await world._end_bridge()
     _breaks()
     address = await world.start()
@@ -172,24 +165,24 @@ async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_mes
     journal.chmod(0o644)
     await _becomes(address, "up")
     world.arrive("two", "message two")
-    await _until(redis_client, 2)
+    await _until(world, 2)
     _breaks()
     world.arrive("three", "message three")
     await _becomes(address, "needs_a_person")
-    await _until(redis_client, 3)
+    await _until(world, 3)
     journal.chmod(0o644)
     await _becomes(address, "up")
     address = await world.start()
     world.arrive("four", "message four")
-    await _until(redis_client, 4)
+    await _until(world, 4)
     await _becomes(address, "up")
-    entries = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
+    entries = [json.dumps(entry) for entry in await world.received()]
     assert [n for entry in entries for n in ("one", "two", "three", "four")
             if f"message {n}" in entry] == ["one", "two", "three", "four"]
 
 
 async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_it_was_given(
-    world: InstagramWorld, redis_client: Any,
+    world: InstagramWorld,
 ) -> None:
     """The collector is away, which must not hold the end either."""
     _admits(world)
@@ -206,12 +199,12 @@ async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_i
         world.process.terminate()
         await asyncio.sleep(0.3)
         world.arrive("last", "while it ends")
-        await _until(redis_client, 1)
+        await _until(world, 1)
         assert world.process.poll() is None
         world.outside.ended.set()
         assert (await (await sending).json())["payload"]["outcome"] == "complete"
     assert await asyncio.to_thread(world.process.wait, 9) == 0
-    said = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
+    said = [json.dumps(entry) for entry in await world.received()]
     assert len(said) == 1 and "while it ends" in said[0]
 
 
@@ -332,7 +325,7 @@ async def test_a_like_and_an_unlike_reach_it_with_the_credential_of_their_own(
         assert said.status == 401
 
 
-async def _until(redis_client: Any, count: int) -> None:
+async def _until(world: InstagramWorld, count: int) -> None:
     async with asyncio.timeout(10):
-        while await redis_client.xlen(STREAM) < count:  # noqa: ASYNC110 — Redis tells nobody
+        while len(await world.received()) < count:  # noqa: ASYNC110 — another process tells nobody
             await asyncio.sleep(0.05)

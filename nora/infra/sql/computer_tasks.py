@@ -1,9 +1,10 @@
-"""Claim the scope's single running slot atomically. Record terminal state before stream
-acknowledgement. Cancel queued tasks directly and flag running ones without deleting history.
+"""Claim the scope's single running slot atomically. Record terminal state before delivery. Cancel
+queued tasks directly and flag running ones without deleting history.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -49,6 +50,33 @@ class SqlComputerTaskStore:
             await conn.execute(T.insert().values(
                 **{f: getattr(task, f) for f in _FIELDS}))
         return task
+
+    async def enqueue_and_try_claim(
+        self, task: ComputerTask, *, now: datetime, queue_if_busy: bool = True,
+    ) -> tuple[ComputerTask, bool]:
+        """Lock the scope, check open rows, and insert either `running` or `queued` in one
+        transaction so the runner cannot claim or cancel a row ahead of its submitter."""
+        task = normalise_task(task)
+        now = ensure_utc_event(now, field="now")
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
+                {"scope": task.scope})
+            busy = (await conn.execute(
+                sa.select(T.c.id).where(
+                    T.c.scope == task.scope,
+                    T.c.status.in_((QUEUED, RUNNING)),
+                ).limit(1))).first() is not None
+            if not busy:
+                claimed = replace(task, status=RUNNING, started_at=now, updated_at=now)
+                await conn.execute(T.insert().values(
+                    **{f: getattr(claimed, f) for f in _FIELDS}))
+                return claimed, True
+            if not queue_if_busy:
+                return task, False
+            await conn.execute(T.insert().values(
+                **{f: getattr(task, f) for f in _FIELDS}))
+            return task, False
 
     async def get(self, task_id: UUID) -> ComputerTask | None:
         async with self._engine.connect() as conn:
@@ -129,13 +157,6 @@ class SqlComputerTaskStore:
                     sa.select(T).where(T.c.id == task_id))).first()
         return _row(row) if row is not None else None
 
-    async def unannounced(self, *, limit: int) -> list[ComputerTask]:
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(
-                sa.select(T).where(T.c.status == QUEUED)
-                .order_by(T.c.created_at).limit(limit))).all()
-        return [_row(r) for r in rows]
-
     async def interrupted(self, *, older_than: datetime, limit: int) -> list[ComputerTask]:
         older_than = ensure_utc_event(older_than, field="older_than")
         async with self._engine.connect() as conn:
@@ -162,12 +183,11 @@ class SqlComputerTaskStore:
                 sa.select(T).where(
                     T.c.scope == scope,
                     T.c.status.in_((QUEUED, RUNNING)))
-                .order_by(T.c.created_at).limit(limit))).all()
+                .order_by(T.c.created_at, T.c.id).limit(limit))).all()
         return [_row(r) for r in rows]
 
     async def open_scopes(self, *, limit: int) -> list[str]:
-        """The scopes with any open row: the runner's breadth read, from the
-        table itself — the record of truth — never a Redis SCAN."""
+        """The scopes with any open row: the runner's breadth read from the table itself."""
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(T.c.scope).where(

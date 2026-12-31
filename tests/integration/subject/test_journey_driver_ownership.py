@@ -45,7 +45,7 @@ async def _world(clean_pg_url: str, tmp_path: Path, name: str):
     requests: list[Any] = []
     apps = services(cfg, requests)
     async with IsolatedServices(database_url=clean_pg_url,
-                                applications=apps, redis=True) as env:
+                                applications=apps) as env:
         yield env, await obtain(replace(spec, environment=env)), port
 
 

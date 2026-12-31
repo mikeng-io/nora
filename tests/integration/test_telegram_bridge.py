@@ -1,4 +1,4 @@
-"""The telegram bridge against real Redis and Postgres, with the Bot API stood in.
+"""The telegram bridge against real Nora intake and Postgres, with the Bot API stood in.
 
 Telegram is `nora.testing.telegram_bot_api.FakeBotApi`, a real aiohttp server
 answering the Bot API's shapes and refusals, so the bridge runs its real client,
@@ -16,14 +16,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import redis.asyncio as aioredis
 import sqlalchemy as sa
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.app.bridge_reader import StreamReader
+from nora.app.api import build_private_door, private_operations
 from nora.app.own_reach import reached_at
 from nora.domain.actions import ActionOwner
+from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundQuote
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -32,7 +32,7 @@ from nora.obs.metrics import Metrics
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.platform.bridge.envelope import Envelope
-from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.rehydrate import message_from_dict
 from nora.platform.bridge.serving import bridge_services
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
@@ -41,7 +41,7 @@ from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.parser import BotSelf, Captured, parse_update
 from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
-from nora.web.v1.services import issue_service_credential
+from nora.web.v1.services import Services, issue_service_credential
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 from tests.ports import lease_port
 
@@ -50,6 +50,7 @@ pytestmark = pytest.mark.integration
 TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
 SECRET = TOKEN.split(":", 1)[1]
 CREDENTIAL, RECOGNISER = issue_service_credential()
+INTAKE_CREDENTIAL, INTAKE_RECOGNISER = issue_service_credential()
 ACCT = "tg-acct-1"
 BOT_ID = 7000000001
 GROUP, FORUM, DENIED = -1009000000001, -1009000000005, -1009000000009
@@ -94,14 +95,13 @@ async def _until(predicate, deadline_s: float = 8.0) -> None:
 
 
 class World:
-    def __init__(self, tmp_path: Path, redis_client: Any, database_url: str, fake: FakeBotApi,
-                 api_url: str) -> None:
-        kw = redis_client.connection_pool.connection_kwargs
-        self.redis_url = f"redis://{kw['host']}:{kw['port']}/{kw.get('db', 0)}"
-        self.redis = redis_client
+    def __init__(self, tmp_path: Path, database_url: str, fake: FakeBotApi,
+                 api_url: str, intake_url: str, intake_engine: Any) -> None:
         self.database_url = database_url
         self.fake = fake
         self.api_url = api_url
+        self.intake = IntakeSettings(intake_url, INTAKE_CREDENTIAL)
+        self.intake_engine = intake_engine
         self.tmp = tmp_path
         self.tasks: list[asyncio.Task] = []
         self.bridges: list[TelegramBridge] = []
@@ -119,16 +119,15 @@ class World:
         return TelegramBridgeConfig(
             account_key=ACCT, services=bridge_services(RECOGNISER), bot_token=TOKEN,
             api_base=self.api_url,
-            port=0, redis_url=self.redis_url, database_url=self.database_url,
+            port=0, database_url=self.database_url,
             journal_path=self.tmp / journal / "telegram.jsonl",
             projection_dir=self.tmp / "proj", correlation_key=b"generated-correlation-key",
-            key_version=1)
+            key_version=1, intake=self.intake)
 
     def bridge(self, *, token: str = TOKEN, base: str | None = None,
                journal: str = "journal") -> TelegramBridge:
         bridge = TelegramBridge(
             self.cfg(journal), api=BotApi(token, base_url=base or self.api_url),
-            redis_client=aioredis.from_url(self.redis_url),
             store=SqlBridgeStore(create_async_engine(self.database_url)),
             metrics=Metrics(), sleep=_fast)
         self.bridges.append(bridge)
@@ -153,8 +152,14 @@ class World:
         return [r["envelope"] for r in Journal(path).recover() if "envelope" in r]
 
     async def stream(self) -> list[Envelope]:
-        rows = await self.redis.xrange(f"nq:in:telegram:{ACCT}")
-        return [Envelope.from_fields(json.loads(f[b"e"])) for _sid, f in rows]
+        async with self.intake_engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(BRIDGE_EVENT.c.payload)
+                .where(BRIDGE_EVENT.c.platform == "telegram",
+                       BRIDGE_EVENT.c.account_key == ACCT)
+                .order_by(BRIDGE_EVENT.c.seq)
+            )).scalars().all()
+        return [Envelope.from_fields(row["envelope"]) for row in rows]
 
     async def close(self) -> None:
         for task in self.tasks:
@@ -166,18 +171,33 @@ class World:
             await client.close()
         for bridge in self.bridges:
             await bridge.close()
-            await bridge.redis.aclose()
             await bridge.store._engine.dispose()
+        await self.intake_engine.dispose()
 
 
 @pytest.fixture
-async def world(clean_pg_url, redis_client, tmp_path, aiohttp_server):
+async def world(clean_pg_url, tmp_path, aiohttp_server):
     fake = FakeBotApi(token=TOKEN, bot_id=BOT_ID)
     for chat in CHATS.values():
         fake.add_chat(chat, topics={77} if chat["id"] == FORUM else ())
     fake.opened_private.discard(STRANGER)
     server = await aiohttp_server(fake.app())
-    w = World(tmp_path, redis_client, clean_pg_url, fake, str(server.make_url("")).rstrip("/"))
+    intake_engine = create_async_engine(clean_pg_url)
+    intake_store = SqlBridgeStore(intake_engine)
+    reg = ServiceRegistration(
+        name="telegram-bridge", contracts=frozenset({ContractName.INTAKE}),
+        kinds=frozenset({"intake.event"}), sources=frozenset({"telegram"}),
+        platform_account=f"telegram:{ACCT}")
+    door = build_private_door(
+        routes=(), metrics=Metrics(), token="",
+        operations=private_operations(SimpleNamespace(bridge_runtime=SimpleNamespace(
+            store=intake_store))),
+        services=Services([(reg, INTAKE_RECOGNISER)]))
+    intake_server = await aiohttp_server(door)
+    w = World(tmp_path, clean_pg_url, fake,
+              str(server.make_url("")).rstrip("/"),
+              str(intake_server.make_url("")).rstrip("/"),
+              intake_engine)
     try:
         yield w
     finally:
@@ -476,40 +496,28 @@ async def test_an_update_numbered_lower_after_a_quiet_week_is_still_captured(wor
 async def test_admitted_messages_survive_a_bridge_restart_and_an_app_restart(world):
     uid = world.fake.push(message=_message(GROUP, "kept across restarts"))
     first = world.bridge()
-    task = world.run(first.capture())  # no publisher: the bridge stops before it enqueues
+    task = world.run(first.capture())  # no publisher: the bridge stops before it hands over
     await _confirmed_past(world, uid)
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
     await first.close()
     assert await world.stream() == []
-    second = world.bridge()  # bridge restart: the journal is replayed into the queue
+    second = world.bridge()  # bridge restart: the journal is replayed into Nora's intake
     world.run(second.publish())
     await _handed_over(second)
-    stream = f"nq:in:telegram:{ACCT}"
-    await ensure_group(world.redis, stream)
-    delivered = await world.redis.xreadgroup(CONSUMER_GROUP, "app-that-died", {stream: ">"})
-    assert delivered, "the app read the entry and died before acknowledging it"
+    # App restart: a fresh SqlBridgeStore sees the durable event and claimable ingest work.
     store = SqlBridgeStore(create_async_engine(world.database_url))
-    reader = StreamReader(platform="telegram", account_key=ACCT, redis=world.redis,
-                          store=store)
-    reading = world.run(reader.run())  # app restart: the existing recovery reclaims it
-
-    async def registered() -> int:
+    try:
         async with store._engine.begin() as conn:
-            return (await conn.execute(sa.select(sa.func.count()).select_from(BRIDGE_EVENT)
-                                       .where(BRIDGE_EVENT.c.platform == "telegram"))
-                    ).scalar_one()
-
-    end = asyncio.get_running_loop().time() + 8
-    while await registered() != 1:
-        assert asyncio.get_running_loop().time() < end, "never registered"
-        await asyncio.sleep(0.05)
-    reader.stop()
-    reading.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await reading
-    await store._engine.dispose()
+            count = (await conn.execute(sa.select(sa.func.count()).select_from(BRIDGE_EVENT)
+                                        .where(BRIDGE_EVENT.c.platform == "telegram"))
+                     ).scalar_one()
+        assert count == 1
+        claimed = await store.claim_next(owner="app-after-restart", lease_seconds=60)
+        assert claimed is not None and claimed.platform == "telegram" and claimed.kind == "ingest"
+    finally:
+        await store._engine.dispose()
 
 
 async def test_a_groups_title_is_read_and_its_members_never_are(world):

@@ -1,29 +1,6 @@
-"""Bridge queue observability — the wired half: real Redis, real Postgres,
-the disposable collector fixture, read back FROM Jaeger and the synthetic
+"""Bridge queue observability — real Postgres, Nora private door intake,
+and the disposable collector fixture, read back FROM Jaeger and the synthetic
 Langfuse sink.
-
-What this file deliberately does NOT claim: the queue runtime callsites
-(`StreamProducer.enqueue`, the reader/claim loop, `WorkRunner`, the action
-seam) belong to the sibling implementation and are wired by the parent lead
-after this patch lands. Here the LIFECYCLE is driven at the same Redis and
-Postgres primitives those callsites will use — XADD / XREADGROUP / XAUTOCLAIM
-/ XACK and the `bridge_work` / `bridge_action` columns — so every helper is
-proven against the real wire without pretending the app already emits it.
-
-`redis` is not a dependency of THIS worktree — it arrives with the sibling's
-queue runtime and `pyproject.toml` is outside this patch's allowed paths —
-so `_MiniRedis` below is a minimal RESP client returning the redis-py
-response shapes the inspector's injected client documents. It talks the real
-wire protocol to a real server: every semantic under test (last-delivered,
-the PEL, XAUTOCLAIM) is the server's own, not a fake's answer.
-`test_real_redis_client_shapes_the_contract` runs the same inspector against
-the REAL `redis.asyncio` client (importorskip; `uv run --with redis`) to
-prove the shapes match.
-
-Same for the DDL: `0141_bridge_inbox` is the sibling's migration, so the
-`bridge_work`/`bridge_action` tables are created here with the columns the
-queries actually touch — the real types and fenced-update semantics, without
-the FK machinery nothing under test reads.
 """
 
 from __future__ import annotations
@@ -35,15 +12,22 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from aiohttp.test_utils import TestClient, TestServer
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from nora.app.api import build_private_door, private_operations
+from nora.domain.api import ContractName, ServiceRegistration
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.schema import BRIDGE_EVENT
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
-from nora.platform.bridge.inspection import CONSUMER_GROUP, QueueInspector
-from nora.web.v1.services import Services
-from scripts.ci_images import image_for_ci
+from nora.platform.bridge.inspection import QueueInspector
+from nora.platform.bridge.intake import IntakeSettings
+from nora.web.v1.services import Services, issue_service_credential
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "deploy" / "otel-queue-fixture"
@@ -51,7 +35,6 @@ SERVICE = "nora-bridge-observability-test"
 JAEGER = "http://localhost:16686"
 SINK = "http://localhost:5318"
 PLATFORM = "signal"
-STREAM = "nq:in:signal:synthetic-obs-test"
 
 
 # ---------------------------------------------------------------------------
@@ -156,188 +139,7 @@ def _trace_id_of(span) -> str:
 
 
 # ---------------------------------------------------------------------------
-# A minimal RESP client — the redis-py SHAPES on the real wire
-# ---------------------------------------------------------------------------
-
-class _RespError(Exception):
-    pass
-
-
-def _enc_cmd(args: list) -> bytes:
-    out = [f"*{len(args)}\r\n".encode()]
-    for a in args:
-        b = a if isinstance(a, bytes) else str(a).encode()
-        out += [f"${len(b)}\r\n".encode(), b, b"\r\n"]
-    return b"".join(out)
-
-
-async def _read_reply(reader: asyncio.StreamReader):
-    line = await reader.readline()
-    tag, rest = line[:1], line[1:-2]
-    if tag == b"+":
-        return rest
-    if tag == b"-":
-        raise _RespError(rest.decode())
-    if tag == b":":
-        return int(rest)
-    if tag == b"$":
-        n = int(rest)
-        if n == -1:
-            return None
-        return (await reader.readexactly(n + 2))[:-2]
-    if tag == b"*":
-        n = int(rest)
-        return None if n == -1 else [
-            await _read_reply(reader) for _ in range(n)]
-    raise _RespError(f"unknown reply tag {tag!r}")
-
-
-def _d(v):
-    return v.decode() if isinstance(v, (bytes, bytearray)) else v
-
-
-def _pairs(raw: list) -> dict:
-    """A flat k,v RESP array → a str dict (redis-py's HGETALL/XINFO shape)."""
-    it = iter(raw)
-    return {_d(k): _d(v) for k, v in zip(it, it, strict=False)}
-
-
-def _entries(raw: list) -> list[tuple[str, dict]]:
-    return [(_d(eid), _pairs(fields)) for eid, fields in raw]
-
-
-class _MiniRedis:
-    """The slice of `redis.asyncio.Redis` the inspector and the lifecycle
-    callsites consume — returned in redis-py's response shapes so the injected
-    collaborator contract is the real one, exercised on the real wire."""
-
-    def __init__(self, host: str, port: int) -> None:
-        self._host, self._port = host, port
-
-    async def connect(self) -> None:
-        self._reader, self._writer = await asyncio.open_connection(
-            self._host, self._port)
-
-    async def close(self) -> None:
-        self._writer.close()
-
-    async def call(self, *args):
-        self._writer.write(_enc_cmd(list(args)))
-        await self._writer.drain()
-        return await _read_reply(self._reader)
-
-    async def xadd(self, stream: str, fields: dict,
-                   entry_id: str = "*") -> str:
-        flat = [x for kv in fields.items() for x in kv]
-        return _d(await self.call("XADD", stream, entry_id, *flat))
-
-    async def xgroup_create(self, stream: str, group: str,
-                            entry_id: str = "0-0") -> None:
-        await self.call("XGROUP", "CREATE", stream, group, entry_id)
-
-    async def xreadgroup(self, group: str, consumer: str,
-                       streams: dict, count: int = 10,
-                       block_ms: int | None = None):
-        args = ["XREADGROUP", "GROUP", group, consumer, "COUNT", count]
-        if block_ms is not None:
-            args += ["BLOCK", block_ms]
-        args += ["STREAMS", *streams.keys(), *streams.values()]
-        raw = await self.call(*args)
-        if not raw:
-            return []
-        return [(_d(name), _entries(items)) for name, items in raw]
-
-    async def xautoclaim(self, stream: str, group: str, consumer: str,
-                         min_idle_ms: int, start: str, count: int = 10):
-        raw = await self.call("XAUTOCLAIM", stream, group, consumer,
-                              min_idle_ms, start, "COUNT", count)
-        next_start = _d(raw[0])
-        claimed = _entries(raw[1])
-        deleted = [_d(d) for d in (raw[2] or [])] if len(raw) > 2 else []
-        return next_start, claimed, deleted
-
-    async def xack(self, stream: str, group: str, *ids: str) -> int:
-        return int(await self.call("XACK", stream, group, *ids))
-
-    async def xlen(self, stream: str) -> int:
-        return int(await self.call("XLEN", stream))
-
-    async def xrange(self, stream: str, min: str, max: str,
-                     count: int | None = None):
-        args = ["XRANGE", stream, min, max]
-        if count:
-            args += ["COUNT", count]
-        return _entries(await self.call(*args))
-
-    async def xpending(self, stream: str, group: str) -> dict:
-        raw = await self.call("XPENDING", stream, group)
-        n, lo, hi, consumers = raw
-        return {"pending": int(n),
-                "min": _d(lo) if lo else None,
-                "max": _d(hi) if hi else None,
-                "consumers": [{"name": _d(c[0]), "pending": int(c[1])}
-                              for c in (consumers or [])]}
-
-    async def xpending_range(self, stream: str, group: str,
-                             min: str = "-", max: str = "+",
-                             count: int | None = None) -> list[dict]:
-        # the extended form's count is POSITIONAL — `start end count`,
-        # there is no COUNT keyword (same shape redis-py emits)
-        args = ["XPENDING", stream, group, min, max]
-        if count:
-            args.append(count)
-        raw = await self.call(*args)
-        return [{"message_id": _d(r[0]), "consumer": _d(r[1]),
-                 "time_since_delivered": int(r[2]),
-                 "times_delivered": int(r[3])} for r in raw]
-
-    async def xinfo_groups(self, stream: str) -> list[dict]:
-        raw = await self.call("XINFO", "GROUPS", stream)
-        return [_pairs(g) for g in raw]
-
-    async def time(self) -> tuple[int, int]:
-        secs, micros = await self.call("TIME")
-        return int(_d(secs)), int(_d(micros))
-
-
-class _OneStreamDies(_MiniRedis):
-    """The fault injector — ONE named stream fails, the rest behave: this is
-    what a `partial` read is made of."""
-
-    def __init__(self, *a, doomed: str, **kw):
-        super().__init__(*a, **kw)
-        self._doomed = doomed
-
-    async def xinfo_groups(self, stream: str) -> list[dict]:
-        if stream == self._doomed:
-            raise _RespError("ERR socket closed mid-read")
-        return await super().xinfo_groups(stream)
-
-
-@pytest.fixture(scope="module")
-def redis_server():
-    """REAL Redis in a container — the same image the sibling compose pins
-    (`redis:7.4-alpine`, deploy/docker-compose.yml there)."""
-    from testcontainers.core.container import DockerContainer
-    from testcontainers.core.waiting_utils import wait_for_logs
-
-    container = DockerContainer(image_for_ci("redis:7.4-alpine")).with_exposed_ports(6379)
-    with container:
-        wait_for_logs(container, "Ready to accept connections")
-        yield (container.get_container_host_ip(),
-               int(container.get_exposed_port(6379)))
-
-
-@pytest.fixture
-async def redis_client(redis_server):
-    client = _MiniRedis(*redis_server)
-    await client.connect()
-    yield client
-    await client.close()
-
-
-# ---------------------------------------------------------------------------
-# The durable side — real Postgres, the 0141 columns the queries touch
+# The durable side — real Postgres
 # ---------------------------------------------------------------------------
 
 _BRIDGE_DDL = """
@@ -413,41 +215,21 @@ async def _insert_work(engine, *, platform=PLATFORM, kind="turn",
     return int(row[0])
 
 
-# Enqueue → attempt A → reclaim B → deliver → ACK, read back as one trace from Jaeger.
+# Capture → attempt A → reclaim B → deliver, read back as one trace from Jaeger.
 
 class TestLinkedLifecycle:
-    async def test_enqueue_reclaim_ack_exports_one_trace(
-            self, otlp, redis_client, engine):
-        metrics = Metrics()
-        queued_ms = _now_ms()
-
-        # ① Enqueue while the app is absent — the stream exists before any
-        # group does, which is what "durable across a release gap" means.
+    async def test_capture_reclaim_deliver_exports_one_trace(self, otlp, engine):
+        metrics, queued_ms = Metrics(), _now_ms()
         with bt.producer_span(PLATFORM, event_id="ev-t1") as carrier:
             envelope = {"id": "ev-t1", "trace": dict(carrier)}
-            stream_id = await redis_client.xadd(
-                STREAM, {"env": json.dumps(envelope)})
-        bt.lifecycle(metrics, "enqueued", platform=PLATFORM,
-                     event_id="ev-t1", stream_id=stream_id,
-                     queued_ms=queued_ms)
-        producer_ctx = bt.remote_context(carrier["traceparent"],
-                                         carrier.get("tracestate"))
+        bt.lifecycle(metrics, "enqueued", platform=PLATFORM, event_id="ev-t1", queued_ms=queued_ms)
+        producer_ctx = bt.remote_context(carrier["traceparent"], carrier.get("tracestate"))
         producer_trace = carrier["traceparent"].split("-")[1]
+        producer_back = bt.remote_context(
+            envelope["trace"]["traceparent"], envelope["trace"].get("tracestate"))
+        assert producer_back is not None and producer_back.trace_id == producer_ctx.trace_id
 
-        # The app arrives: group created AFTER the entry existed.
-        await redis_client.xgroup_create(STREAM, CONSUMER_GROUP)
-        entries = await redis_client.xreadgroup(
-            CONSUMER_GROUP, "c-1", {STREAM: ">"}, count=1)
-        assert entries[0][1][0][0] == stream_id
-        env_back = json.loads(entries[0][1][0][1]["env"])
-        producer_back = bt.remote_context(env_back["trace"]["traceparent"],
-                                          env_back["trace"].get("tracestate"))
-        assert producer_back is not None
-        assert producer_back.trace_id == producer_ctx.trace_id
-
-        # ② Attempt A registers durable work and persists its span ref BEFORE
-        # running — a later reclaim can link to it even though A never
-        # finished.
+        # Attempt A registers durable work and persists its span ref BEFORE running.
         work_id = await _insert_work(engine, state="running", generation=1)
         with bt.attempt_span(
             platform=PLATFORM, work_kind="turn", event_id="ev-t1",
@@ -459,84 +241,56 @@ class TestLinkedLifecycle:
                 generation=1, attempt_id=bt.attempt_identity(work_id, 1),
                 ref=bt.span_ref(sp_a), started_ms=_now_ms())
             assert await bt.record_attempt_started(
-                engine, work_id=work_id, generation=1,
-                record=rec_a) == "written"
+                engine, work_id=work_id, generation=1, record=rec_a) == "written"
         attempt_a_trace = _trace_id_of(sp_a)
-        bt.lifecycle(metrics, "attempt_started", platform=PLATFORM,
-                     event_id="ev-t1",
-                     attempt_id=bt.attempt_identity(work_id, 1),
-                     ordinal=1)
+        bt.lifecycle(metrics, "attempt_started", platform=PLATFORM, event_id="ev-t1",
+                     attempt_id=bt.attempt_identity(work_id, 1), ordinal=1)
 
-        # A dies mid-attempt: no finish write, no ACK. The row reads back its
-        # own telemetry_last_attempt — the reclaim's link target.
         async with engine.connect() as conn:
             result = (await conn.execute(sa.text(
-                "SELECT result FROM bridge_work WHERE id = :i"),
-                {"i": work_id})).scalar_one()
+                "SELECT result FROM bridge_work WHERE id = :i"), {"i": work_id})).scalar_one()
         prev = bt.last_attempt(result)
         assert prev and prev["attempt_id"] == f"w-{work_id}:1"
 
-        # ③ Reclaim to B — XAUTOCLAIM hands the SAME entry to a new owner;
-        # the generation fence moves with it.
-        _next, claimed, _ = await redis_client.xautoclaim(
-            STREAM, CONSUMER_GROUP, "c-2", 0, "0-0", count=1)
-        assert claimed and claimed[0][0] == stream_id
+        # Reclaim to B under bumped generation fence.
         await _bump_generation(engine, work_id=work_id, generation=2)
         with bt.attempt_span(
             platform=PLATFORM, work_kind="turn", event_id="ev-t1",
             attempt_id=bt.attempt_identity(work_id, 2), generation=2,
-            producer=producer_back,
-            previous_attempt=bt.attempt_link(prev),
+            producer=producer_back, previous_attempt=bt.attempt_link(prev),
             queue_wait_ms=_now_ms() - queued_ms,
         ) as sp_b:
             rec_b = bt.attempt_record(
                 generation=2, attempt_id=bt.attempt_identity(work_id, 2),
                 ref=bt.span_ref(sp_b), started_ms=_now_ms())
             assert await bt.record_attempt_started(
-                engine, work_id=work_id, generation=2,
-                record=rec_b) == "written"
-            with bt.operation_span(
-                    "deliver", platform=PLATFORM,
-                    action_id="act-t1", event_id="ev-t1"):
+                engine, work_id=work_id, generation=2, record=rec_b) == "written"
+            with bt.operation_span("deliver", platform=PLATFORM, action_id="act-t1",
+                                   event_id="ev-t1"):
                 bt.lifecycle(metrics, "delivery_started", platform=PLATFORM,
                              event_id="ev-t1", action_id="act-t1")
                 bt.lifecycle(metrics, "delivery_confirmed", platform=PLATFORM,
                              event_id="ev-t1", action_id="act-t1")
-                bt.action_metrics(metrics, platform=PLATFORM,
-                                  op="message_send", outcome="confirmed")
-            # the durable finish carries the completed attempt record in the
-            # same fenced write
+                bt.action_metrics(metrics, platform=PLATFORM, op="message_send",
+                                  outcome="confirmed")
             finished = bt.attempt_finished_fields(
-                2, record=rec_b, outcome="done",
-                finished_ms=_now_ms())
+                2, record=rec_b, outcome="done", finished_ms=_now_ms())
             async with engine.begin() as conn:
                 res = await conn.execute(sa.text(
-                    "UPDATE bridge_work SET state='done',"
-                    " result = result || CAST(:p AS jsonb),"
+                    "UPDATE bridge_work SET state='done', result = result || CAST(:p AS jsonb),"
                     " completed_at = now(), updated_at = now()"
                     " WHERE id = :i AND generation = 2"),
                     {"p": json.dumps(finished), "i": work_id})
                 assert res.rowcount == 1
-            bt.attempt_metrics(metrics, platform=PLATFORM, kind="turn",
-                               outcome="done", duration_ms=12.0)
-            bt.observe_queue_wait(metrics, platform=PLATFORM,
-                                  wait_ms=_now_ms() - queued_ms)
-            bt.lifecycle(metrics, "completed", platform=PLATFORM,
-                         event_id="ev-t1",
+            bt.attempt_metrics(metrics, platform=PLATFORM, kind="turn", outcome="done",
+                               duration_ms=12.0)
+            bt.observe_queue_wait(metrics, platform=PLATFORM, wait_ms=_now_ms() - queued_ms)
+            bt.lifecycle(metrics, "completed", platform=PLATFORM, event_id="ev-t1",
                          attempt_id=bt.attempt_identity(work_id, 2))
-        # ④ ACK after the durable commit
-        with bt.operation_span("ack", platform=PLATFORM,
-                               parent=bt.attempt_link(rec_b),
-                               event_id="ev-t1") as sp_ack:
-            assert await redis_client.xack(
-                STREAM, CONSUMER_GROUP, stream_id) == 1
-        bt.lifecycle(metrics, "acked", platform=PLATFORM,
-                     event_id="ev-t1", stream_id=stream_id)
         otlp.force_flush()
 
-        # ----- Jaeger readback: the acceptance is the exported documents ----
-        assert {attempt_a_trace, _trace_id_of(sp_b), _trace_id_of(sp_ack)} == {producer_trace}
-        by_id = {s["spanID"]: s for s in _jaeger_trace(producer_trace, spans=5)["spans"]}
+        assert {attempt_a_trace, _trace_id_of(sp_b)} == {producer_trace}
+        by_id = {s["spanID"]: s for s in _jaeger_trace(producer_trace, spans=4)["spans"]}
 
         def above(span):
             return next((r["spanID"] for r in span["references"]
@@ -548,20 +302,16 @@ class TestLinkedLifecycle:
         assert above(by_id[first]) == above(by_id[second]) == captured
         assert ("FOLLOWS_FROM", first) in {
             (r["refType"], r["spanID"]) for r in by_id[second]["references"]}
-        under = {span["operationName"] for span in by_id.values() if above(span) == second}
-        assert {"queue.deliver", "queue.ack"} <= under
+        assert "queue.deliver" in {
+            span["operationName"] for span in by_id.values() if above(span) == second}
         tags = {t["key"]: t["value"] for t in by_id[second]["tags"]}
         assert tags["nora.bridge.attempt_id"] == f"w-{work_id}:2"
         assert tags["nora.bridge.generation"] == 2
         assert tags["nora.bridge.event_id"] == "ev-t1"
         assert tags["nora.bridge.queue_wait_ms"] >= 0
-
-        # every exported queue attribute is the allowlisted vocabulary — the
-        # envelope's private fields (sender, body) never crossed
         for s in by_id.values():
             for t in s["tags"]:
-                assert t["key"].startswith("nora.") or t["key"].startswith(
-                    ("otel.", "span.", "internal.")), t["key"]
+                assert t["key"].startswith(("nora.", "otel.", "span.", "internal.")), t["key"]
                 assert "synthetic-sender" not in str(t["value"])
 
     async def test_generation_trace_is_sink_positive_control_and_queue_is_not(
@@ -687,7 +437,7 @@ class TestLinkedLifecycle:
             producer=None, previous_attempt=None,
         ) as sp:
             raise RuntimeError(
-                f"redis auth {planted} https://u:p@internal/path "
+                f"intake auth {planted} https://u:p@internal/path "
                 "sender +15550100 body='hi there'")
         tid = _trace_id_of(sp)
         otlp.force_flush()
@@ -709,121 +459,11 @@ async def _bump_generation(engine, *, work_id: int, generation: int) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Inspection: waiting ≠ XLEN, pending is the PEL, failure is unavailable
+# Inspection: Postgres depth, nothing_found vs unavailable
 # ---------------------------------------------------------------------------
 
 class TestInspection:
-    @pytest.mark.parametrize("kind", ["waiting", "pending"])
-    async def test_age_gauge_clears_after_a_measured_drain(
-            self, redis_client, kind):
-        stream = f"nq:in:signal:age-drain-{kind}"
-        entry = await redis_client.xadd(stream, {"env": "{}"})
-        if kind == "pending":
-            await redis_client.xgroup_create(stream, CONSUMER_GROUP)
-            await redis_client.xreadgroup(
-                CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
-        await asyncio.sleep(0.03)
-        metrics = Metrics()
-        inspector = QueueInspector(redis_client, metrics=metrics)
-        measured = await inspector.inspect([stream], platform=PLATFORM)
-        assert measured.status == "ok"
-        metric = f"nora_bridge_queue_{kind}_oldest_seconds"
-        assert metrics.get(metric, platform=PLATFORM) > 0
-        if kind == "waiting":
-            await redis_client.xgroup_create(stream, CONSUMER_GROUP)
-            await redis_client.xreadgroup(
-                CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
-        await redis_client.xack(stream, CONSUMER_GROUP, entry)
-        empty = await inspector.inspect([stream], platform=PLATFORM)
-        assert empty.status == "nothing_found"
-        assert metrics.get(metric, platform=PLATFORM) == 0
-
-    async def test_waiting_is_never_delivered_not_stream_length(
-            self, redis_client):
-        stream = "nq:in:signal:obs-inspect"
-        for i in range(3):
-            await redis_client.xadd(stream, {"env": json.dumps({"i": i})})
-        metrics = Metrics()
-        insp = QueueInspector(redis_client, metrics=metrics)
-
-        # the group does not exist yet: every entry waits (not "checked 0
-        # with entries present")
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.status == "ok"
-        assert snap.waiting_entries == 3 and snap.pending_entries == 0
-        assert snap.waiting_oldest_ms is not None
-
-        # consume one: waiting drops, the PEL picks it up — disjoint sets
-        await redis_client.xgroup_create(stream, CONSUMER_GROUP)
-        got = await redis_client.xreadgroup(
-            CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
-        assert len(got[0][1]) == 1
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.waiting_entries == 2 and snap.pending_entries == 1
-        assert snap.pending_oldest_ms is not None
-        # and the stream LENGTH is 3 — the number XLEN would have told: the
-        # assertion exists to prove waiting isn't it.
-        assert await redis_client.xlen(stream) == 3
-
-        # ACK it: PEL drains; waiting unchanged
-        await redis_client.xack(stream, CONSUMER_GROUP, got[0][1][0][0])
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.waiting_entries == 2 and snap.pending_entries == 0
-        # gauges were written for a real read (the positive control for the
-        # unavailable test below)
-        assert metrics.get("nora_bridge_queue_waiting_entries",
-                           platform=PLATFORM) == 2
-
-    async def test_unavailable_is_not_zero(self, redis_server):
-        host, port = redis_server
-        dead = _MiniRedis(host, port)
-        await dead.connect()
-        await dead.close()                    # dead wire
-        metrics = Metrics()
-        insp = QueueInspector(dead, metrics=metrics)
-        snap = await insp.inspect(["nq:in:signal:dead"], platform=PLATFORM)
-        assert snap.status == "unavailable"
-        assert snap.waiting_entries is None and snap.pending_entries is None
-        # a failed read publishes NO backlog sample — and the inspection
-        # itself is what got counted
-        assert metrics.get("nora_bridge_inspections_total",
-                           platform=PLATFORM, result="unavailable") == 1
-        assert metrics.get("nora_bridge_queue_waiting_entries",
-                           platform=PLATFORM) == 0
-
-    async def test_degraded_read_is_unavailable_with_sections_kept(
-            self, redis_server):
-        """[healthy, failed] must NOT publish a fresh-0 aggregate or the
-        healthy half's 1 as the whole — the aggregate is unmeasurable, so
-        `unavailable` + `partial`, sections retained, no gauge."""
-        host, port = redis_server
-        stream_ok, stream_dead = "nq:in:signal:ok", "nq:in:signal:dead"
-        client = _OneStreamDies(host, port, doomed=stream_dead)
-        await client.connect()
-        await client.xadd(stream_ok, {"env": "{}"})
-        metrics = Metrics()
-        insp = QueueInspector(client, metrics=metrics)
-        snap = await insp.inspect([stream_ok, stream_dead],
-                                  platform=PLATFORM)
-        assert snap.status == "unavailable"     # not a fourth result
-        assert snap.partial is True             # ... but something measured
-        assert snap.waiting_entries is None     # no fresh-0 / lower bound
-        assert snap.pending_entries is None
-        # the section that DID measure stays visible — explicitly, in the
-        # per-stream snapshots, never silently summed
-        ok_snap = next(s for s in snap.streams if s.stream == stream_ok)
-        assert ok_snap.waiting == 1
-        assert next(s for s in snap.streams
-                    if s.stream == stream_dead).error
-        # no aggregate gauge — the counter records the inspection itself
-        assert metrics.get("nora_bridge_queue_waiting_entries",
-                           platform=PLATFORM) == 0
-        assert metrics.get("nora_bridge_inspections_total",
-                           platform=PLATFORM, result="unavailable") == 1
-        await client.close()
-
-    async def test_db_depth_deferred_retained_uncertain(
-            self, redis_client, engine):
+    async def test_db_depth_deferred_retained_uncertain(self, engine):
         for state, offset in (("pending", -50), ("retryable_failure", 30_000),
                               ("failed_retained", 0), ("done", 0),
                               ("uncertain", 0)):
@@ -837,8 +477,8 @@ class TestInspection:
                 " 'message_send', '{}'::jsonb, 'h-u1', 'uncertain')"),
                 {"p": PLATFORM})
         metrics = Metrics()
-        insp = QueueInspector(redis_client, engine=engine, metrics=metrics)
-        snap = await insp.inspect([], platform=PLATFORM)
+        insp = QueueInspector(engine=engine, metrics=metrics)
+        snap = await insp.inspect(PLATFORM)
         assert snap.status == "ok"
         assert snap.deferred == {"pending": 1, "retryable_failure": 1}
         assert snap.retained == {"failed_retained": 1, "uncertain": 1}
@@ -857,7 +497,7 @@ class TestInspection:
             await conn.execute(sa.text(
                 "UPDATE bridge_action SET state='confirmed' WHERE platform=:p"),
                 {"p": PLATFORM})
-        empty = await insp.inspect([], platform=PLATFORM)
+        empty = await insp.inspect(PLATFORM)
         assert empty.status == "nothing_found"
         assert metrics.get("nora_bridge_deferred_work_entries",
                            platform=PLATFORM, state="pending") == 0
@@ -866,33 +506,27 @@ class TestInspection:
         assert metrics.get("nora_bridge_retained_actions",
                            platform=PLATFORM, state="uncertain") == 0
 
-    async def test_db_failure_marks_unavailable_not_empty(
-            self, redis_client, clean_pg_url):
-        from sqlalchemy.ext.asyncio import create_async_engine
+    async def test_db_failure_marks_unavailable_not_empty(self, clean_pg_url):
         bad = create_async_engine(
             clean_pg_url.replace("/t_", "/db_that_does_not_exist_"))
         metrics = Metrics()
-        insp = QueueInspector(redis_client, engine=bad, metrics=metrics)
-        await redis_client.xadd("nq:in:signal:dbf", {"env": "{}"})
-        snap = await insp.inspect(["nq:in:signal:dbf"], platform=PLATFORM)
-        assert snap.status == "unavailable"  # can't measure fully
-        assert snap.partial is True          # redis section DID measure
+        insp = QueueInspector(engine=bad, metrics=metrics)
+        snap = await insp.inspect(PLATFORM)
+        assert snap.status == "unavailable"
         assert snap.db_status == "unavailable"
-        assert snap.streams[0].waiting == 1  # retained, not summed
-        assert snap.waiting_entries is None
         assert snap.deferred == {}
+        assert metrics.get("nora_bridge_inspections_total",
+                           platform=PLATFORM, result="unavailable") == 1
         await bad.dispose()
 
-    async def test_nothing_found_is_a_checked_empty(self, redis_client,
-                                                    engine):
-        # every section measured, every obligation absent — checked-empty,
-        # not "we didn't look"
-        insp = QueueInspector(redis_client, engine=engine)
-        snap = await insp.inspect(["nq:in:signal:empty"], platform=PLATFORM)
+    async def test_nothing_found_is_a_checked_empty(self, engine):
+        # every obligation absent — checked-empty, not "we didn't look"
+        insp = QueueInspector(engine=engine)
+        snap = await insp.inspect(PLATFORM)
         assert snap.status == "nothing_found"
         assert snap.db_status == "ok"
         # positive control: a lone uncertain ACTION is an obligation — not
-        # nothing — even with empty streams and no work rows
+        # nothing — even with no work rows
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "INSERT INTO bridge_action (action_id, platform, account_key,"
@@ -900,77 +534,9 @@ class TestInspection:
                 " VALUES ('act-nf', :p, 'synthetic', 'work', 'w-x',"
                 " 'message_send', '{}'::jsonb, 'h-nf', 'uncertain')"),
                 {"p": PLATFORM})
-        snap = await insp.inspect(["nq:in:signal:empty"], platform=PLATFORM)
+        snap = await insp.inspect(PLATFORM)
         assert snap.status == "ok"
         assert snap.uncertain_actions == 1
-
-    async def test_pending_age_is_delivery_idle_not_enqueue_age(
-            self, redis_client):
-        """The PEL age is the server's IDLE evidence — time since last
-        DELIVERY. An entry enqueued an hour ago and delivered just now is a
-        fresh pending; enqueue-age would lie about it by 3.6e6 ms."""
-        stream = "nq:in:signal:obs-idle"
-        old_id = f"{_now_ms() - 3_600_000}-0"          # an hour-old entry id
-        await redis_client.xadd(stream, {"env": "{}"}, entry_id=old_id)
-        await redis_client.xgroup_create(stream, CONSUMER_GROUP)
-        got = await redis_client.xreadgroup(
-            CONSUMER_GROUP, "c-1", {stream: ">"}, count=1)
-        assert got[0][1][0][0] == old_id
-        insp = QueueInspector(redis_client)
-
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.pending_entries == 1
-        assert snap.pending_oldest_ms is not None
-        assert snap.pending_oldest_ms < 60_000   # idle ≈ now, not ~3_600_000
-
-        # an entry that has waited an hour since its delivery says so
-        await redis_client.call(
-            "XCLAIM", stream, CONSUMER_GROUP, "c-1", 0, old_id, "IDLE", 3_600_000)
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.pending_oldest_ms >= 3_600_000
-
-        # a RECLAIM is a new delivery — the idle clock restarts (the
-        # redelivery change the design measures against)
-        _n, claimed, _ = await redis_client.xautoclaim(
-            stream, CONSUMER_GROUP, "c-2", 0, "0-0", count=1)
-        assert claimed
-        snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.pending_oldest_ms < 3_600_000
-
-    async def test_real_redis_client_shapes_the_contract(
-            self, redis_server):
-        """The injected-client contract against the REAL `redis.asyncio`
-        client — same dict/bytes shapes `_MiniRedis` mirrors, same
-        `xpending_range` idle evidence. Runs under `uv run --with redis`;
-        skips where redis is not installed."""
-        aioredis = pytest.importorskip("redis.asyncio")
-        host, port = redis_server
-        client = aioredis.Redis(host=host, port=port)
-        try:
-            stream = "nq:in:signal:obs-real"
-            await client.xadd(stream, {"env": "{}"})
-            insp = QueueInspector(client)
-            snap = await insp.inspect([stream], platform=PLATFORM)
-            assert snap.status == "ok" and snap.waiting_entries == 1
-
-            await client.xgroup_create(stream, CONSUMER_GROUP, id="0")
-            got = await client.xreadgroup(CONSUMER_GROUP, "c-1",
-                                          {stream: ">"}, count=1)
-            assert got
-            snap = await insp.inspect([stream], platform=PLATFORM)
-            assert snap.waiting_entries == 0
-            assert snap.pending_entries == 1
-            assert snap.pending_oldest_ms is not None
-
-            # the raw extended-XPENDING callback dict the inspector reads —
-            # byte keys/values verified against the real client, not assumed
-            raw = await client.xpending_range(
-                stream, CONSUMER_GROUP, min="-", max="+", count=5)
-            assert isinstance(raw, list) and isinstance(raw[0], dict)
-            assert "time_since_delivered" in raw[0]
-            assert isinstance(raw[0]["message_id"], bytes)
-        finally:
-            await client.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -1098,23 +664,32 @@ def _obs_message():
 
 class TestRealCaptureBoundary:
     async def test_capture_freezes_context_then_publishes_in_its_trace(
-            self, otlp, redis_server, tmp_path):
-        """From `_capture_message` to a real Redis: the envelope names the exported capture
-        root, and the publish stands under it."""
-        import redis.asyncio as aioredis
-
+            self, otlp, clean_pg_url, tmp_path):
+        """From `_capture_message` to Nora's private door intake and real Postgres:
+        the envelope names the exported capture root, and the publish stands under it."""
         from nora.platform.bridge.envelope import Envelope
         from nora.platform.bridge.journal import Journal
-        from nora.platform.bridge.queue import StreamProducer
         from nora.platform.bridge.service import JournalCaptureSink, JournalPublisher
         from nora.platform.discord.bridge_app import DiscordBridge
 
-        host, port = redis_server
-        client = aioredis.Redis(host=host, port=port)
-        stream = f"{STREAM}:real-boundary"
+        cred, rec = issue_service_credential()
+        pg_engine = create_async_engine(clean_pg_url)
+        store = SqlBridgeStore(pg_engine)
+        reg = ServiceRegistration(
+            name="discord-bridge", contracts=frozenset({ContractName.INTAKE}),
+            kinds=frozenset({"intake.event"}), sources=frozenset({"discord"}),
+            platform_account="discord:obs-acct")
+        door = build_private_door(
+            routes=(), metrics=Metrics(), token="",
+            operations=private_operations(SimpleNamespace(bridge_runtime=SimpleNamespace(
+                store=store))),
+            services=Services([(reg, rec)]))
+        intake_client = TestClient(TestServer(door))
+        await intake_client.start_server()
         journal = Journal(tmp_path / "journal.jsonl")
         metrics = Metrics()
-        producer = StreamProducer(client, stream)
+        producer = IntakeSettings(
+            str(intake_client.make_url("")).rstrip("/"), cred).producer(tmp_path / "journal.jsonl")
         publisher = JournalPublisher(
             journal=journal, producer=producer, metrics=metrics)
         sink = JournalCaptureSink(
@@ -1130,19 +705,26 @@ class TestRealCaptureBoundary:
         try:
             await asyncio.sleep(0.05)  # what the journal holds at the start is a repeat
             await bridge._capture_message(_obs_message())
+            rows: list = []
             for _ in range(80):
-                if await client.xlen(stream):
+                async with pg_engine.connect() as conn:
+                    rows = (await conn.execute(
+                        sa.select(BRIDGE_EVENT.c.payload)
+                        .where(BRIDGE_EVENT.c.platform == "discord",
+                               BRIDGE_EVENT.c.account_key == "obs-acct")
+                    )).scalars().all()
+                if rows:
                     break
                 await asyncio.sleep(0.25)
-            entries = await client.xrange(stream, "-", "+")
         finally:
             publisher.stop()
             await asyncio.wait_for(task, timeout=10)
-            await client.aclose()
+            await producer.close()
+            await intake_client.close()
+            await pg_engine.dispose()
 
-        assert len(entries) == 1
-        _entry_id, fields = entries[0]
-        env_back = Envelope.from_fields(json.loads(fields[b"e"]))
+        assert len(rows) == 1
+        env_back = Envelope.from_fields(rows[0]["envelope"])
         carrier = env_back.trace
         cap_trace_id, cap_span_id = carrier["traceparent"].split("-")[1:3]
 

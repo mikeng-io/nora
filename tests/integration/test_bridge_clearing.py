@@ -46,7 +46,6 @@ from tests.integration.test_bridge_entry_smoke import (
     DISCORD_ENTRY,
     REPO_ROOT,
     _compose_run,
-    _redis_url,
     _write_config,
 )
 from tests.ports import lease_port
@@ -132,12 +131,12 @@ async def test_telegrams_bridge_clears(
 
 
 async def test_discords_bridge_clears(
-    clean_pg_url: str, _redis_container: Any, tmp_path: Path, example_config_path: Path,
+    clean_pg_url: str, tmp_path: Path, example_config_path: Path,
     refusing_discord: str,
 ) -> None:
     _write_config(example_config_path, tmp_path / "config.toml")
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
     env["DISCORD_API_BASE"] = refusing_discord
     old = _old(Path(env["NORA_BRIDGE_ATTACH_DIR"]) / "taken")

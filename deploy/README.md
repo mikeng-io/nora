@@ -12,7 +12,7 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | Scope | Source and owner | Entry point |
 |---|---|---|
 | Application | Generated `deployments` branch `compose.json` + `release.json`; installed Komodo Stack `nora-releases` | Ordinary release/image/poller flow; explicit maintenance uses the [Komodo procedure](komodo/README.md) |
-| Infrastructure: `redis`, `db`, `rustfs`, `embedder`, `firecrawl-*` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
+| Infrastructure: `db`, `rustfs`, `embedder`, `firecrawl-*` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
 | Telemetry-backend wiring | `compose.d/*.yaml` under the runtime root, installed by the backend's own repo (`nora-observability`) | Layered on by `scripts/secret_delivery.py`; nothing here names the backend |
 | Computer VM image and lifecycle | [`computer/`](computer/README.md), outside root Compose | `nora-computer` and its documented systemd lifecycle |
 | The web app and its API door | `x-nora-portal` in the root Compose file, in every release; the installed wrapper runs it while `[api.public]` is enabled | Its [guide](portal/README.md) |
@@ -152,7 +152,7 @@ The services keep no data between restarts and take no API key. They are in the
 
 ## Container-era sidecars in this tree
 
-The repo-root `docker-compose.yml` defines Redis, PostgreSQL, RustFS and embedder
+The repo-root `docker-compose.yml` defines PostgreSQL, RustFS and embedder
 infrastructure maintained from the persistent runtime root. Komodo owns
 application services through the generated `deployments` Compose manifest;
 their release images are built from subtrees here (`stt/`, `voice-sidecar/`, …).

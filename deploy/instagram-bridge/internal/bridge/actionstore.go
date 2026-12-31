@@ -364,6 +364,29 @@ func (s *ActionStore) get(ctx context.Context, q querier, actionID string) (*Act
 	return &r, nil
 }
 
+// UnfinishedSources returns the source_digest of every bridge_event for this platform and account
+// whose recording in Nora is not over.
+func (s *ActionStore) UnfinishedSources(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT source_digest FROM bridge_event
+		 WHERE platform=$1 AND account_key=$2
+		   AND state NOT IN ('done', 'intentional_skip', 'failed_retained', 'uncertain')`,
+		s.platform, s.accountKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var digest string
+		if err := rows.Scan(&digest); err != nil {
+			return nil, err
+		}
+		out[digest] = true
+	}
+	return out, rows.Err()
+}
+
 // MarkStarted moves prepared → started (CAS, tenant-scoped; a false return
 // means the row already moved on, which a caller treats as "do not
 // double-execute"). `messageID` is the pending outbound audit row the

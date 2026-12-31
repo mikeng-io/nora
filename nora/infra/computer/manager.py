@@ -432,17 +432,8 @@ class ScopeBrowserManager:
                 and owner.status == "running")
 
     async def _claim_maintenance(self, scope: str) -> ComputerTask | None:
-        """Skip cleanup unless the scope is verifiably idle so it cannot jump the FIFO."""
+        """Claim an idle scope atomically so cleanup never jumps the FIFO or races the runner."""
         if self._tasks is None or self._segments is None:
-            return None
-        try:
-            open_rows = await self._tasks.open_for_scope(scope, limit=20)
-        except Exception as exc:  # noqa: BLE001 - an unreadable owner store is never a quiet scope
-            log.warning("browser maintenance open-task lookup failed: %s", type(exc).__name__)
-            return None
-        if open_rows:
-            # Check running and queued work before inserting because cleanup behind either
-            # cannot become head in this pass.
             return None
         now = self._clock()
         row = ComputerTask(
@@ -451,20 +442,12 @@ class ScopeBrowserManager:
             created_at=now, updated_at=now,
             deadline_at=now + MAINTENANCE_LEASE)
         try:
-            await self._tasks.enqueue(row)
-            claimed = await self._tasks.try_claim_head(row.id, now=self._clock())
+            claimed, granted = await self._tasks.enqueue_and_try_claim(
+                row, now=now, queue_if_busy=False)
         except Exception as exc:  # noqa: BLE001 - the owner store is the boundary; it must answer
             log.warning("browser maintenance claim failed: %s", type(exc).__name__)
-            with contextlib.suppress(Exception):
-                await self._tasks.request_cancel(row.id, now=self._clock())
             return None
-        if claimed is None:
-            # A competitor's row landed between the read and the claim:
-            # close ours at once — a maintenance row never waits its turn.
-            with contextlib.suppress(Exception):
-                await self._tasks.request_cancel(row.id, now=self._clock())
-            return None
-        return claimed
+        return claimed if granted else None
 
     async def browser_stop(self, scope: str) -> bool:
         """Stop the browser under the scope's current or newly claimed owner.

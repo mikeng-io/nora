@@ -1,6 +1,6 @@
-"""Route declaration for the `system` `queues` collection: the platforms' inbound queues.
+"""Route declaration for the `system` `queues` collection: the platforms' durable work queues.
 
-One item per platform. A stream name carries the account, so it never leaves here."""
+One item per bridged platform."""
 
 from __future__ import annotations
 
@@ -31,18 +31,8 @@ _SOURCE = "bridge.queues"
 SectionState = Literal["ok", "unavailable"]
 
 
-class QueueInbound(BaseModel):
-    """The stream not yet taken into the store. Unmeasured values are null, never zero."""
-
-    state: SectionState
-    waiting: int | None = None
-    waiting_oldest_seconds: float | None = None
-    pending: int | None = None
-    pending_oldest_seconds: float | None = None
-
-
 class QueueWork(BaseModel):
-    """The durable obligations taken from the stream. Unmeasured values are null, never empty."""
+    """The durable obligations recorded in Postgres. Unmeasured values are null, never empty."""
 
     state: SectionState
     deferred: dict[str, int] | None = None
@@ -52,29 +42,10 @@ class QueueWork(BaseModel):
 
 
 class QueueItem(BaseModel):
-    """One platform's queue, in two sections measured apart."""
+    """One platform's durable work queue."""
 
     id: str
-    inbound: QueueInbound
     work: QueueWork
-
-
-def _seconds(millis: int | None) -> float | None:
-    return None if millis is None else millis / 1000
-
-
-def _inbound(inspection: QueueInspection) -> QueueInbound:
-    # One stream per inspection. A torn or capped scan is a lower bound, so it is not a count.
-    stream = inspection.streams[0]
-    if stream.error or not stream.coherent or stream.truncated:
-        return QueueInbound(state="unavailable")
-    return QueueInbound(
-        state="ok",
-        waiting=stream.waiting,
-        waiting_oldest_seconds=_seconds(stream.waiting_oldest_ms),
-        pending=stream.pending,
-        pending_oldest_seconds=_seconds(stream.pending_oldest_ms),
-    )
 
 
 def _work(inspection: QueueInspection) -> QueueWork:
@@ -90,11 +61,9 @@ def _work(inspection: QueueInspection) -> QueueWork:
 
 
 def _unmeasured(item: QueueItem) -> tuple[str, ...]:
-    return tuple(
-        f"{_SOURCE}.{item.id}.{name}"
-        for name, section in (("inbound", item.inbound), ("work", item.work))
-        if section.state == "unavailable"
-    )
+    if item.work.state == "unavailable":
+        return (f"{_SOURCE}.{item.id}.work",)
+    return ()
 
 
 def queues_route(
@@ -107,8 +76,8 @@ def queues_route(
         observed_at = clock()
         inspected = await runtime.inspect_queues()
         items = tuple(
-            QueueItem(id=platform, inbound=_inbound(found), work=_work(found))
-            for platform, _stream, found in sorted(inspected or (), key=lambda row: row[0])
+            QueueItem(id=platform, work=_work(found))
+            for platform, found in sorted(inspected or (), key=lambda row: row[0])
         )
         return observed_at, items
 
@@ -121,7 +90,7 @@ def queues_route(
     async def _list_queues(_request: ReadRequest) -> Read[Page[QueueItem]]:
         observed_at, items = await _measure()
         failed = tuple(name for item in items for name in _unmeasured(item))
-        if len(failed) == 2 * len(items):  # nothing measured anywhere, or nothing to measure
+        if len(failed) == len(items):  # nothing measured anywhere, or nothing to measure
             return _unavailable(observed_at, failed or (_SOURCE,))
         return Read(
             outcome=ReadOutcome.OK,
@@ -141,19 +110,19 @@ def queues_route(
                 source=_SOURCE, scope=_INSTALLATION_SCOPE,
             )
         failed = _unmeasured(item)
-        if len(failed) == 2:
+        if failed:
             return _unavailable(observed_at, failed)
         return Read(
             outcome=ReadOutcome.OK, payload=item, observed_at=observed_at,
             source=_SOURCE, scope=_INSTALLATION_SCOPE,
-            failed_sources=failed, complete=not failed,
+            failed_sources=failed, complete=True,
         )
 
     return CollectionRoute(
         contract=ContractName.SYSTEM,
         collection="queues",
         stable_name="queues",
-        summary="List each platform's queue, with what came in and what is being worked on.",
+        summary="List each bridged platform's durable work queue.",
         item_type=QueueItem,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=_list_queues,

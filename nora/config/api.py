@@ -259,7 +259,10 @@ class ApiConfig(BaseModel):
         except ValueError as exc:
             raise ValueError(f"[api.notifications] {settings.private_key_env}: {exc}") from None
 
-    def check_secrets(self, credentials: Mapping[str, str], *, starting: bool = False) -> None:
+    def check_secrets(
+        self, credentials: Mapping[str, str], *, starting: bool = False,
+        extra_registrations: tuple[tuple[ServiceRegistration, str], ...] = (),
+    ) -> None:
         """Refuse an operator token in a service credential's form, and each recogniser
         `recognise_services` refuses; no message names a value. A key notices cannot be signed
         with is refused too, except by a Nora that is `starting`: she runs without them."""
@@ -269,7 +272,7 @@ class ApiConfig(BaseModel):
             raise ValueError(f"{OPERATOR_TOKEN_NAME} has the form of a service credential; "
                              "give the operator a token of its own")
         recognise_services((registration, credentials.get(env, ""))
-                           for registration, env in self.registrations())
+                           for registration, env in (*self.registrations(), *extra_registrations))
 
     def named_apps(self) -> tuple[App, ...]:
         """The apps the installation names."""

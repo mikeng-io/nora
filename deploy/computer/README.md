@@ -440,7 +440,6 @@ state_dir = "/app/state"
 [computer.scoped]
 enabled = true
 registry = "/app/scope-endpoints"
-redis_url_env = "NORA_COMPUTER_REDIS_URL"
 browser_idle_seconds = 600
 browser_sweep_seconds = 30
 
@@ -466,9 +465,9 @@ separate eval subjects must use separate state directories.
 | Guest | Provision, serve, then observe the computed scope. Registry and authenticated `/v1/identity` must agree on both scope and nonempty instance. A healthy shared VM is insufficient. |
 | Guest image | Tools, computerd and native Chrome run in that same VM. Keep the pinned Chrome/Xvfb/libs/CA/fonts baseline, non-root renderer sandbox, private profile/Xauthority and debugging pipe. No additional browser service or Playwright install is needed. |
 | Network | Chrome verifies TLS natively; local CDP readiness completes before exposure. Per-sandbox denies precede wildcard allow and are read back. Browser and native tools use the same VM policy. |
-| Credentials | Resolve the computer bearer, dedicated computer Redis URL and every selected model provider key through the existing secret-delivery path into the actual process. A key present in a different config directory, or a manually credentialed probe, does not prove the launched subject has it. |
+| Credentials | Resolve the computer bearer and every selected model provider key through the existing secret-delivery path into the actual process. A key present in a different config directory, or a manually credentialed probe, does not prove the launched subject has it. |
 | Models | Resolve the main turn and browse model routes, provider URL and credential alias from the composed config. The URL must resolve in the caller's network namespace: a Docker-only hostname does not work for a host eval. |
-| SQL and Redis | Migrate the subject database to the candidate's single Alembic head. Verify the dedicated Redis connection and stream permissions below. Existing bridge credentials are not the computer role. |
+| SQL | Migrate the subject database to the candidate's single Alembic head. `computer_tasks` owns segment queueing, claims and recovery. |
 | Runtime lifecycle | Run `computer_queue_loop`, `computer_browser_sweep_loop`, the session sweeper and compute completion poller. `App.run` starts the computer loops; dependency construction alone does not. A synchronous fast-path test does not prove deferred recovery or idle cleanup. |
 | Tool surface | Inspect the actual formatted request under the conversation's grant. With `llm.defer_tools = false`, admitted computer schemas are resident. With `true`, the catalogue plus `tool_load` must be present, and loading the names must put the schemas in the next request. Never count an unknown-tool attempt as admission. |
 | Skill and context | Load the current `computer-use` skill for browser judgement. The deterministic computer block carries full task handles; continuation/capture must resolve the original scope, instance and target, or explicitly refuse. |
@@ -485,11 +484,11 @@ enabled explicitly for this acceptance case, alongside scoped mode.
 
 The subject baseline isolates computer state beneath its own workdir. Do not
 override it with one shared journal directory for a multi-draw run. Use a
-registry containing only the disposable fixture's scopes and its dedicated
-Redis instance. An enabled subject starts the shared computer lifecycle:
+registry containing only the disposable fixture's scopes. An enabled subject
+starts the shared computer lifecycle:
 queue, browser and session sweeps use advancing operational time while the
 snapshot's semantic clock stays frozen. Close stops admission and loops,
-drains executors and manager events, then releases Redis and the journal.
+drains executors and manager events, then releases the journal.
 A failed drain retains dependencies for retry rather than closing stores
 under running work. Synchronous tool exposure remains a separate check from
 queue, idle and deferred-delivery acceptance; a routing PASS proves only routing.
@@ -541,14 +540,10 @@ expires every handle bound to the old boot.
   `scope verify` reads the restored workspace back from the guest as an
   archive, checking contents, owners and recorded modes against that source.
   Host extraction alone cannot establish guest ownership.
-- The queue for a scope's computer segments lives on `nq:computer:<scope>`
-  in the DEDICATED credential `NORA_COMPUTER_REDIS_URL` (projected through
-  the existing `redis_url_env` mechanism — no parallel loader). The runner
-  needs `XADD`, `XGROUP CREATE`, `XREADGROUP`, `XAUTOCLAIM`, `XACK`, `XTRIM`, `PING`;
-  acknowledged streams are approximately trimmed to 128 entries, with SQL
-  remaining authoritative for pending work and recovery;
-  breadth comes from the `computer_tasks` table, so `SCAN`/`KEYS` are NOT
-  required and the credential must not grant them.
+- The queue for a scope's computer segments lives in PostgreSQL (`computer_tasks`),
+  which is authoritative for FIFO ordering, atomic claims, retries and recovery;
+  enqueue wakes the in-process loop immediately and periodic sweeps pick up any
+  rows written by peer processes.
 - A browser command whose websocket is lost while a CDP reply is pending
   drains Chrome/Xvfb before guest state can report quiet. Completed commands
   retain their task tabs; managed browser descendants do not count as native

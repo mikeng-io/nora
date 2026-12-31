@@ -9,11 +9,19 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
+import sqlalchemy as sa
 from aiohttp import web
 
+from nora.app.api import build_private_door, private_operations
+from nora.domain.api import ContractName, ServiceRegistration
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.schema import BRIDGE_EVENT
+from nora.obs.metrics import Metrics
+from nora.web.v1.services import Services, issue_service_credential
 from tests.bridge_worlds import _GOOD, _NARROW, _OTHER, ROOMS, World
 from tests.ports import lease_port
 
@@ -21,6 +29,11 @@ SOURCE = Path(__file__).resolve().parents[1] / "deploy/instagram-bridge"
 #: The chat and the member of internal/gateway/instameow/fakeig.
 ROOM, SENDER = "100000000000042", "100000000000002"
 ROOMS.setdefault("instagram", ROOM)
+INTAKE_CREDENTIAL, _INTAKE_RECOGNISER = issue_service_credential()
+_INTAKE_BRIDGE = ServiceRegistration(
+    name="instagram-bridge", contracts=frozenset({ContractName.INTAKE}),
+    kinds=frozenset({"intake.event"}), sources=frozenset({"instagram"}),
+    platform_account="instagram:acct-1")
 
 
 def build(directory: Path) -> Path:
@@ -36,9 +49,10 @@ def build(directory: Path) -> Path:
 class InstagramWorld(World):
     platform = "instagram"
 
-    def __init__(self, database_url: str, kept: Path, program: Path, redis_url: str) -> None:
+    def __init__(self, database_url: str, kept: Path, program: Path) -> None:
         super().__init__(database_url, kept)
-        self.program, self.redis_url = program, redis_url
+        self.program = program
+        self.intake_url = ""
         self.happened: list[dict[str, Any]] = []
         self.arrivals: list[dict[str, Any]] = []
         self.settings: dict[str, str] = {}
@@ -60,6 +74,24 @@ class InstagramWorld(World):
         app.router.add_post("/happened", _happened)
         app.router.add_get("/arrivals", _arrivals)
         self.platform_url = await self.serve(self.outside.over(app, _is_effect))
+        store = SqlBridgeStore(self.engine)
+        door = build_private_door(
+            routes=(), metrics=Metrics(), token="",
+            operations=private_operations(SimpleNamespace(bridge_runtime=SimpleNamespace(
+                store=store))),
+            services=Services([(_INTAKE_BRIDGE, _INTAKE_RECOGNISER)]))
+        self.intake_url = await self.serve(door)
+
+    async def received(self) -> list[dict[str, Any]]:
+        """Every event this bridge handed over through `intake`, in order of arrival."""
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(BRIDGE_EVENT.c.payload)
+                .where(BRIDGE_EVENT.c.platform == "instagram",
+                       BRIDGE_EVENT.c.account_key == "acct-1")
+                .order_by(BRIDGE_EVENT.c.seq)
+            )).scalars().all()
+        return list(rows)
 
     def arrive(self, name: str, text: str, room: str = ROOM) -> None:
         """Somebody writes `text`; the bridge is told of it, and again after each start."""
@@ -85,7 +117,9 @@ class InstagramWorld(World):
             "NORA_BRIDGE_RECOGNISER": _GOOD, "NORA_BRIDGE_PROJECTION_RECOGNISER": _NARROW,
             "NORA_BRIDGE_ACCOUNT_KEY": "acct-1", "NORA_BRIDGE_CORRELATION_KEY": "ab" * 32,
             "NORA_BRIDGE_JOURNAL": str(self.kept / "journal" / "instagram.jsonl"),
-            "NORA_BRIDGE_PROJECTION_DIR": str(self.kept), "NORA_REDIS_URL": self.redis_url,
+            "NORA_BRIDGE_PROJECTION_DIR": str(self.kept),
+            "NORA_BRIDGE_INTAKE_URL": self.intake_url,
+            "NORA_BRIDGE_INTAKE_CREDENTIAL": INTAKE_CREDENTIAL,
             "DATABASE_URL": f"{self.database_url}{separator}pool_max_conns=4", **self.settings}
         with self.log.open("ab") as log:
             self.process = subprocess.Popen(  # noqa: S603, ASYNC220 — a program of ours

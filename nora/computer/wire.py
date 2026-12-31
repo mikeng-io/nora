@@ -6,8 +6,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import redis.asyncio as aioredis
-
 from nora.agent.catalog.groups import COMPUTER_TOOLS
 from nora.agent.web_browse import BrowseSettings, WebBrowseRunner
 from nora.app.composition_helpers import _note_unit_of
@@ -159,7 +157,7 @@ async def scoped(
             computer_token=computer_token, engine=engine, eval_computer=eval_computer,
         )
         if owner is not None:
-            # Redis, the journal flock and the lifecycle socket exist NOW —
+            # The journal flock and the lifecycle socket exist NOW —
             # before the queue await; re-registered once the runner exists.
             owner.own_computer(_close_scoped_acquisition(rt))
         computer = rt.computer
@@ -170,7 +168,7 @@ async def scoped(
             allowlist=allowlist, background=background, clock=clock,
             compute_jobs=compute_jobs, computer=rt.computer,
             computer_context=computer_context, computer_events=computer_events,
-            computer_redis=rt.computer_redis, computer_segments=rt.computer_segments,
+            computer_segments=rt.computer_segments,
             computer_tasks=rt.computer_tasks, computer_token=computer_token,
             lifecycle=rt.lifecycle, metrics=metrics, op_clock=op_clock,
             scoped_cfg=cfg.computer.scoped, tabs=browser_tabs, engine=engine,
@@ -200,7 +198,6 @@ class ScopedRuntimeWiring:
     browser_tabs: Any
     computer: Any
     computer_probe: Any
-    computer_redis: Any
     computer_segments: Any
     computer_tasks: Any
     lifecycle: Any
@@ -217,12 +214,6 @@ def _scoped_computer_runtime(
         raise StartupError(
             "[computer.scoped] enabled but `registry` is empty: it must "
             "name the directory `nora-computer scope provision` writes."
-        )
-    computer_redis_url = cfg.credentials.get(scoped_cfg.redis_url_env, "")
-    if not computer_redis_url:
-        raise StartupError(
-            f"[computer.scoped] enabled but ${scoped_cfg.redis_url_env} "
-            "(the dedicated nq:computer:* streams) is not set."
         )
     import nora.memory as memory
     from nora.app.computer_registry import SegmentRegistry
@@ -249,7 +240,6 @@ def _scoped_computer_runtime(
             effects=effects,
         ),
         computer_probe=None,
-        computer_redis=aioredis.from_url(computer_redis_url),
         computer_segments=SegmentRegistry(
             pending_dir=Path(cfg.computer.state_dir) / "computer"
         ),
@@ -278,7 +268,7 @@ def _close_scoped_acquisition(
     async def _close() -> None:
         # One outer-stack entry hiding several closes: the inner stack keeps
         # drain order and unwinds each; `runner.close` itself still refuses
-        # to release Redis/journal under an undrained executor.
+        # to release the journal under an undrained executor.
         async with contextlib.AsyncExitStack() as closing:
             if queues is not None:
                 closing.push_async_callback(queues.computer_queue_runner.close)
@@ -286,14 +276,13 @@ def _close_scoped_acquisition(
                 await queues.computer_queue_runner.stop()
             else:
                 closing.callback(rt.computer_segments.close)
-                closing.push_async_callback(rt.computer_redis.aclose)
 
     return _close
 
 
 async def _scoped_computer_queues(
     allowlist, background, clock, compute_jobs, computer, computer_context, computer_events,
-    computer_redis, computer_segments, computer_tasks, computer_token, lifecycle, metrics,
+    computer_segments, computer_tasks, computer_token, lifecycle, metrics,
     op_clock, scoped_cfg, tabs, engine,
 ) -> ScopedQueuesWiring:
     """The admission FIFO, task backend, queue runner and tab manager."""
@@ -311,7 +300,7 @@ async def _scoped_computer_queues(
     from nora.infra.computer.manager import ScopeBrowserManager
 
     registration = engine.get_execution_options()["item_registration"]
-    acts = ComputerTaskActs(computer_redis, memory.wire.act_envelope(engine), registration.scope)
+    acts = ComputerTaskActs(memory.wire.act_envelope(engine), registration.scope)
     _queue_audit, _browser_event = _computer_event_callbacks(
         background=background, clock=clock,
         computer_context=computer_context, computer_events=computer_events,
@@ -334,15 +323,26 @@ async def _scoped_computer_queues(
                 return "quiet"  # host positively confirmed this owned VM is stopped
         return "busy" if verdict is True else "quiet" if verdict is False else "unknown"
 
+    computer_queue_runner = ComputerQueueRunner(
+        tasks=computer_tasks,
+        clock=op_clock,
+        metrics=metrics,
+        on_terminal=_deliver_computer_task,
+        reconcile=_reconcile_scope,
+        executors=computer_segments,
+        audit=_queue_audit,
+        lifecycle=lifecycle,
+        acts=acts,
+    )
     computer_admission = ComputerAdmission(
         tasks=computer_tasks,
-        redis=computer_redis,
         clock=op_clock,
         executors=computer_segments,
         reconcile=_reconcile_scope,
         audit=_queue_audit,
         lifecycle=lifecycle,
         acts=acts,
+        on_change=computer_queue_runner.nudge,
     )
     return ScopedQueuesWiring(
         browser_manager=ScopeBrowserManager(
@@ -358,18 +358,7 @@ async def _scoped_computer_queues(
             effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
         ),
         computer_admission=computer_admission,
-        computer_queue_runner=ComputerQueueRunner(
-            tasks=computer_tasks,
-            redis=computer_redis,
-            clock=op_clock,
-            metrics=metrics,
-            on_terminal=_deliver_computer_task,
-            reconcile=_reconcile_scope,
-            executors=computer_segments,
-            audit=_queue_audit,
-            lifecycle=lifecycle,
-            acts=acts,
-        ),
+        computer_queue_runner=computer_queue_runner,
         computer_task_backend=ComputerTaskBackend(tasks=computer_tasks),
     )
 

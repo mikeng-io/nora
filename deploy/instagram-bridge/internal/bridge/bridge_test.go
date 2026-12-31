@@ -1,13 +1,10 @@
 package bridge
 
-// Focused contract proofs for the durable-capture half. Every test here
-// guards a REAL production seam: identity minting, the fsynced journal, the
-// frozen Lua text, admission, and the emit ordering. A break in any of them
-// turns a named test red.
+// Focused contract proofs for durable capture: identity, fsynced journal,
+// intake hand-over, admission, and emit ordering.
 
 import (
 	"context"
-	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -112,55 +109,6 @@ func TestEnvelopeRequiredFields(t *testing.T) {
 	}
 	if _, ok := m["admission_rev"]; !ok {
 		t.Fatal("admission_rev must serialize even when null")
-	}
-}
-
-// --- queue ------------------------------------------------------------------
-
-// The frozen Lua text's sha1 is the contract's cross-language pin.
-func TestEnqueueScriptSHA1(t *testing.T) {
-	sum := sha1.Sum([]byte(EnqueueScript))
-	if got := hex.EncodeToString(sum[:]); got != "1f85b82d28739797b95784c0b7c3a118007ecadd" {
-		t.Fatalf("enqueue script sha1 = %s, contract pins 1f85b82d28739797b95784c0b7c3a118007ecadd", got)
-	}
-	if !strings.Contains(EnqueueScript, `'e', ARGV[1]`) {
-		t.Fatal("script must write the single field 'e'")
-	}
-	if !strings.Contains(EnqueueScript, `return {prior, orig}`) {
-		t.Fatal("script must return {stream_id, canonical_event_id}")
-	}
-}
-
-// Key namespaces are the contract's, verified against a constructed queue.
-func TestQueueNamespaces(t *testing.T) {
-	q, err := NewQueue("redis://localhost:6379/0", "instagram", "acct-9", "nora-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer q.Close()
-	if q.stream != "nq:in:instagram:acct-9" {
-		t.Fatalf("stream = %q, want nq:in:instagram:acct-9", q.stream)
-	}
-	if q.dedupe != "nq:dedupe:" {
-		t.Fatalf("dedupe prefix = %q", q.dedupe)
-	}
-	if q.src != "nq:src:" {
-		t.Fatalf("src prefix = %q", q.src)
-	}
-	if q.group != "nora-v1" {
-		t.Fatalf("group = %q", q.group)
-	}
-}
-
-func TestAnotherAgentsQueueKeepsToItsOwnPart(t *testing.T) {
-	t.Setenv("NORA_QUEUE_PREFIX", "nq-two:")
-	q, err := NewQueue("redis://localhost:6379/0", "instagram", "acct-9", "nora-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer q.Close()
-	if q.stream != "nq-two:in:instagram:acct-9" || q.dedupe != "nq-two:dedupe:" || q.src != "nq-two:src:" {
-		t.Fatalf("keys = %q %q %q", q.stream, q.dedupe, q.src)
 	}
 }
 
@@ -577,13 +525,12 @@ type fakeQueue struct {
 	dedupe map[string]string
 }
 
-func (f *fakeQueue) EnsureGroup(context.Context) error { return nil }
 func (f *fakeQueue) Enqueue(_ context.Context, payload []byte, sourceKey, eventID string) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down.Load() || f.failN > 0 {
 		f.failN--
-		return "", "", errors.New("redis down")
+		return "", "", errors.New("intake down")
 	}
 	if f.src == nil {
 		f.src = map[string]string{}
@@ -599,12 +546,11 @@ func (f *fakeQueue) Enqueue(_ context.Context, payload []byte, sourceKey, eventI
 		f.src[sourceKey] = eventID
 		return prior, eventID, nil
 	}
-	id := fmt.Sprintf("1-%d", len(f.ids)+1)
-	f.ids = append(f.ids, id)
+	f.ids = append(f.ids, "intake")
 	f.envs = append(f.envs, append([]byte(nil), payload...))
-	f.dedupe[eventID] = id
+	f.dedupe[eventID] = "intake"
 	f.src[sourceKey] = eventID
-	return id, eventID, nil
+	return "intake", eventID, nil
 }
 func (f *fakeQueue) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.ids) }
 
@@ -823,13 +769,21 @@ func TestSinkRestartReplay(t *testing.T) {
 		Message: map[string]any{}, Attachments: []Attachment{}, Trace: map[string]any{}}
 	r1, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env1})
 	r2, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:done",
-		"canonical_event_id": "v1:done", "stream_id": "1-1"})
+		"canonical_event_id": "v1:done", "stream_id": "intake"})
+	envLegacy := &Envelope{V: 1, Platform: "instagram", AccountKey: "acct", Kind: "message",
+		SourceKey: "k-legacy", EventID: "v1:legacy", ConversationID: "room-1",
+		Message: map[string]any{}, Attachments: []Attachment{}, Trace: map[string]any{}}
+	rLegacy, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": envLegacy})
+	rLegacyMark, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:legacy",
+		"canonical_event_id": "v1:legacy", "stream_id": "1700000000000-0"})
 	r3, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env2})
 	j1.Append(r1)
 	j1.Append(r2)
+	j1.Append(rLegacy)
+	j1.Append(rLegacyMark)
 	j1.Append(r3)
 
-	// Boot 2: replay must enqueue exactly the unconfirmed one.
+	// Boot 2: replay must enqueue both the legacy Redis-marked event and the unconfirmed one.
 	j2, _ := OpenJournal(jpath, 0)
 	q := &fakeQueue{}
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
@@ -840,16 +794,17 @@ func TestSinkRestartReplay(t *testing.T) {
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
 	deadline := time.Now().Add(3 * time.Second)
-	for q.count() == 0 && time.Now().Before(deadline) {
+	for q.count() < 2 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if q.count() != 1 {
-		t.Fatalf("replay enqueued %d events, want exactly 1 (the unconfirmed)", q.count())
+	if q.count() != 2 {
+		t.Fatalf("replay enqueued %d events, want 2 (legacy Redis mark + unconfirmed)", q.count())
 	}
-	var env map[string]any
-	json.Unmarshal(q.envs[0], &env)
-	if env["event_id"] != "v1:pending" {
-		t.Fatalf("replayed wrong event: %v", env["event_id"])
+	var e0, e1 map[string]any
+	json.Unmarshal(q.envs[0], &e0)
+	json.Unmarshal(q.envs[1], &e1)
+	if e0["event_id"] != "v1:legacy" || e1["event_id"] != "v1:pending" {
+		t.Fatalf("replayed wrong events: %v, %v", e0["event_id"], e1["event_id"])
 	}
 }
 
@@ -1092,7 +1047,7 @@ func TestSinkReceiptRecoveryAfterKill(t *testing.T) {
 		Trace: map[string]any{}, Receipt: map[string]any{"emoji": emoji}}
 	r1, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env})
 	r2, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:old",
-		"canonical_event_id": "v1:old", "stream_id": "1-1"})
+		"canonical_event_id": "v1:old", "stream_id": "intake"})
 	j1.Append(r1)
 	j1.Append(r2)
 

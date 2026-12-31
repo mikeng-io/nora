@@ -1,11 +1,6 @@
-"""Bridge queue telemetry — the no-I/O half (tests/README.md: unit is
-no-IO logic; the Redis/PG/collector halves live in
-`tests/integration/test_bridge_observability.py`).
+"""Bridge queue telemetry — the no-I/O half (`tests/README.md`).
 
-Every span assertion reads `exported_spans` — the production-sampler
-provider — because «did the root admit» is an EXPORT question, not a
-was-the-helper-called question.
-"""
+Asserts on `exported_spans` under the production sampler."""
 
 from __future__ import annotations
 

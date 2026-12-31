@@ -1,19 +1,12 @@
 """Exercise deferred effects through the production handoff on Postgres."""
 
-import asyncio
-import contextlib
-
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.access import IdentityAccess
-from nora.app.bridge_queue import (
-    _COMPREHEND_KINDS,
-    StreamReader,
-    WorkRunner,
-    stream_name,
-)
+from nora.app.bridge_queue import _COMPREHEND_KINDS, WorkRunner
+from nora.app.bridge_reader import record_intake_event
 from nora.domain.media import MediaRef
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -22,7 +15,6 @@ from nora.infra.sql.schema import (
     BRIDGE_WORK,
 )
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
-from nora.platform.bridge.queue import CONSUMER_GROUP, StreamProducer, ensure_group
 from nora.platform.bridge.rehydrate import message_to_dict
 
 pytestmark = pytest.mark.integration
@@ -63,15 +55,13 @@ def _envelope(body: str, ts: int, *, sender: str = UNMAPPED_SENDER,
 
 
 @pytest.fixture
-async def bridge(clean_pg_url, redis_client):
+async def bridge(clean_pg_url):
     store = SqlBridgeStore(create_async_engine(clean_pg_url))
-    stream = stream_name(PLATFORM, ACCOUNT)
-    await ensure_group(redis_client, stream)
-    yield store, redis_client, stream
+    yield store
     await store._engine.dispose()
 
 
-def _runner(store, redis_client, harness, **kw) -> WorkRunner:
+def _runner(store, harness, **kw) -> WorkRunner:
     pipeline = harness.handler._dispatcher._ingest
     kw.setdefault("allowlist", pipeline._allowlist)
     persons = kw.pop("persons", None)
@@ -79,33 +69,14 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
                   if persons is not None else pipeline._access)
     kw.setdefault("slots", harness._engagement._slots)
     return WorkRunner(
-        store=store, redis=redis_client,
+        store=store,
         ingest=pipeline, engagement=harness._engagement,
         adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, **kw)
 
 
-async def _register(redis_client, store, stream, env: Envelope) -> None:
-    await StreamProducer(redis_client, stream).enqueue(env)
-    reader = StreamReader(platform=PLATFORM, account_key=ACCOUNT,
-                          redis=redis_client, store=store)
-    task = asyncio.create_task(reader._read())
-    try:
-        for _ in range(150):
-            if await store.event(env.event_id) is not None:
-                return
-            await asyncio.sleep(0.1)
-        raise TimeoutError(f"event {env.event_id} never registered")
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-
-
-async def _pending(redis_client, stream) -> int:
-    info = await redis_client.xpending(stream, CONSUMER_GROUP)
-    return info["pending"] if isinstance(info, dict) else info[0]
+async def _register(store, env: Envelope) -> None:
+    await record_intake_event(store, env)
 
 
 async def _work_rows(store):
@@ -164,19 +135,18 @@ def _listed_policy(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-async def test_legacy_event_without_handoff_fails_closed(
-        bridge, redis_client, harness):
+async def test_legacy_event_without_handoff_fails_closed(bridge, harness):
     """A committed row that predates the snapshot cannot be reconstructed
     safely — `failed_retained`, never a guessed re-admission."""
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("old", 5101)
-    await _register(redis_client, store, stream, env)
+    await _register(store, env)
     # The event committed under an older shape: row stamped, no handoff.
     async with store._engine.begin() as conn:
         await conn.execute(sa.update(BRIDGE_EVENT).where(
             BRIDGE_EVENT.c.id == env.event_id).values(
             payload={"envelope": env.to_fields(), "message_row_id": 1}))
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     work = await store.claim_next(owner="w", lease_seconds=60)
     await runner._execute(work)
     row = await _finish_state(store, work.id)
@@ -186,10 +156,10 @@ async def test_legacy_event_without_handoff_fails_closed(
 
 
 async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(
-        bridge, redis_client, harness):
+        bridge, harness):
     """`memory_feed` is no longer a work kind but old rows remain in `bridge_work`: a claimed one
     must end `failed_retained`, never queued, dropped or run as something else."""
-    store, _, _ = bridge
+    store = bridge
     async with store._engine.begin() as conn:
         with pytest.raises(ValueError, match="unknown work kind"):
             await store.enqueue_work(
@@ -201,7 +171,7 @@ async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(
             event_id=None, kind="memory_feed", ordinal=0, platform=PLATFORM,
             account_key=ACCOUNT, conversation_id=ROOM,
             payload=_work_payload(5704, absorbed=True)))
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     # The production lane claim, not a hand-picked kind filter.
     work = await runner._claim_next(_COMPREHEND_KINDS)
     assert work is not None, "a legacy memory_feed row must still be claimable"

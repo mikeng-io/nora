@@ -30,7 +30,6 @@ from nora.platform.bridge.journal import (
     ShorterJournal,
 )
 from nora.platform.bridge.projection import BridgePlacementError
-from nora.platform.bridge.queue import StreamProducer
 
 log = logging.getLogger("nora.bridge.service")
 
@@ -183,11 +182,11 @@ def receipt_intent_ids(journal: Journal) -> frozenset[str]:
 
 class JournalPublisher:
     """Drain live and replayed entries through one FIFO head. Retry that head on a failed hand-over
-    so newer events never overtake it. Over `intake` the head also moves past an event set aside,
-    and its place is saved after each event."""
+    so newer events never overtake it. Moves past an event set aside, and saves its place after
+    each event."""
 
     def __init__(
-        self, *, journal: Journal, producer: StreamProducer | IntakeProducer,
+        self, *, journal: Journal, producer: IntakeProducer,
         on_enqueued: Callable[[Envelope, str], Awaitable[None]] | None = None,
         retry_pending: Callable[[], Awaitable[None]] | None = None,
         has_pending: Callable[[], bool] = lambda: False,
@@ -211,14 +210,15 @@ class JournalPublisher:
         return self._offset
 
     def report(self) -> dict[str, Any]:
-        """What the bridge's health says of its hand-over: nothing for the queue."""
-        return self._producer.report() if isinstance(self._producer, IntakeProducer) else {}
+        """What the bridge's health says of its hand-over."""
+        return self._producer.report() if hasattr(self._producer, "report") else {}
 
     def _passed(self, record: dict[str, Any]) -> None:
         """Save how far the journal is handed over; a save that fails only means repeats."""
-        if isinstance(self._producer, IntakeProducer):
+        spool = getattr(self._producer, "spool", None)
+        if spool is not None:
             try:
-                self._producer.spool.save_position(self._offset, record)
+                spool.save_position(self._offset, record)
             except OSError as exc:
                 log.warning("intake position not saved (%s)", type(exc).__name__)
 
@@ -253,12 +253,13 @@ class JournalPublisher:
             return
         self._offset -= shorter.gone_before(self._offset)
         self._again -= shorter.gone_before(self._again)
-        if isinstance(self._producer, IntakeProducer):
+        spool = getattr(self._producer, "spool", None)
+        if spool is not None:
             with contextlib.suppress(OSError, JournalError):  # a lost place only means repeats
                 if self._offset:
                     self._passed(self._journal.recover()[self._offset - 1])
                 else:
-                    self._producer.spool.forget_position()
+                    spool.forget_position()
         done.set_result(None)
 
     async def _hand_over(self, env: Envelope, *, again: bool) -> str:
@@ -330,9 +331,10 @@ class JournalPublisher:
                 self._again = 0
             if self._retry_pending is not None:
                 await self._retry_pending()
-            if isinstance(self._producer, IntakeProducer):
+            resend = getattr(self._producer, "resend_set_aside", None)
+            if resend is not None:
                 try:
-                    await self._producer.resend_set_aside()
+                    await resend()
                 except Exception as exc:  # noqa: BLE001 — the set-aside file stays as it was
                     log.warning("intake resend stopped (%s)", type(exc).__name__)
             if self._stop.is_set():
@@ -361,10 +363,10 @@ class JournalPublisher:
         return records
 
     def _begin(self, records: list[dict[str, Any]]) -> int:
-        """Find the place in the journal; how many are sent again, all of them over the queue."""
-        # The queue's place is not kept. What is sent again is counted, never traced one by one.
-        if isinstance(self._producer, IntakeProducer):
-            self._offset = self._producer.spool.load_position(records)
+        """Find the saved place in the journal; without a spool every record is sent again."""
+        spool = getattr(self._producer, "spool", None)
+        if spool is not None:
+            self._offset = spool.load_position(records)
         elif not self._offset:
             return len(records)
         return 0

@@ -1,5 +1,4 @@
-"""Elect one reader per stream and reclaim pending entries before new work. Register event and
-obligation atomically. Acknowledge only after durable handoff. Fence each finish by generation and
+"""Execute durable `bridge_work` obligations from Postgres. Fence each finish by generation and
 mark started effects uncertain rather than replaying. A turn speaks under the room's shared hold,
 which every path and process takes."""
 
@@ -13,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-import redis.asyncio as aioredis
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
@@ -29,9 +27,6 @@ from nora.app.bridge_payloads import (
     _person_from_dict,
     _queue_wait_ms,
 )
-from nora.app.bridge_reader import READER_NS as READER_NS
-from nora.app.bridge_reader import StreamReader as StreamReader
-from nora.app.bridge_reader import set_aside_counts
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
@@ -43,8 +38,6 @@ from nora.obs.tracing import failed
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspection, QueueInspector
-from nora.platform.bridge.queue import CONSUMER_GROUP
-from nora.platform.bridge.queue import stream_name as stream_name
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict, observation_from_dict
 
 log = logging.getLogger("nora.app.bridge_queue")
@@ -100,17 +93,19 @@ _LANES: tuple[tuple[frozenset[str], bool | None, int], ...] = (
 
 @dataclass
 class BridgeRuntime:
-    """The bridge-mode runtime composition hands to `nora/__main__`: one
-    elected `StreamReader` per stream and the one `WorkRunner`, cancelled by
-    `background.cancel_all`; a lost election or Redis is degraded, never healthy."""
+    """The bridge-mode runtime composition hands to `nora/__main__`: the `WorkRunner` and optional
+    Postgres backlog `QueueInspector`, cancelled by `background.cancel_all`."""
 
-    redis: aioredis.Redis | None  # None with no bridged platform: the runner alone
     store: SqlBridgeStore
-    readers: list[StreamReader]
     runner: WorkRunner
+    accounts: dict[str, str] = field(default_factory=dict)
     inspector: QueueInspector | None = None
     _stop: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _ended: bool = field(default=False, repr=False)
+
+    @property
+    def platforms(self) -> tuple[str, ...]:
+        return tuple(self.accounts)
 
     async def run(self) -> None:
         try:
@@ -119,74 +114,58 @@ class BridgeRuntime:
             self._ended = True
 
     async def _run(self) -> None:
-        children = [asyncio.ensure_future(self.runner.run()),
-                    *(asyncio.ensure_future(r.run())
-                      for r in self.readers)]
+        child = asyncio.ensure_future(self.runner.run())
         try:
-            await asyncio.gather(*children)
+            await child
         except BaseException:
             # WorkRunner.run's drain contract: never re-cancel a child that is already unwinding.
             self._stop.set()
-            for child in children:
-                if not child.done() and child.cancelling() == 0:
-                    child.cancel()
-            await asyncio.gather(*children, return_exceptions=True)
+            if not child.done() and child.cancelling() == 0:
+                child.cancel()
+            await asyncio.gather(child, return_exceptions=True)
             raise
 
     async def inspect_forever(self, *, interval_seconds: float = 60.0) -> None:
-        """One bounded inspection per reader stream per interval, beside `run()`;
-        a degraded read publishes `unavailable` and no backlog gauges, and so does its end."""
+        """One inspection per bridged platform per interval, beside `run()`; a degraded read
+        publishes `unavailable` and no backlog gauges, and so does its end."""
         if self.inspector is None:
             return
         try:
             while not self._stop.is_set():
-                for reader in self.readers:
-                    await self.inspector.inspect([reader.stream], platform=reader._platform)
+                for platform in self.platforms:
+                    await self.inspector.inspect(platform)
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(self._stop.wait(), timeout=interval_seconds)
         finally:
-            for reader in self.readers:
-                self.inspector.forget(reader._platform)
+            for platform in self.platforms:
+                self.inspector.forget(platform)
 
-    async def inspect_queues(self) -> tuple[tuple[str, str, QueueInspection], ...] | None:
-        """`(platform, stream, reading)` per reader stream, or None when no inspector is wired."""
+    async def inspect_queues(self) -> tuple[tuple[str, QueueInspection], ...] | None:
+        """`(platform, reading)` per bridged platform, or None when no inspector is wired."""
         if self.inspector is None:
             return None
         return tuple([
-            (reader._platform, reader.stream,
-             await self.inspector.inspect([reader.stream], platform=reader._platform))
-            for reader in self.readers
+            (platform, await self.inspector.inspect(platform))
+            for platform in self.platforms
         ])
 
-    async def set_aside(self) -> dict[str, tuple[int, float | None]]:
-        return await set_aside_counts(self.store, self.readers)
-
     async def queue_snapshot(self) -> dict[str, Any]:
-        """One bounded inspection per reader stream as a JSON-safe dict;
-        `unavailable` when unwired, never a fabricated empty readout."""
+        """One inspection per bridged platform as a JSON-safe dict; `unavailable` when unwired,
+        never a fabricated empty readout."""
         inspected = await self.inspect_queues()
         if inspected is None:
             return {"status": "unavailable", "detail": "queue inspector not wired"}
-        return {stream: asdict(found) for _platform, stream, found in inspected}
+        return {platform: asdict(found) for platform, found in inspected}
 
     async def health(self) -> dict[str, Any]:
-        try:
-            redis_ok = self.redis is None or bool(await self.redis.ping())
-        except aioredis.RedisError:
-            redis_ok = False
         detail = ("not running" if self._ended
-                  else "redis unavailable" if not redis_ok
                   else "work unavailable" if self.runner.outage.lasts
-                  else "reading unavailable" if any(r.outage.lasts for r in self.readers)
                   else "")
-        return {"ok": not detail, "streams": [r.stream for r in self.readers],
-                "detail": detail}
+        return {"ok": not detail, "platforms": list(self.platforms), "detail": detail}
 
     def stop(self) -> None:
         self._stop.set()
         self.runner.stop()
-        for r in self.readers:
-            r.stop()
 
 
 class WorkRunner:
@@ -194,7 +173,7 @@ class WorkRunner:
     pipelines — a bridge work row is a new OWNER of the same turn, never a
     parallel prompt/policy path."""
 
-    def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis | None,
+    def __init__(self, *, store: SqlBridgeStore,
                  ingest: Any, engagement: Any, slots: Any,
                  adapters: dict[str, Any], metrics: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
@@ -206,7 +185,6 @@ class WorkRunner:
         self._nudges = nudges or LoopNudges()
         self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
-        self._redis = redis
         self._ingest = ingest
         self._engagement = engagement
         self._room_command = room_command  # the SAME predicate the dispatcher holds
@@ -501,26 +479,6 @@ class WorkRunner:
         self._emit_terminal(work, state)
         return True
 
-    async def _ack(self, work: Any) -> None:
-        """Acknowledge only after durable discharge so failures remain recoverable."""
-        stream, sid = work.payload.get("stream"), work.payload.get("stream_id")
-        if not (stream and sid) or self._redis is None:
-            return
-        try:
-            with bt.operation_span("ack", platform=work.platform, event_id=work.event_id or "",
-                                   stream_id=sid) as sp:
-                await self._redis.xack(stream, CONSUMER_GROUP, sid)
-        except Exception:  # noqa: BLE001 — durable state stands; pending entry is the recovery path
-            bt.lifecycle(self._metrics, "ack_failed",
-                         platform=work.platform,
-                         event_id=work.event_id or "", stream_id=sid,
-                         trace=bt.span_ref(sp))
-            log.warning("work %s: xack failed; entry stays pending for "
-                        "reclaim", work.id)
-            return
-        bt.lifecycle(self._metrics, "acked", platform=work.platform,
-                     event_id=work.event_id or "", stream_id=sid, trace=bt.span_ref(sp))
-
     # ---- ingest ---------------------------------------------------------
 
     async def _run_ingest(self, work: Any) -> None:
@@ -547,10 +505,9 @@ class WorkRunner:
                     # A row committed before the snapshot shape existed: the
                     # identity of what was decided is unrecoverable truth —
                     # retain it, never guess or re-admit.
-                    if await self._finish(
-                            work, "failed_retained",
-                            {"reason": "committed row predates handoff snapshot"}):
-                        await self._ack(work)
+                    await self._finish(
+                        work, "failed_retained",
+                        {"reason": "committed row predates handoff snapshot"})
                     return
                 decision = _decision_from_dict(handoff["decision"])
                 result_message = message_from_dict(handoff["message"])
@@ -580,9 +537,7 @@ class WorkRunner:
                     return
                 if result.outcome in FAILURE_OUTCOMES:
                     state = ("retryable_failure" if work.attempts < 5 else "failed_retained")
-                    ok = await self._finish(work, state, {"outcome": result.outcome})
-                    if ok and state == "failed_retained":
-                        await self._ack(work)
+                    await self._finish(work, state, {"outcome": result.outcome})
                     return
                 if result.message is None or result.decision is None:
                     reason = result.outcome or "unrecorded"
@@ -630,8 +585,8 @@ class WorkRunner:
             retained_observation = (
                 observation_status is not None
                 and observation_status not in ("ok", "refused:scope_refused"))
-            # Obligations commit in ONE transaction, then XACK — durable
-            # downstream ownership precedes the ACK, per the approved baseline.
+            # Obligations commit in ONE transaction — durable downstream
+            # ownership precedes completion, per the approved baseline.
             handed_on = _now_ms()
             downstream = {"trace": envelope.trace, "enqueued_ms": handed_on}
             async with self._store._engine.begin() as conn:
@@ -677,7 +632,6 @@ class WorkRunner:
                              event_id=envelope.event_id,
                              outcome="observation_refused",
                              trace=attempt[1] if attempt else None)
-            await self._ack(work)
 
     def _make_ingest_hook(self, work: Any, envelope: Envelope) -> Any:
         """Build the audit transaction hook that persists the handoff snapshot."""
@@ -775,7 +729,6 @@ class WorkRunner:
                              event_id=envelope.event_id,
                              outcome="observation_refused",
                              trace=attempt[1] if attempt else None)
-            await self._ack(work)
 
     async def _run_observation_ingest(
         self, work: Any, envelope: Envelope, payload: dict[str, Any],
@@ -792,7 +745,6 @@ class WorkRunner:
                         work, state, result))
             if ok:
                 self._emit_terminal(work, state)
-                await self._ack(work)
 
         if self._observations is None:
             await finish("failed_retained", {}, reason="observation store unwired")
@@ -888,9 +840,7 @@ class WorkRunner:
         except Exception:
             log.exception("observation append failed for event %s", envelope.event_id)
             state = "retryable_failure" if work.attempts < 5 else "failed_retained"
-            ok = await self._finish(work, state, {"reason": "append_failed"})
-            if ok and state == "failed_retained":
-                await self._ack(work)
+            await self._finish(work, state, {"reason": "append_failed"})
             return None
         # `None` is the source-digest dedupe answer: the row (and its hook)
         # committed on an earlier attempt — nothing to redo.
@@ -909,10 +859,9 @@ class WorkRunner:
         again = turn_access.owed_again(work)
         if turn_access.has_acted(work, prior):
             await turn_access.end_mark(self, work)
-            if await self._finish(
-                    work, "uncertain",
-                    {"reason": "prior attempt started an action"}):
-                await self._ack(work)
+            await self._finish(
+                work, "uncertain",
+                {"reason": "prior attempt started an action"})
             return
         # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
         persisted = (work.result or {}).get("admission") or (
@@ -964,10 +913,7 @@ class WorkRunner:
             result = {"disposition": disposition}
         if state in WORK_TERMINAL and disposition not in ("message_send", "recovered"):
             await turn_access.end_mark(self, work)
-        ok = await self._finish(work, state, result, again_in=pause)
-        if ok and state in WORK_TERMINAL:
-            # Retry a lost acknowledgement after durable ingest handoff.
-            await self._ack(work)
+        await self._finish(work, state, result, again_in=pause)
 
     # ---- deferred kinds -----------------------------------------------------
 

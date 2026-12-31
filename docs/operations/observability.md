@@ -393,7 +393,6 @@ so no area writes a span by hand around one query or one call:
 |---|---|
 | requests coming in | `aiohttp-server`, through `instrument_aiohttp_app` |
 | Postgres | `asyncpg`, at the driver: the SQLAlchemy one refuses SQLAlchemy 2.1 |
-| Redis | `redis` |
 | calls going out | `aiohttp-client`, `httpx` (also as `httpx2`, which the OpenAI client uses), `urllib`, `urllib3` (under `boto3`) |
 
 A call going out is named by its method and route, such as `POST /v1/embeddings`, and says
@@ -684,7 +683,7 @@ package; `internal/observability` in `deploy/instagram-bridge`; `obs.js` in
 
 Products that are not ours are set in `docker-compose.yml` and `deploy/portal/Caddyfile`:
 Kratos, Keto, Hydra and the embedder write JSON from warnings on, Caddy JSON with the same
-time and names. Redis and Postgres have no JSON on standard output and keep their text.
+time and names. Postgres has no JSON on standard output and keeps its text.
 signal-cli keeps its text too, with `--scrub-log` and `--no-receive-stdout`: without the
 second it prints each message it receives.
 

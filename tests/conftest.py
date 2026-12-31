@@ -23,7 +23,6 @@ import psycopg
 import pytest
 from sqlalchemy import event
 from testcontainers.core.container import DockerContainer
-from testcontainers.redis import RedisContainer
 
 from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
@@ -172,7 +171,6 @@ def registered_trace_providers(monkeypatch, request):
         HTTPX2ClientInstrumentor,
         HTTPXClientInstrumentor,
     )
-    from opentelemetry.instrumentation.redis import RedisInstrumentor
     from opentelemetry.instrumentation.urllib import URLLibInstrumentor
     from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
     from strands.telemetry import tracer
@@ -186,7 +184,7 @@ def registered_trace_providers(monkeypatch, request):
 
     def undo():
         propagate.set_global_textmap(propagator)
-        for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor(),
+        for used in (AsyncPGInstrumentor(), AioHttpClientInstrumentor(),
                      HTTPXClientInstrumentor(), HTTPX2ClientInstrumentor(),
                      URLLibInstrumentor(), URLLib3Instrumentor()):
             if used.is_instrumented_by_opentelemetry:
@@ -645,25 +643,3 @@ def evaluation_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
         after_import((OBTAIN,), lambda module: patch.setattr(module, "_TEMPLATE", target)),
     ):
         yield target
-
-
-# The platform-bridge durable handoff's other half: a REAL Redis for the
-# consumer-group/dedupe Lua the queue contract is built on. Session-scoped; each
-# test flushes the keyspace so orderings never leak.
-@pytest.fixture(scope="session")
-def _redis_container() -> Iterator[RedisContainer]:
-    with RedisContainer(image_for_ci("redis:7.4-alpine")) as r:
-        yield r
-
-
-@pytest.fixture
-async def redis_client(_redis_container: RedisContainer):
-    import redis.asyncio as aioredis
-
-    client = aioredis.Redis(
-        host=_redis_container.get_container_host_ip(),
-        port=int(_redis_container.get_exposed_port(6379)),
-    )
-    await client.flushall()
-    yield client
-    await client.aclose()

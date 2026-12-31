@@ -57,7 +57,6 @@ from nora.testing import (
     FakeRecordStore,
     FakeRosterSource,
     FakeSandboxRuntime,
-    FakeStreamRedis,
 )
 from tests.unit.test_scoped_computer import _register, _wired
 
@@ -138,7 +137,7 @@ class World:
         self.sessions = FakeComputerSessionStore(tasks=self.tasks)
         self.events = FakeComputerEventStore(sessions=self.sessions)
         self.admission = ComputerAdmission(
-            tasks=self.tasks, redis=FakeStreamRedis(), clock=lambda: self.at,
+            tasks=self.tasks, clock=lambda: self.at,
             reconcile=lambda scope: asyncio.sleep(0, "quiet"))
         self.rig = _wired(monkeypatch, tasks=self.tasks, segments=self.admission,
                           lifecycle=self.host)

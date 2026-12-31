@@ -1,23 +1,6 @@
-"""One suite, both implementations of `ComputerTaskStore` and
-`BrowserTabStore` (migration `0147_computer_tasks`): the Postgres stores on
-a database migrated once per module and truncated between tests, and the
-in-memory fakes.
+"""Contract suite for `ComputerTaskStore` and `BrowserTabStore` (Postgres and fake).
 
-What both must hold:
-
-- `try_claim_head` is the one-slot FIFO's atomic half: only the scope's
-  oldest `queued` row may claim, and ANY `running` row of the scope blocks
-  the claim — including a LATE-COMMITTED row whose `created_at` is older
-  than the running one's (the overlap the first review found: checking
-  "oldest open" alone lets an older queued row slip past a running one).
-  Another scope's running row never blocks.
-- `open_scopes` is the breadth read the queue and the tab sweep use — the
-  table, never a Redis SCAN: only scopes with non-terminal rows appear.
-- `expire_instance` retires exactly the open rows of a dead VM instance;
-  live-instance rows keep their status.
-
-Generated rows only: every scope is a synthetic hex key.
-"""
+Guards atomic one-slot FIFO `try_claim_head`, `open_scopes` breadth, and `expire_instance`."""
 
 from __future__ import annotations
 
@@ -172,6 +155,27 @@ async def test_terminal_row_frees_the_head(tasks: Any) -> None:
     await tasks.try_claim_head(first.id, now=T0)
     await tasks.finish(first.id, status="done", result={"note": "ran"}, now=T0)
     assert await tasks.try_claim_head(second.id, now=T0) is not None
+
+
+async def test_enqueue_and_try_claim_is_atomic_on_idle_and_busy_scopes(tasks: Any) -> None:
+    first = _task(created=T0)
+    claimed, granted = await tasks.enqueue_and_try_claim(first, now=T0)
+    assert granted and claimed.status == "running" and claimed.started_at == T0
+    # Busy scope with queue_if_busy=True inserts queued; queue_if_busy=False inserts nothing.
+    queued_task = _task(created=T0 + timedelta(seconds=1))
+    queued, q_granted = await tasks.enqueue_and_try_claim(queued_task, now=T0)
+    assert not q_granted and queued.status == "queued"
+    assert (await tasks.get(queued_task.id)) is not None
+    maint = _task(kind="maintenance", created=T0 + timedelta(seconds=2))
+    _, m_granted = await tasks.enqueue_and_try_claim(maint, now=T0, queue_if_busy=False)
+    assert not m_granted
+    assert await tasks.get(maint.id) is None
+    # Concurrent callers on a fresh scope: exactly one wins the running slot.
+    peers = [_task(scope=OTHER, created=T0 + timedelta(milliseconds=i)) for i in range(4)]
+    results = await asyncio.gather(*(
+        tasks.enqueue_and_try_claim(t, now=T0) for t in peers))
+    assert sum(1 for _, won in results if won) == 1
+    assert sum(1 for _, won in results if not won) == 3
 
 
 # --- breadth and lifecycle ------------------------------------------------------

@@ -31,13 +31,17 @@ OWN = {"nora": False, "ory": True, "keto-read": True, "ory-issuer": True, "porta
 SHARED = {
     "db": ("db", ("nora", "public-door", "bridges", "bridge-projection")),
     "db-ory": ("db", _ORY),
-    "queue": ("redis", ("nora", "bridges")),
     "files": ("rustfs", ("nora", "public-door")),
     "embedder": ("embedder", ("nora",)),
     "face-recogniser": ("face-recogniser", ("nora", "public-door")),
     "speech": ("stt", ("nora",)),
     "reader": ("firecrawl-relay", ("nora",)),
 }
+#: Slot order for `/28` subnets inside an agent's `/24`. `None` holds the retired `queue` slot so
+#: later shared networks keep their original subnets on existing added agents.
+_NETWORK_SLOTS: tuple[str | None, ...] = (
+    *OWN, "db", "db-ory", None, "files", "embedder", "face-recogniser", "speech", "reader",
+)
 #: Where a listener that asks for no credential binds: a name it has on its own network alone.
 _INSIDE = {
     "kratos": ("ory", "kratos-admin", "SERVE_ADMIN_HOST", "4434"),
@@ -80,7 +84,9 @@ def make_networks(agent: Agent) -> None:
     """Make the agent's networks and bring each shared server to the one it is met on."""
     subnets = list(ipaddress.ip_network(agent.subnet).subnets(new_prefix=28))
     here = set(labelled("network", f"{LABEL}={agent.project}"))
-    for index, name in enumerate([*OWN, *SHARED]):
+    for index, name in enumerate(_NETWORK_SLOTS):
+        if name is None:
+            continue
         wanted = network(agent, name)
         shared = SHARED.get(name)
         part = server(agent.home.project, shared[0]) if shared else None
@@ -231,11 +237,6 @@ def _environment(agent: Agent, name: str, given: dict[str, Any]) -> dict[str, An
     if name == _PROJECTION:
         made["NORA_ACCESS_DATABASE_URL"] = "${NORA_ACCESS_DATABASE_URL:?}"
         made.pop("DATABASE_URL", None)
-    if "NORA_REDIS_URL" in made:
-        role = "consumer" if name == "nora" else "producer"
-        made["NORA_REDIS_URL"] = (f"redis://{agent.queue}-{role}:"
-                                  f"${{NORA_REDIS_{role.upper()}_PASSWORD:?}}@redis:6379/0")
-        made["NORA_QUEUE_PREFIX"] = f"{agent.queue}:"
     if name == "kratos":
         made.update(_passkeys(agent.address))
     if name == "hydra":

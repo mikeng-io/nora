@@ -1,22 +1,7 @@
-"""Review findings 2/3/6 — Discord transition identity, Signal media-custody
-binding, bridge producer telemetry wiring.
+"""Discord transition identity, Signal media-custody binding, and bridge producer telemetry.
 
-Every test names the finding it closes and goes RED on the exact old seam:
-- finding 2 — `bridge_app._journal_and_enqueue` built the upstream part from
-  `msg.message_id or f"{sender}:{timestamp}"`: two edits of one message, and
-  the clockless add/remove/add sequence, collapsed to ONE event id.
-- finding 3 — `wrapper._custody` wrote bytes under the content hash while
-  `MediaRef.platform_id` kept the upstream handle `BridgeMediaSource`
-  cannot fetch.
-- finding 6 — capture ran with `trace={}` and no span; the shared capture /
-  publisher / action collaborators carried no `bt.*` calls, so nothing a
-  downstream span could link to ever existed.
-
-The durable seam is REAL everywhere it matters: a filesystem `Journal` (the
-transition ledger is its records, rebuilt across restart) and the real
-`JournalCaptureSink` / `JournalPublisher` / `DurableActionService`
-collaborators — only the Redis writer is a call-shape fake.
-"""
+Exercises the real filesystem `Journal`, `JournalCaptureSink`, `JournalPublisher`, and
+`DurableActionService` with an intake call-shape fake."""
 
 from __future__ import annotations
 
@@ -869,7 +854,8 @@ class TestBootstrap:
                 "NORA_BRIDGE_ACCOUNT_KEY": "it-acct",
                 "DISCORD_BOT_TOKEN": "it-bot",
                 "DATABASE_URL": "postgresql+asyncpg://unused:5432/x",
-                "NORA_REDIS_URL": "redis://unused:6379/0",
+                "NORA_BRIDGE_INTAKE_URL": "http://127.0.0.1:9",
+                "NORA_BRIDGE_INTAKE_CREDENTIAL": "unused",
                 "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.jsonl"),
                 "NORA_BRIDGE_ATTACH_DIR": str(tmp_path / "att"),
             })

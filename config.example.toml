@@ -18,12 +18,8 @@ x = "@noraexample"
 threads = "@noraexample"
 
 [platforms.signal]
-# mode = "direct": base_url is the signal-cli daemon's JSON-RPC/HTTP API and
-#   inbound arrives over its SSE. mode = "bridge": base_url is the standalone
-#   signal-bridge's /v1 action API and inbound arrives over Redis Streams —
-#   the deployed shape (docs/design/platform/README.md). Never run a direct adapter
-#   AND a bridge on the same account: that is two sessions on one
-#   registration.
+# mode = "direct": signal-cli JSON-RPC + SSE. mode = "bridge": signal-bridge /v1 + Nora intake.
+# Never run a direct adapter and a bridge on the same account.
 base_url = "http://signal-bridge:18090"
 mode = "bridge"
 # What this bridge knows Nora by, as `nora auth service` prints one; the bridge has its recogniser.
@@ -38,10 +34,7 @@ enabled = true                   # without SIGNAL_ACCOUNT its bridge waits, not 
 [platforms.discord]
 enabled = false                  # off by default
 token_env = "DISCORD_BOT_TOKEN"  # env var holding the bot token; never the value itself
-# mode = "direct": the app holds the Gateway connection itself. mode =
-# "bridge": discord-bridge holds Gateway+voice+music; the app consumes Redis
-# and calls its action API at base_url. account_key = the stream leg the
-# bridge and publisher both carry (DISCORD_BRIDGE_ACCOUNT_KEY).
+# mode = "direct": app holds Gateway. mode = "bridge": discord-bridge + Nora intake.
 # mode = "bridge"
 base_url = "http://discord-bridge:18093"
 # account_key = "default"
@@ -63,12 +56,11 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # account_key = "telegram-acct-1"  # opaque, and the bridge's own TELEGRAM_BRIDGE_ACCOUNT_KEY
 # webhook = false                  # `nora work-door` only: docs/operations/work-door.md
 
-# How messages come from the bridges (docs/design/platform/README.md). Each `_env` names a variable,
-# never its value; `lease_seconds` is how long a claimed piece of work stays claimed.
+# How messages come from the bridges (docs/design/platform/README.md). `lease_seconds` is how long
+# a claimed piece of work stays claimed.
 
 # [bridges]
 
-# redis_url_env = "NORA_REDIS_URL"
 # lease_seconds = 300
 
 [llm]
@@ -623,7 +615,6 @@ enabled = false
 # enabled = false               # one microVM per scope instead of one shared VM
 # registry = ""                 # the directory `nora-computer scope provision` writes
 
-# redis_url_env = "NORA_COMPUTER_REDIS_URL" # the dedicated nq:computer:* streams' Redis
 # lifecycle_socket = ""         # empty: manual VM provisioning; installed Unix controller socket enables demand
 # browser_idle_seconds = 600    # a tab idle this long expires (10 min)
 

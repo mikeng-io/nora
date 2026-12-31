@@ -31,7 +31,6 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeRosterSource,
     FakeSandboxRuntime,
-    FakeStreamRedis,
 )
 from tests.builders import room_lineage
 
@@ -43,7 +42,6 @@ async def test_real_lifecycle_closes_real_runner(tmp_path):
     registry = SegmentRegistry(pending_dir=tmp_path / "journal")
     runner = ComputerQueueRunner(
         tasks=FakeComputerTaskStore(),
-        redis=FakeStreamRedis(),
         clock=lambda: NOW,
         executors=registry,
     )
@@ -57,7 +55,7 @@ async def test_real_lifecycle_closes_real_runner(tmp_path):
 
 async def test_lifecycle_timeout_retains_journal_and_close_can_retry(tmp_path):
     registry = SegmentRegistry(pending_dir=tmp_path / "journal")
-    runner = ComputerQueueRunner(tasks=FakeComputerTaskStore(), redis=FakeStreamRedis(),
+    runner = ComputerQueueRunner(tasks=FakeComputerTaskStore(),
                                  clock=lambda: NOW, executors=registry)
     lifecycle = ComputerLifecycle(runner=runner, metrics=Metrics(), sweep_seconds=30)
     started, release = asyncio.Event(), asyncio.Event()
@@ -103,7 +101,7 @@ async def test_dispatch_anonymous_revocation_and_empty_grant(tmp_path, origin_ex
     policy = Policy(conversations=(convo,), _by_id={("signal", cid): convo})
     assert not policy.is_allowed(platform="signal", conversation_id=cid, person_id=None)
     store, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(), clock=lambda: NOW)
+    admission = ComputerAdmission(tasks=store, clock=lambda: NOW)
     registry = ToolRegistry(
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
@@ -162,7 +160,7 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
                         '[[persons.generated.signal]]\nphone = "+85290000101"\n')
     persons = load_persons(identity)
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(), clock=lambda: NOW)
+    admission = ComputerAdmission(tasks=store, clock=lambda: NOW)
     manager = SimpleNamespace(
         close_task=AsyncMock(return_value=1),
         tab_rooms=AsyncMock(return_value=("signal:generated-room",)))

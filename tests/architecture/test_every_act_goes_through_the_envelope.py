@@ -176,7 +176,6 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'pypdf',
  'random',
  're',
- 'redis',
  'requests',  # The trace exporter's client, handed to it with a signature; Nora sends nothing by it.
  'resource',
  'secrets',
@@ -301,7 +300,6 @@ KNOWN_CALLS = {
  'app/connection_trials.py': {"_ask session.request 'GET' if asked.body is None else 'POST'": 1},
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
- 'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
  # A nudge says where recorded work waits, and nobody outside hears of it.
  'app/loop_nudges.py': {'LoopNudges.send self._queue.send': 1},
  'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
@@ -597,7 +595,6 @@ KNOWN_CALLS = {
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {
-     'IsolatedServices._start_redis asyncio.create_subprocess_exec': 1,
      # The middleware hands an admitted request to aiohttp's transport.
      'IsolatedServices._guard_aiohttp.request.route send': 1,
  },

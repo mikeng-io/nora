@@ -6,12 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -30,27 +27,31 @@ const (
 // firstLook leaves the hand-over after a start its time.
 var firstLook = time.Minute
 
-// follower is a queue that tells what Nora has finished with.
-type follower interface {
-	Reached(ctx context.Context) (given string, waiting map[string]bool, err error)
+// unfinishedReader tells which arrivals of this account Nora has not finished recording.
+type unfinishedReader interface {
+	UnfinishedSources(ctx context.Context) (map[string]bool, error)
 }
 
 // clearing takes out of the journal and the folder what is no longer needed. Nothing waits for it,
 // and whatever goes wrong in it only leaves things where they are.
 type clearing struct {
-	journal *Journal
-	queue   follower
-	custody *Custody
-	now     func() time.Time
-	allowed string
-	begun   string
+	journal  *Journal
+	store    unfinishedReader
+	custody  *Custody
+	setAside func() ([]*Envelope, error)
+	now      func() time.Time
+	allowed  string
+	begun    string
 	// fresh is asked before anything is captured: a new installation holds nothing anybody could miss.
 	fresh                                bool
 	toldWaits, toldFault, toldUnfinished bool
 }
 
-func newClearing(j *Journal, q follower, c *Custody) *clearing {
-	cl := &clearing{journal: j, queue: q, custody: c, now: time.Now,
+func newClearing(j *Journal, store unfinishedReader, c *Custody, setAside func() ([]*Envelope, error)) *clearing {
+	if setAside == nil {
+		setAside = func() ([]*Envelope, error) { return nil, nil }
+	}
+	cl := &clearing{journal: j, store: store, custody: c, setAside: setAside, now: time.Now,
 		allowed: filepath.Join(filepath.Dir(j.path), clearingAllowed),
 		begun:   filepath.Join(filepath.Dir(j.path), clearingBegun)}
 	j.dropLeftover()
@@ -110,20 +111,27 @@ func (c *clearing) once(ctx context.Context) (done bool, err error) {
 		c.fresh = false
 	}
 	limit := c.now().Add(-keptFor)
-	given, waiting, err := c.queue.Reached(ctx)
-	if err != nil {
-		return false, err
-	}
 	records, ends, upto, err := c.journal.Lines()
 	if err != nil || upto < 0 {
 		return false, err
 	}
-	gone, kept, unfinished := sortLines(records, given, waiting, limit.UnixMilli())
-	if unfinished > 0 && !c.toldUnfinished {
-		slog.Warn("arrivals older than seven days stay, with their files: Nora is not known to have finished with them",
-			"arrivals", unfinished)
+	asideEnvs, err := c.setAside()
+	if err != nil {
+		return false, err
 	}
-	c.toldUnfinished = unfinished > 0
+	var unfinished map[string]bool
+	if c.store != nil {
+		unfinished, err = c.store.UnfinishedSources(ctx)
+		if err != nil {
+			return false, err
+		}
+	}
+	gone, kept, pending := sortLines(records, unfinished, limit.UnixMilli(), asideEnvs)
+	if pending > 0 && !c.toldUnfinished {
+		slog.Warn("arrivals older than seven days stay, with their files: Nora is not known to have finished with them",
+			"arrivals", pending)
+	}
+	c.toldUnfinished = pending > 0
 	spare, err := c.custody.spare(kept, limit)
 	if err != nil {
 		return false, err
@@ -173,14 +181,21 @@ func readLine(raw json.RawMessage) (line journalLineOf) {
 }
 
 // sortLines says which lines go, whose events stay, and how many stay only because Nora has not
-// finished with them.
-func sortLines(records []json.RawMessage, given string, waiting map[string]bool, limitMS int64) (gone map[int]bool, kept map[string]bool, unfinished int) {
+// finished with them. `unfinished` is the set of unfinished `source_digest`s from Postgres, or nil
+// when it cannot be told.
+func sortLines(records []json.RawMessage, unfinished map[string]bool, limitMS int64, setAside []*Envelope) (gone map[int]bool, kept map[string]bool, pending int) {
 	lines := make([]journalLineOf, len(records))
-	entries := map[string]string{}
+	handed := map[string]bool{}
+	asideIDs := map[string]bool{}
 	for i, raw := range records {
 		lines[i] = readLine(raw)
-		if lines[i].Type == recEnqueued {
-			entries[lines[i].EventID] = lines[i].StreamID
+		switch lines[i].Type {
+		case recEnqueued:
+			if lines[i].StreamID == "intake" {
+				handed[lines[i].EventID] = true
+			}
+		case recSetAside:
+			asideIDs[lines[i].EventID] = true
 		}
 	}
 	gone, kept = map[int]bool{}, map[string]bool{}
@@ -194,9 +209,10 @@ func sortLines(records []json.RawMessage, given string, waiting map[string]bool,
 		switch {
 		case line.Type == recEvent && line.Envelope != nil:
 			id := line.Envelope.EventID
-			goes := old && isFinished(entries[id], given, waiting)
+			finished := asideIDs[id] || (handed[id] && unfinished != nil && !unfinished[CanonicalDigest(line.Envelope.SourceKey)])
+			goes := old && finished
 			if old && !goes {
-				unfinished++
+				pending++
 			}
 			seen[id] = true
 			gone[i], kept[id] = goes, !goes
@@ -214,27 +230,10 @@ func sortLines(records []json.RawMessage, given string, waiting map[string]bool,
 			delete(kept, id)
 		}
 	}
-	return gone, kept, unfinished
-}
-
-// isFinished says whether Nora has finished with a queue entry: it was given to her, and she keeps it
-// no longer as waiting.
-func isFinished(entry, given string, waiting map[string]bool) bool {
-	at, nth, err := entryPlace(entry)
-	lastAt, lastNth, err2 := entryPlace(given)
-	if err != nil || err2 != nil || waiting[entry] {
-		return false
+	for _, env := range setAside {
+		if env != nil && env.EventID != "" {
+			kept[env.EventID] = true
+		}
 	}
-	return at < lastAt || (at == lastAt && nth <= lastNth)
-}
-
-func entryPlace(entry string) (at, nth uint64, err error) {
-	first, second, _ := strings.Cut(entry, "-")
-	if at, err = strconv.ParseUint(first, 10, 64); err != nil {
-		return 0, 0, fmt.Errorf("not an entry: %w", err)
-	}
-	if second != "" {
-		nth, err = strconv.ParseUint(second, 10, 64)
-	}
-	return at, nth, err
+	return gone, kept, pending
 }

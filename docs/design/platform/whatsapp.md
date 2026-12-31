@@ -57,13 +57,13 @@ design, not a configuration of this bridge.
 Admission comes first: a denied room produces no journal, media or queued work.
 An admitted event is normalised once with its source scope, object and actor
 references, source time and native ordering, then journaled; the journal append
-is the commit point and waits for neither the queue, a model nor a receipt.
+is the commit point and waits for neither the hand-over, a model nor a receipt.
 Replay publishes in order without overtaking an older entry or repeating a
 confirmed one.
 
 A native event with no clock or with a reused key is kept in a committed-state
 ledger, for as long as the bridge [keeps its events](README.md#what-a-bridge-keeps). A true repeat and a stale replay cannot always be told apart; an
-ambiguous event is retained for diagnosis, neither queued nor folded. The queue
+ambiguous event is retained for diagnosis, neither handed over nor folded. The hand-over
 is the one way what people write reaches Nora.
 
 ## Outbound effects and receipts

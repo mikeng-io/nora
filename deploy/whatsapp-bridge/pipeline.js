@@ -1,20 +1,21 @@
 /**
  * The durable capture pipeline: admission → media custody → envelope → fsync'd journal → (async)
- * ordered drain → Redis enqueue (deduped) → queued receipt. Ordering is the contract.
+ * ordered drain → intake hand-over (deduped) → queued receipt. Ordering is the contract.
  */
 
 // A denied room leaves no journal row and no bytes. Admitted media is in custody BEFORE the
 // envelope is written, so the journaled record names keys that exist.
 
-// The journal's append+fsync is the commit point: capture returns there and never waits on Redis.
+// The journal's append+fsync is the commit point: capture returns there and never waits on intake.
 // A journal failure means capture is broken, and the caller ends the socket.
 
 // The drain is one loop that replays the journal head-first, so a later event never overtakes an
-// older one while Redis is down. Each attempt is time-bounded, or a hung connection stalls it.
+// older one while Nora is down. Each attempt is time-bounded, or a hung connection stalls it.
 
-// A receipt means "queued": only after the enqueue, only for deterministically addressed events,
-// under the ORIGINAL alias the stream entry was queued with, which survives key rotation.
+// A receipt means "queued": only after hand-over, only for deterministically addressed events,
+// under the ORIGINAL alias Nora recorded the event under, which survives key rotation.
 import { buildEnvelope } from './envelope.js';
+import { EventSetAside } from './intake.js';
 import { JournalError } from './journal.js';
 import { parseEvent } from './normalize.js';
 
@@ -178,13 +179,7 @@ export function createPipeline({
     }
   }
 
-  /**
-   * The durable half of one upserted stanza. `event` is the
-   * extractMessageEvent output; `rawMsg` the (possibly decrypt-swapped)
-   * Baileys message for media download. Returns once the record is fsync'd;
-   * the publish happens on the drain, so a stalled Redis never stalls
-   * upstream receive.
-   */
+  /** Durable half of one upserted stanza; returns once fsync'd so intake never stalls receive. */
   async function capture(event, rawMsg) {
     const parsed = parseEvent(event, { log: (m) => jlog('capture.parse_skip', { detail: m.slice(0, 120) }) });
     if (!parsed) {
@@ -360,14 +355,21 @@ export function createPipeline({
       const pspan = tracer?.startSpan('bridge.queue.publish', {
         kind: 'producer',
         parent: captureTp, links: previous(eventId, 'enqueue'),
-        attributes: { 'nora.trace_kind': 'queue', 'messaging.destination': 'nq:in' },
+        attributes: { 'nora.trace_kind': 'queue', 'messaging.destination': 'intake' },
       });
       attemptCts.set(`${eventId}:enqueue`, tpOf(pspan));
       let res;
       try {
         res = await withTimeout(producer.enqueue(item.envelope), ENQUEUE_TIMEOUT_MS, 'enqueue');
       } catch (err) {
-        // Redis-side failure: the journal holds it; the next pump retries.
+        if (err instanceof EventSetAside) {
+          keep({ set_aside: { event_id: eventId, reason: err.reason } });
+          inc('bridge_enqueue_total', { outcome: 'set_aside' });
+          pspan?.end?.('set_aside');
+          settled(eventId);
+          return true;
+        }
+        // Intake unavailable or refused: the journal holds it; the next pump retries.
         inc('bridge_enqueue_total', { outcome: 'failed' });
         pspan?.end?.('enqueue_failed');
         return false;
@@ -420,8 +422,11 @@ export function createPipeline({
     return true;
   }
 
-  /** One drain pass — bounded, head-first, stops at the first enqueue miss. */
+  /** One drain pass — bounded, head-first, stops at the first hand-over miss. */
   async function drain() {
+    if (typeof producer?.resendSetAside === 'function') {
+      await producer.resendSetAside();
+    }
     const records = journal.recover();
     const plan = journal.plan(records);
     metrics?.set('bridge_journal_pending', { platform },

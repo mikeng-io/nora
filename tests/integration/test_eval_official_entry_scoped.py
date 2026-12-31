@@ -223,7 +223,6 @@ def _run_one_case(tmp_path, monkeypatch, pg_admin, pg_template,
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(evidence_root))
     monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "generated-token")
-    monkeypatch.setenv("NORA_COMPUTER_REDIS_URL", "redis://127.0.0.1:6390")
     registry = tmp_path / "scope-endpoints"
     registry.mkdir()
     fixture = tmp_path / "scoped.json"

@@ -1,6 +1,6 @@
 """Admit one segment per scope in FIFO order. Never replay uncertain effects after owner loss.
 Verify guest quiet before freeing the scope because an idle timeout proves nothing about running
-commands. Persist terminal state before acknowledging and leave failed deliveries pending for
+commands. Persist terminal state before delivering and leave failed deliveries undelivered for
 retry."""
 
 from __future__ import annotations
@@ -18,18 +18,14 @@ from uuid import UUID
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 
 from nora.app.computer_registry import (
-    CONSUMER,
     DRAIN_SECONDS,
-    GROUP,
     ORPHAN_AFTER,
-    STREAM_MAX,
     SegmentRegistry,
     SubmittedTask,
     _ephemeral,
     _finish_guarded,
     _guest_quiet,
     _persist_pending,
-    _stream,
     cut_result,
     row_status,
 )
@@ -76,16 +72,17 @@ class ComputerAdmission:
         return self._clock() + timedelta(seconds=seconds)
 
     def __init__(
-        self, *, tasks: ComputerTaskStore, redis: Any,
+        self, *, tasks: ComputerTaskStore,
         clock: Callable[[], datetime], poll_seconds: float = 0.25,
         executors: SegmentRegistry | None = None,
         reconcile: Callable[[str], Awaitable[str]] | None = None,
         audit: Callable[[ComputerTask, str], Awaitable[None]] | None = None,
         lifecycle: Any = None,
         acts: ComputerTaskActs | None = None,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self._tasks = tasks
-        self._acts = acts or ComputerTaskActs(redis)
+        self._acts = acts or ComputerTaskActs()
         self._clock = clock
         self._poll = poll_seconds
         self.executors = executors or SegmentRegistry()
@@ -94,6 +91,11 @@ class ComputerAdmission:
         self._reconcile = reconcile
         self._audit = audit
         self._lifecycle = lifecycle
+        self._on_change = on_change
+
+    def _notify(self) -> None:
+        if self._on_change is not None:
+            self._on_change()
 
     async def _note(self, task: ComputerTask, transition: str) -> None:
         if self._audit is None:
@@ -143,22 +145,26 @@ class ComputerAdmission:
             payload=dict(payload), origin=dict(origin),
             created_at=now, updated_at=now, deadline_at=deadline_at,
         )
-        task = await self._tasks.enqueue(task)
-        claimed = await self._acts.start(task, _stream(scope), lambda: self._tasks.try_claim_head(
-            task.id, now=self._clock()))
-        if claimed is not None:
-            return SubmittedTask(task=claimed, granted=True)
+        admitted = await self._acts.start(
+            task, lambda: self._tasks.enqueue_and_try_claim(task, now=self._clock()))
+        if admitted is None:
+            row = await self._tasks.get(task.id)
+            return SubmittedTask(task=task, result=row)
+        stored, granted = admitted
+        if granted:
+            return SubmittedTask(task=stored, granted=True)
+        self._notify()
         # Once the runner owns dispatch, the caller may only observe its terminal result.
         deadline = asyncio.get_running_loop().time() + wait_seconds
         with suppress_instrumentation():  # a poll: each round would be spans in the turn's trace
             while asyncio.get_running_loop().time() < deadline:
-                row = await self._tasks.get(task.id)
+                row = await self._tasks.get(stored.id)
                 if row is None or row.status in TERMINAL:
-                    return SubmittedTask(task=task, result=row)
+                    return SubmittedTask(task=stored, result=row)
                 await asyncio.sleep(self._poll)
-        row = await self._tasks.get(task.id)
+        row = await self._tasks.get(stored.id)
         return SubmittedTask(
-            task=task, result=row if row is not None and row.status in TERMINAL else None)
+            task=stored, result=row if row is not None and row.status in TERMINAL else None)
 
     async def wait_for_grant(self, task_id: UUID, *, until: datetime) -> ComputerTask | None:
         """A worker's wait for its own claim, until the row grants, goes terminal or `until`
@@ -267,6 +273,7 @@ class ComputerAdmission:
             await self._tasks.finish(
                 task_id, status=status, result=cut_result(result), now=self._clock())
             await self._acts.observe_job(str(task_id), await self._tasks.get(task_id))
+            self._notify()
         except Exception:
             log.exception("computer task %s could not write its terminal row", task_id)
             return False
@@ -286,6 +293,7 @@ class ComputerAdmission:
         row = await self._tasks.request_cancel(task_id, now=self._clock())
         if row is None or row.status != RUNNING:
             await self._acts.observe_job(str(task_id), row)
+            self._notify()
             return row
         executor = self.executors.executor(task_id)
         if executor is None:
@@ -361,7 +369,7 @@ class ComputerQueueRunner:
     the runner has no dispatcher for it."""
 
     def __init__(
-        self, *, tasks: ComputerTaskStore, redis: Any,
+        self, *, tasks: ComputerTaskStore,
         clock: Callable[[], datetime], metrics: Any = None,
         batch: int = 20, watch_seconds: float = 1.0,
         on_terminal: Callable[[ComputerTask], Awaitable[None]] | None = None,
@@ -374,8 +382,7 @@ class ComputerQueueRunner:
         acts: ComputerTaskActs | None = None,
     ) -> None:
         self._tasks = tasks
-        self._redis = redis
-        self._acts = acts or ComputerTaskActs(redis)
+        self._acts = acts or ComputerTaskActs()
         self._clock = clock
         self._metrics = metrics
         self._batch = batch
@@ -386,8 +393,18 @@ class ComputerQueueRunner:
         self._audit = audit
         self._lifecycle = lifecycle
         self._watch_seconds = watch_seconds
-        self._group_ready: set[str] = set()
         self._watchers: set[asyncio.Task[Any]] = set()
+        self._wake = asyncio.Event()
+
+    def nudge(self) -> None:
+        """Wake the runner immediately when work is queued or a running slot frees."""
+        self._wake.set()
+
+    async def wait(self, seconds: float) -> None:
+        """Wait for a nudge or the periodic reconciliation interval."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                await self._wake.wait()
 
     async def stop(self, *, drain_seconds: float = 30.0) -> None:
         self.stop_admission()
@@ -406,9 +423,6 @@ class ComputerQueueRunner:
     async def close(self) -> None:
         if any(not t.done() for t in self._executors._tasks.values()):
             raise RuntimeError("computer executors have not drained")
-        close = getattr(self._redis, "aclose", None)
-        if close is not None:
-            await close()
         self._executors.close()
 
     def set_dispatch(
@@ -420,21 +434,8 @@ class ComputerQueueRunner:
         if kind in TASK_KINDS:
             self._dispatch[kind] = executor
 
-    async def _group(self, stream: str) -> None:
-        """Cache readiness only after creation or BUSYGROUP so transient failures retry."""
-        if stream in self._group_ready:
-            return
-        try:
-            await self._redis.xgroup_create(stream, GROUP, id="0", mkstream=True)
-        except Exception as exc:  # noqa: BLE001 - BUSYGROUP is the only ready verdict
-            if "BUSYGROUP" not in str(exc):
-                log.warning("computer queue group create failed for %s; "
-                            "retried next pass", stream)
-                return
-        self._group_ready.add(stream)
-
     async def _scopes(self) -> list[str]:
-        """Use durable open rows so Redis credentials need no SCAN permission."""
+        """Use durable open rows to discover every scope with queued or running work."""
         return await self._tasks.open_scopes(limit=self._batch * 4)
 
     async def _note(self, task: ComputerTask, transition: str) -> None:
@@ -446,14 +447,9 @@ class ComputerQueueRunner:
             log.exception("computer queue audit write failed")
 
     async def reconcile(self) -> None:
-        """Publish gaps and dead grants: an unannounced `queued` row gets its
-        stream entry; a stale `running` row past the orphan bound is closed
+        """Close dead grants: a stale `running` row past the orphan bound is closed
         `interrupted` — its effects are uncertain and never re-run."""
         try:
-            grace = self._clock() - timedelta(seconds=10)
-            for task in await self._tasks.unannounced(limit=self._batch):
-                if task.created_at < grace:
-                    await self._acts.recover(task, _stream(task.scope))
             for task in await self._tasks.interrupted(
                     older_than=self._clock() - ORPHAN_AFTER, limit=self._batch):
                 if self._executors.executor(task.id) is not None:
@@ -477,7 +473,8 @@ class ComputerQueueRunner:
             log.exception("computer queue reconcile failed")
 
     async def tick(self) -> int:
-        """One pass over every scope's stream; how many segments were granted."""
+        """One pass over every open scope; how many segments were granted."""
+        self._wake.clear()
         if not self._executors.accepting:
             return 0
         await self.reconcile()
@@ -517,30 +514,6 @@ class ComputerQueueRunner:
                     self._executors.clear_pending(row.id)
 
     async def _dispatch_scope(self, scope: str) -> int:
-        stream = _stream(scope)
-        await self._group(stream)
-        seen: list[tuple[Any, Mapping[str, Any]]] = []
-        try:
-            auto = await self._redis.xautoclaim(
-                stream, GROUP, CONSUMER, min_idle_time=60_000, start_id="0-0",
-                count=self._batch)
-            pending = list(auto[1] if len(auto) > 1 else [])
-            fresh = await self._redis.xreadgroup(
-                GROUP, CONSUMER, {stream: ">"}, count=self._batch)
-            held = await self._redis.xreadgroup(
-                GROUP, CONSUMER, {stream: "0"}, count=self._batch)
-            for _, items in held or []:
-                have = {mid for mid, _ in pending}
-                pending.extend((mid, fields) for mid, fields in items
-                               if mid not in have)
-            for _, items in fresh or []:
-                seen.extend((mid, fields) for mid, fields in items)
-            seen.extend(pending)
-        except Exception as exc:
-            # Invalidate readiness on NOGROUP so the next pass recreates the missing group.
-            if "NOGROUP" in str(exc):
-                self._group_ready.discard(stream)
-            log.exception("computer queue read failed")
         try:
             open_rows = await self._tasks.open_for_scope(scope, limit=self._batch)
         except Exception:
@@ -576,21 +549,8 @@ class ComputerQueueRunner:
                     await self._note(running_row, "interrupted")
             return 0
         granted = 0
-        for mid, fields in seen:
-            task_id = _task_id(fields)
-            if task_id is None:
-                await self._ack(stream, mid)
-                continue
-            row = await self._tasks.get(task_id)
-            if row is None:
-                await self._acts.observe_job(str(task_id), None)
-                await self._ack(stream, mid)
-                continue
-            if row.status in TERMINAL:
-                await self._settle(stream, mid, row)
-                continue
+        for row in open_rows:
             if row.status != QUEUED:
-                await self._ack(stream, mid)
                 continue
             # Recheck cancellation and expiry before execution. Queued maintenance means its
             # submitter died before claiming it, so close it rather than blocking the queue.
@@ -600,16 +560,16 @@ class ComputerQueueRunner:
                     or row.cancel_requested_at is not None):
                 cancelled = await self._tasks.request_cancel(row.id, now=self._clock())
                 await self._note(row, "cancelled")
-                await self._settle(stream, mid, cancelled or row)
+                await self._settle(cancelled or row)
                 continue
             if row.kind not in self._dispatch:
-                continue  # submitter-owned kind (a worker job): never runner-run
+                break  # submitter-owned kind (a worker job) at FIFO head: never skip ahead
             claimed = await self._tasks.try_claim_head(row.id, now=self._clock())
             if claimed is None:
-                continue  # not head: FIFO, never skip ahead
+                break  # not head or claimed concurrently: FIFO, never skip ahead
             granted += 1
             await self._note(claimed, "granted")
-            worker = asyncio.ensure_future(self._execute(stream, mid, claimed))
+            worker = asyncio.ensure_future(self._execute(claimed))
             self._executors.register(claimed.id, worker)
             self._watchers.add(worker)
             worker.add_done_callback(self._watch_done)
@@ -624,15 +584,8 @@ class ComputerQueueRunner:
         if exc is not None:
             log.error("computer queue worker died", exc_info=exc)
 
-    async def _ack(self, stream: str, mid: Any) -> None:
-        """Acknowledge before trimming because durable tasks can recover lost stream pointers."""
-        with contextlib.suppress(Exception):
-            await self._redis.xack(stream, GROUP, mid)
-        with contextlib.suppress(Exception):
-            await self._redis.xtrim(stream, maxlen=STREAM_MAX, approximate=True)
-
-    async def _settle(self, stream: str, mid: Any, row: ComputerTask) -> None:
-        """Persist then deliver before acknowledgement so a failed delivery can retry."""
+    async def _settle(self, row: ComputerTask) -> None:
+        """Persist then deliver terminal outcomes; failed deliveries stay undelivered for retry."""
         if row.status not in TERMINAL:
             return
         pending = self._executors.pending_result(row.id)
@@ -648,13 +601,12 @@ class ComputerQueueRunner:
             try:
                 await self._on_terminal(row)
             except Exception:
-                log.exception("computer task %s delivery failed; the pointer stays", row.id)
+                log.exception("computer task %s delivery failed; retried next pass", row.id)
                 return
             await self._note(row, "delivered")
-        await self._ack(stream, mid)
 
-    async def _execute(self, stream: str, mid: Any, task: ComputerTask) -> None:
-        """Persist the typed result before delivery and acknowledgement."""
+    async def _execute(self, task: ComputerTask) -> None:
+        """Persist the typed result before delivery."""
         me = asyncio.current_task()
         try:
             executor = self._dispatch[task.kind]
@@ -679,7 +631,7 @@ class ComputerQueueRunner:
                 current_segment.reset(token)
             row = await self._tasks.get(task.id)
             if row is not None:
-                await self._settle(stream, mid, row)
+                await self._settle(row)
         finally:
             if me is not None:
                 self._executors.unregister(task.id, me)
@@ -698,15 +650,8 @@ class ComputerQueueRunner:
             await self._tasks.finish(
                 task_id, status=status, result=cut_result(result), now=self._clock())
             await self._acts.observe_job(str(task_id), await self._tasks.get(task_id))
+            self.nudge()
         except Exception:
             log.exception("computer task %s could not write its terminal row", task_id)
             return False
         return True
-
-
-def _task_id(fields: Mapping[Any, Any]) -> UUID | None:
-    raw = fields.get(b"task") or fields.get("task")
-    try:
-        return UUID(raw.decode() if isinstance(raw, bytes) else str(raw))
-    except (ValueError, TypeError, AttributeError):
-        return None

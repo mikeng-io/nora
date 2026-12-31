@@ -11,103 +11,22 @@ links:
 
 For connecting one chat platform or Discord voice, see [platforms.md](platforms.md).
 
-## Redis lifecycle
+## Intake hand-over and host cutover
 
-Use a pinned supported Redis image with command flags `--appendonly yes --appendfsync everysec --maxmemory-policy noeviction --no-appendfsync-on-rewrite no`, `/data` on a named durable volume, private network and authenticated ACLs. These non-secret flags belong in Compose; named credential references follow `docs/operations/configuration.md`. No host ports, credentials in command-line examples, cache eviction, TTL on live work or `down -v`. Size disk/memory for retained backlog and AOF rewrite headroom; full disk/OOM is enqueue failure, never a successful receipt.
+Every platform bridge hands events over in order from its durable local journal to Nora's private door (`POST /v1/intake/operations`), authenticated with its own `<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL` and recognised by `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER`. Nora records each event and its initial ingest work atomically in PostgreSQL (`bridge_event` and `bridge_work`), and `computer_tasks` in PostgreSQL dispatches scoped computer segments directly. Nora needs no Redis service (only the optional `firecrawl` profile keeps its upstream `firecrawl-redis`).
 
-The default targets application interruption. Redis [documents AOF fsync trade-offs](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/): everysec may lose recent acknowledged writes under host failure. Bridge journals improve retry recovery but do not justify a blanket zero-loss promise. App restart with Redis/volumes intact is the required proof; Redis power-loss behavior is a separately documented limit.
+### Cutting an existing host over from Redis
 
-Use XREADGROUP, XACK and XAUTOCLAIM directly, with pinned minimum Redis version supporting those commands. Reclaim pending entries before reading new entries after reader takeover. [Streams consumer groups](https://redis.io/docs/latest/develop/data-types/streams/) track pending delivery separately from retained stream length. One group is initially supported; adding another requires retention review.
+Before deploying a release without Redis onto a host that still runs `nora-redis`:
 
-Default **no automatic stream trimming** for this small installation. This is the first pending-safe retention rule, not an unbounded memory policy disguised as safety: expose usage and stop acceptance on storage failure, retaining the bridge journal. A future/manual compactor may remove only a contiguous prefix proven terminal/transferred in DB, ACKed and not pending, strictly before the group's last-delivered position. It must never remove never-delivered entries. Retain dedupe tombstones through the supported upstream replay horizon, and DB source identities while old input can recur; unknown horizon means no automatic purge. The bridges' files follow [their own rule](#what-a-bridge-keeps-and-its-first-clearing). Restart/replay tests must pass before enabling a compactor.
-
-### Before Redis first starts with its loading rights
-
-Redis loads its file as the user `default`. Where that user is off **and has no rights** (`user default off` and nothing
-more in the entrypoint of `docker-compose.yml`), each start leaves out every entry and duplicate mark, and the log says so
-([failure table](runbook.md#4e-the-platform-bridges-and-the-admission-projection)). The file still holds them. So the
-first start with `user default off resetpass ~* &* +@all` would bring back all that earlier starts left out. What Nora
-recorded she only acknowledges again. A message that waited at an earlier start and never reached her she would record as
-new and answer, however old it is: no age stops her.
-
-Only a Redis that still runs without the rights needs the steps below. This prints `0` for one:
-
-```bash
-docker inspect nora-redis | grep -c "default off resetpass" || true
-```
-
-They make the present state the whole file first. No release makes `redis` again, so nothing happens until they are
-done; a `docker compose up -d` without them does make it again. Bridges and Nora may keep running: for the seconds that
-Redis is away the bridges keep what arrives in their journals.
-
-No release writes the `docker-compose.yml` of the runtime root, not even one that Komodo deploys: Komodo keeps the release's
-own file elsewhere, and leaves Redis alone. So [fetch it there first](#what-a-bridge-keeps-and-its-first-clearing), as in step 1
-of the first clearing. Then open a shell of its own, which a failing command closes:
-
-```bash
-bash
-```
-
-Compose reads only `.env`. Where credentials stand in `secret.toml` alone, open that shell like this instead. It hands over
-both files as a deployment does, by the [installed helper](configuration.md#host-migration-and-installed-files), and
-prints none:
-
-```bash
-cd "$HOME/workspace/nora"
-python3 -c 'import os, pathlib, sys
-sys.path.insert(0, "scripts")
-from secret_delivery import source
-os.execvpe("bash", ["bash"], source(pathlib.Path.cwd()))'
-```
-
-```bash
-set -euo pipefail
-cd "$HOME/workspace/nora"
-exec 9>>/tmp/nora-deploy.lock
-flock -w 900 9
-grep -q "user default off resetpass" docker-compose.yml
-grep "user nq-producer" docker-compose.yml | grep -qF "+xinfo|groups"
-docker compose config -q
-docker stop -t 60 nora-redis
-docker logs --tail 2 nora-redis 2>&1 | grep "DB saved on disk"
-docker run --rm --network none --volumes-from nora-redis --user redis --entrypoint sh \
-  "$(docker inspect -f '{{.Image}}' nora-redis)" -c '
-    set -e
-    cd /data
-    test -s dump.rdb
-    test ! -e appendonly.aof
-    test ! -e before-loading-rights
-    mv appendonlydir before-loading-rights
-    mv dump.rdb appendonly.aof'
-docker compose up -d --no-deps redis
-exec 9>&-
-```
-
-`DB saved on disk` is there only when Redis has written all it held to `dump.rdb`. Without it nothing has changed: find the
-reason in the log and `docker start nora-redis`, which loses what waits, as each start did before. Should only the
-last `docker compose up` fail, repeat that one alone, or go back as below.
-
-**The way back** is there only right before the new start, once both `mv` are done: put both files back, then start the old Redis, which
-again loses what waits. Once the new one has started, the first `mv` fails and nothing changes: go forward then.
-
-```bash
-docker run --rm --network none --volumes-from nora-redis --user redis --entrypoint sh \
-  "$(docker inspect -f '{{.Image}}' nora-redis)" -c \
-  'cd /data && mv appendonly.aof dump.rdb && mv before-loading-rights appendonlydir' && docker start nora-redis
-```
-
-Redis takes `appendonly.aof` over as its file. Read back that it did, and that nothing was refused:
-
-```bash
-docker logs nora-redis 2>&1 | grep -E "migrated an old-style AOF|keys loaded|NOPERM|Ready to accept"
-```
-
-Expect the first two and the last, and no `NOPERM`. Then send Nora a message, and once she has answered delete the old
-file, which holds people's messages. Never put it back:
-
-```bash
-docker exec nora-redis rm -r /data/before-loading-rights
-```
+1. **Generate one intake credential pair per enabled bridged platform** (`signal`, `discord`, `whatsapp`, `instagram`, and `telegram` if enabled) with `nora auth service`:
+   - `<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL`
+   - `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER`
+   Store them in `secret.toml` (or `.env` on Compose-only hosts).
+2. **Allow container bridges to reach Nora's private door** by setting `[api] private_host = "0.0.0.0"` in `config.toml` (inside the private Docker network only; never publish port `9110` on a public interface). Remove `redis_url_env` from `[bridges]` and `[computer.scoped]` if present.
+3. **Update the installed release wrapper** (`komodo_deploy.py` and `secret_delivery.py`) before deploying so it validates the new intake credential pairs and `private_host = "0.0.0.0"` before replacing any container.
+4. **Drain in-flight Redis streams** (stop `whatsapp-bridge` and `instagram-bridge` briefly before the final drain check while the previous Nora is still running, confirm `XPENDING` and waiting counts are zero on `nq:in:*` and `nq:computer:*`), then deploy the new release so bridges and Nora switch to `intake`. Any journal entry carrying only an older Redis stream id is re-posted to `intake` on start (idempotent by source).
+5. **Retire `nora-redis`** once `/health` is green and a test message on each active platform lands through `intake`: stop `nora-redis` (`docker stop nora-redis`) and remove `NORA_REDIS_*` / `NORA_COMPUTER_REDIS_URL` from `secret.toml`, `.env`, and any existing added agents' `secret.toml`. Keep the `redis-data` volume until you have confirmed nothing needs it, then remove it separately if desired.
 
 ## What a bridge keeps, and its first clearing
 
@@ -125,42 +44,10 @@ bridge may hold the only copy of a file that Nora could not store:
    diff docker-compose.yml docker-compose.yml.new
    ```
 
-   Carry what you changed in yours over into the new one. Then put it in place, which it does only for a file with all that
-   Redis needs: the rights to load its file, passwords that do not stand in its command, and what a bridge asks of its queue.
-
-   ```bash
-   grep -qF "user default off resetpass" docker-compose.yml.new &&
-     grep -qF 'case "$$NORA_REDIS_PRODUCER_PASSWORD"' docker-compose.yml.new &&
-     grep "user nq-producer" docker-compose.yml.new | grep -qF "+xinfo|groups" &&
-     cp -p docker-compose.yml docker-compose.yml.before && mv docker-compose.yml.new docker-compose.yml && echo "IN PLACE"
-   ```
-
-2. Make Redis anew, **once**. No release does it, and until then each bridge that uses the queue says `nothing is cleared for
-   now` and no more. Ask which of two ways is yours:
-
-   ```bash
-   docker inspect nora-redis | grep -c "default off resetpass" || true
-   ```
-
-   - **`0`:** follow [the steps for the loading rights](#before-redis-first-starts-with-its-loading-rights) to their end, and come
-     back to step 3. Their `docker compose up` gives everything at once. The commands below alone would bring back days-old messages.
-   - **Anything else:** in the shell that those steps open, only this:
-
-     ```bash
-     set -euo pipefail
-     cd "$HOME/workspace/nora"
-     exec 9>>/tmp/nora-deploy.lock
-     flock -w 900 9
-     docker compose config -q
-     docker compose up -d --no-deps redis
-     exit
-     ```
-
-   Bridges keep what arrives in those seconds and hand it over afterwards. The logins of [added agents](instances.md) lie in
-   Redis' volume and are written anew when their agent takes the release: nothing is to be done for them by hand.
-3. Within ten minutes the bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
+   Carry what you changed in yours over into the new one, then put it in place.
+2. Within ten minutes of deploying, each bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
    start. Until then nothing goes from any bridge, neither a file nor a line of a journal.
-4. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
+3. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
 
    ```bash
    docker exec nora uv run --no-sync python -m nora bridges only-copies
@@ -177,7 +64,7 @@ bridge may hold the only copy of a file that Nora could not store:
 
    A message counts where her database has no record that it arrived. What is older than seven days is what a clearing can
    take for good. It fails where a place is missing or cannot be read, and then the count is not whole.
-5. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
+4. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
 
    ```bash
    (
@@ -197,7 +84,7 @@ bridge may hold the only copy of a file that Nora could not store:
 
    Go on only after `RESTORED AND THE SAME`. Remove `tried` afterwards and keep `bridges.tar` like any
    [backup](backup-and-upgrade.md#what-belongs-to-the-set): it holds what people sent.
-6. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
+5. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
 
    ```bash
    touch "$HOME/workspace/nora/state/bridge/signal/journal/clearing-allowed"
@@ -206,39 +93,38 @@ bridge may hold the only copy of a file that Nora could not store:
    To stop it, take the file away: no clearing begins any more, also not after a restart. One that has begun ends first, within moments; `docker stop` of
    that bridge ends it at once. What is gone comes back only out of the copy.
 
-`arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at the
-pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes.
+`arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at open
+`bridge_work` rows in PostgreSQL or set-aside events on the bridge. `nothing is cleared for now` names a fault, and it is tried again every ten minutes.
 `NoRoom` in it, from Instagram's bridge `no_room=true`, is a disk without room for a second journal: the files went, the journal stays as it is.
 
 ## Aggregates with actual callsites
 
-Proposed metric vocabulary is derived from closed code constants and declared alongside callsites in `nora/obs/metrics.py` (bridge equivalents use the same bounded vocabulary). No event/conversation/account/stream/attempt IDs or text in labels. Platform is one of the four platforms; stage/outcome are closed, not exception strings.
+Metric vocabulary is derived from closed code constants and declared alongside callsites in `nora/obs/metrics.py` (bridge equivalents use the same bounded vocabulary). No event/conversation/account/attempt IDs or text in labels. Platform is one of the configured platforms; stage/outcome are closed, not exception strings.
 
-| Measurement | Actual proposed increment/read location |
+| Measurement | Increment/read location |
 |---|---|
-| receive/enqueue/dedupe/storage failures and receipt result | Bridge capture journal and Redis Lua result boundary, action receipt confirmation |
-| attempts/reclaims/retries/duplicate consumes/completion/silence/failed-retained/ACK | Reader claim, DB transition, retry scheduling and XACK result; failed-retained is never completion |
-| send confirmed/rejected/uncertain/unsupported | Durable bridge_action result boundary, not HTTP request acceptance |
-| waiting depth/oldest wait and pending count/oldest pending age | Inspector reads group last-delivered ID, XRANGE strictly after it for never-delivered count/oldest, plus XPENDING entries/times; waiting = never-delivered + pending entries not currently executing; report pending/in-flight separately to avoid summing overlap |
-| queue wait/processing/send duration | Source-independent receive/enqueue timestamps, attempt start/end and action start/end; histogram labels only platform/stage/outcome |
-| DB deferred depth/oldest due/failure retention | Actual bridge_work states, including ACKed transfers; Redis empty does not mean all work finished |
-| connectivity/liveness/storage health | Redis authenticated PING + stream/group inspection + persistence INFO status, bridge upstream/capture heartbeat, reader heartbeat and last successful claim/completion |
+| receive/hand-over/dedupe/storage failures and receipt result | Bridge capture journal and `intake` HTTP result boundary, action receipt confirmation |
+| attempts/reclaims/retries/duplicate consumes/completion/silence/failed-retained | `intake` registration, DB transition and retry scheduling; failed-retained is never completion |
+| send confirmed/rejected/uncertain/unsupported | Durable `bridge_action` result boundary, not HTTP request acceptance |
+| queue wait/processing/send duration | Source-independent receive/hand-over timestamps, attempt start/end and action start/end; histogram labels only platform/stage/outcome |
+| DB deferred depth/oldest due/failure retention | Actual `bridge_work` and `bridge_action` states in PostgreSQL |
+| connectivity/liveness/storage health | PostgreSQL inspection, bridge upstream/capture heartbeat, work runner liveness and last successful claim/completion |
 
-Use a bounded paged snapshot inspector for the initial low volume; if cap/timeout/race prevents a coherent reading, mark partial/unavailable, never an exact zero. For a coherent sample, recheck stream/group progress after scanning and retry once; do not block the reader for a long scan. XLEN is retained entries, not backlog. Healthy empty produces nothing_found/zero; storage or inspection errors publish unavailable and freshness, with invalid backlog gauges omitted rather than reset to zero. Prime applicable counters at boot; absent disabled platforms stay absent. Alerts cover old waiting/pending work, retained failure, missed reader heartbeat while backlog exists, Redis persistence/disk errors and inspection unavailable. Thresholds belong in current runbook, not incident essays in Compose.
+Healthy empty produces `nothing_found`/zero; storage or inspection errors publish `unavailable`, with invalid backlog gauges omitted rather than reset to zero. Prime applicable counters at boot; absent disabled platforms stay absent.
 
 ## Per-event structured lifecycle logs
 
-Required by the operator, in addition to metrics. Reuse the stdlib/structlog pipeline, numeric severity and configured secret redaction in `nora/obs/logging.py`; bridge runtimes emit the same JSON field contract. Every transition logs a closed `event` name: captured, enqueued, replayed, duplicate_suppressed, claimed, reclaimed, attempt_started, deferred, attempt_failed, delivery_started, delivery_confirmed, delivery_uncertain, completed, intentional_silence, failed_retained, acked, ack_failed, set_aside. A duplicate record says which prior event/action was reused; it must not imply a second send occurred.
+Required by the operator, in addition to metrics. Reuse the stdlib/structlog pipeline, numeric severity and configured secret redaction in `nora/obs/logging.py`; bridge runtimes emit the same JSON field contract. Every transition logs a closed `event` name: captured, enqueued, replayed, duplicate_suppressed, claimed, reclaimed, attempt_started, deferred, attempt_failed, delivery_started, delivery_confirmed, delivery_uncertain, completed, intentional_silence, failed_retained, set_aside. A duplicate record says which prior event/action was reused; it must not imply a second send occurred.
 
-Safe fields: opaque event_id, Redis entry ID (no private stream key), random attempt_id, action_id, stable tag_id when available, owner generation, platform, phase, bounded reason/outcome, source/receive/enqueue/attempt times, queue_wait_ms, duration_ms, trace_id/span_id. A bridge that starts hands its whole journal over again; what the queue already has is one `replayed` count and one summary line, not a line and a span for each entry. Source identity is hashed/canonicalized privately before telemetry; random account/conversation correlation tokens may be persisted privately if needed, never raw platform IDs. Do not log envelope/raw/body, filenames/URLs, peer names, credentials, request/response dumps or unsanitized SDK exception messages. Safe error type/reason is sufficient; private durable receipts hold bounded reconciliation evidence under existing storage access rules.
+Safe fields: opaque event_id, random attempt_id, action_id, stable tag_id when available, owner generation, platform, phase, bounded reason/outcome, source/receive/enqueue/attempt times, queue_wait_ms, duration_ms, trace_id/span_id. A bridge that starts replays only past its handed-over cursor; what Nora already holds is one `replayed` count and one summary line, not a line and a span for each entry. Source identity is hashed/canonicalized privately before telemetry; random account/conversation correlation tokens may be persisted privately if needed, never raw platform IDs. Do not log envelope/raw/body, filenames/URLs, peer names, credentials, request/response dumps or unsanitized SDK exception messages. Safe error type/reason is sufficient; private durable receipts hold bounded reconciliation evidence under existing storage access rules.
 
-Persist attempt identity/state and original/previous attempt traceparent in the private work receipt before the work; telemetry failure never prevents enqueue, completion, recovery or ACK. Logs are searchable JSON via existing container/host log access, with bounded rotation. DB event/work/action records reconstruct truth if logs rotated or spans were dropped; neither trace export nor a log line is an execution fence.
+Persist attempt identity/state and original/previous attempt traceparent in the private work receipt before the work; telemetry failure never prevents hand-over, completion or recovery. Logs are searchable JSON via existing container/host log access, with bounded rotation. DB event/work/action records reconstruct truth if logs rotated or spans were dropped; neither trace export nor a log line is an execution fence.
 
 ## One trace for each message
 
 The kinds a root declares are in [how a span reaches a collector](observability.md#how-a-span-reaches-a-collector). A bridge's kind is `queue`, set when the span starts.
 
-The bridge opens the root when a message arrives: `queue.capture`, or `bridge.capture` in the two bridges that are not Python. Its W3C context goes with the envelope and into the journal, and everything after it is a child: the handing over to the queue, the claim, each attempt, the reading, the engagement, the reply through the bridge and the acknowledgement. A child may start long after its parent ended, so no span is held open across the wait or a deployment. A second attempt is a child of the capture as well and links to the attempt before it. An envelope without a valid context gets a root of its own. Contexts are reset in `finally`, so one message never runs in another's trace.
+The bridge opens the root when a message arrives: `queue.capture`, or `bridge.capture` in the two bridges that are not Python. Its W3C context goes with the envelope and into the journal, and everything after it is a child: the hand-over to `intake`, each attempt, the reading, the engagement and the reply through the bridge. A child may start long after its parent ended, so no span is held open across the wait or a deployment. A second attempt is a child of the capture as well and links to the attempt before it. An envelope without a valid context gets a root of its own. Contexts are reset in `finally`, so one message never runs in another's trace.
 
 Python producer/consumer uses OTel SDK through the existing provider setup; Go/Node producers need minimal OTLP SDK initialization/export and the same resource/kind/field contract. Export queue OTLP/HTTP to the existing collector, with bridge service.name reflecting service names. No hand-written GenAI attributes and no Strands wrapper around bridge operations. The queue span helper records only allowlisted error type/reason/status, not the existing generic helper’s automatic exception message/stack capture; exceptions still propagate unchanged to the work seam. Test this with a synthetic secret-bearing SDK error. Export setup/timeout/failure remains best effort.
 
@@ -289,6 +175,7 @@ Each line of credentials is a pair that `nora auth service` prints, used in one 
 |---|---|
 | each platform in use, `<PLATFORM>` one of `SIGNAL`, `TELEGRAM`, `DISCORD`, `WHATSAPP`, `INSTAGRAM` | `<PLATFORM>_BRIDGE_CREDENTIAL` and `<PLATFORM>_BRIDGE_RECOGNISER` |
 | the same platforms | `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER` |
+| the same platforms | `<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL` and `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER` |
 | a voice | `VOICE_CONTROLLER_CREDENTIAL` and `VOICE_CONTROLLER_RECOGNISER` |
 | a voice | `VOICE_OWNER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` |
 | a voice | `VOICE_WAKE_CREDENTIAL`, and its recogniser as `NORA_SERVICE_VOICE_WAKE` |
@@ -412,8 +299,8 @@ people write there for a second or two after its login. By hand this does not ha
 
 One implementation covers service/DNS/container/build-image/manifest/publisher/wrapper/verifier references, config schema/examples, docs, tests, dependency edges and touched Compose comments. Preserve truthful upstream `signal-cli` executable/artifact/version references and historical evidence. Proposed build directory `deploy/signal-bridge/` may reuse verified upstream fetch inputs; `deploy/signal-cli/` history is not rewritten. Inventory strings before changing them, classify service reference versus upstream/history, then verify no live old-service route remains. Add `deploy/discord-bridge/` and pinned bridge images with independent build fingerprints so an app-only change cannot alter bridge images/config.
 
-The existing release wrapper already reconciles service configuration without force-recreating everything. Extend its explicit service cohort and verifier expectations; keep Redis/bridge data separate from app image volumes and no dependency restart cascade. Never run broad compose down/up as a release step. Installed wrappers live outside the fetched clone: update and verify compatibility **before** applying a manifest using new service keys; old/new manifest support must be explicit during cutover. No MASTER_DEPLOY_ENABLED flag change is part of this work.
+The existing release wrapper already reconciles service configuration without force-recreating everything. Extend its explicit service cohort and verifier expectations; keep bridge data separate from app image volumes and no dependency restart cascade. Never run broad compose down/up as a release step. Installed wrappers live outside the fetched clone: update and verify compatibility **before** applying a manifest using new service keys; old/new manifest support must be explicit during cutover. No MASTER_DEPLOY_ENABLED flag change is part of this work.
 
-Proposed authorized cutover order: backup canonical private config and account state without exposing contents; record bind source/destination, inode/device and uid/gid/mode privately; stop app listeners; stop the old signal-cli service; start exactly one signal-bridge with the exact same mount and account arguments; verify account identity without printing it and real daemon/capture/Redis health. Never run two CLI processes on the registration store. WA/IG reconnect under their existing state mounts; Discord app client stops before bridge token session starts. Start new app consumer at stream origin; prove synthetic backlog and send checks. All of this is future procedure, not an authorized production experiment now.
+Proposed authorized cutover order: backup canonical private config and account state without exposing contents; record bind source/destination, inode/device and uid/gid/mode privately; stop app listeners; stop the old signal-cli service; start exactly one signal-bridge with the exact same mount and account arguments; verify account identity without printing it and real daemon/capture/intake health. Never run two CLI processes on the registration store. WA/IG reconnect under their existing state mounts; Discord app client stops before bridge token session starts. Start Nora's private door; prove synthetic intake and send checks. All of this is future procedure, not an authorized production experiment now.
 
-Backout preserves queue/journal/media/DB ownership data. Stop app claims; settle or retain active/uncertain actions; leave independent receivers and Redis running. Prefer rollback to a compatible prior consumer/schema; additive tables stay. If old code cannot consume v1, pause the consumer and retain backlog rather than reconnecting the old app listeners and double-processing. Signal service-name backout stops wrapper/CLI first and reuses the identical registration mount, never resets it. Restore installed wrapper/config compatibility under deploy lock; never discard streams to make a verifier green. App rollback that cannot process backlog is degraded, not success.
+Backout preserves journal/media/DB ownership data. Stop app claims; settle or retain active/uncertain actions; leave independent receivers running. Prefer rollback to a compatible prior consumer/schema; additive tables stay. If old code cannot consume v1, pause the consumer and retain backlog rather than reconnecting the old app listeners and double-processing. Signal service-name backout stops wrapper/CLI first and reuses the identical registration mount, never resets it. Restore installed wrapper/config compatibility under deploy lock; never discard bridge journals to make a verifier green. App rollback that cannot process backlog is degraded, not success.

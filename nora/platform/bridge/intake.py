@@ -164,9 +164,9 @@ def sendable(envelope: Envelope) -> bool:
 
 
 class IntakeProducer:
-    """`StreamProducer`'s twin over `intake`: `enqueue` returns only once Nora's record of the
-    event is durable, raises `EventSetAside` once the event is kept as evidence, and otherwise
-    raises, keeping it to be sent again."""
+    """Hands a bridge's journal over to Nora's `intake`: `enqueue` returns only once Nora's record
+    of the event is durable, raises `EventSetAside` once the event is kept as evidence, and
+    otherwise raises, keeping it to be sent again."""
 
     def __init__(self, *, url: str, credential: str, spool: IntakeSpool,
                  timeout: float = POST_TIMEOUT_SECONDS) -> None:
@@ -237,7 +237,7 @@ class IntakeProducer:
         raise IntakeUnavailableError(str(outcome or status))
 
     async def enqueue(self, envelope: Envelope) -> tuple[str, str]:
-        """`StreamProducer.enqueue`'s contract: `("intake", canonical id)` once handed over."""
+        """Return `("intake", canonical id)` once handed over, setting aside refused events."""
         try:
             return "intake", await self.hand_over(envelope)
         except EventSetAside as aside:
@@ -274,18 +274,6 @@ class IntakeProducer:
 
 INTAKE_URL_ENV = "NORA_BRIDGE_INTAKE_URL"
 INTAKE_CREDENTIAL_ENV = "NORA_BRIDGE_INTAKE_CREDENTIAL"
-REDIS_URL_ENV = "NORA_REDIS_URL"
-
-
-def inbound_route(environ: Mapping[str, str]) -> str:
-    """`queue` or `intake`, whichever the bridge's settings name; both or neither refuses to start,
-    since a bridge with two hand-overs or none would lose or split its journal."""
-    redis, intake = bool(environ.get(REDIS_URL_ENV)), bool(environ.get(INTAKE_URL_ENV))
-    if redis == intake:
-        raise SystemExit(f"set exactly one of {REDIS_URL_ENV} or {INTAKE_URL_ENV}")
-    if intake and not environ.get(INTAKE_CREDENTIAL_ENV):
-        raise SystemExit(f"{INTAKE_URL_ENV} needs {INTAKE_CREDENTIAL_ENV}")
-    return "intake" if intake else "queue"
 
 
 @dataclass(frozen=True)
@@ -296,11 +284,18 @@ class IntakeSettings:
     credential: str = field(repr=False)
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str]) -> IntakeSettings | None:
-        """None for the queue, and a refusal to start for both routes or neither."""
-        if inbound_route(environ) == "queue":
-            return None
-        return cls(environ[INTAKE_URL_ENV], environ[INTAKE_CREDENTIAL_ENV])
+    def from_env(cls, environ: Mapping[str, str]) -> IntakeSettings:
+        """Read the required `intake` URL and credential from `environ`, refusing to start when
+        either is absent or the URL is not http(s)."""
+        url = environ.get(INTAKE_URL_ENV, "").strip()
+        credential = environ.get(INTAKE_CREDENTIAL_ENV, "").strip()
+        if not url:
+            raise SystemExit(f"{INTAKE_URL_ENV} is required")
+        if not credential:
+            raise SystemExit(f"{INTAKE_URL_ENV} needs {INTAKE_CREDENTIAL_ENV}")
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise SystemExit(f"{INTAKE_URL_ENV} must be an http or https URL")
+        return cls(url.rstrip("/"), credential)
 
     def producer(self, journal_path: Path) -> IntakeProducer:
         """An intake producer whose spool is a directory beside the journal."""

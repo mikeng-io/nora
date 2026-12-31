@@ -121,39 +121,9 @@ GAUGE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("target",),
     ),
     (
-        "nora_bridge_queue_waiting_entries",
-        "Stream entries the consumer group has NEVER delivered — counted "
-        "strictly after the group's last-delivered-id by "
-        "nora/platform/bridge/inspection.py. NOT XLEN: stream length keeps "
-        "ACKed and retained entries.",
-        ("platform",),
-    ),
-    (
-        "nora_bridge_queue_waiting_oldest_seconds",
-        "Age of the oldest never-delivered entry. ABSENT when none wait.",
-        ("platform",),
-    ),
-    (
-        "nora_bridge_queue_pending_entries",
-        "Entries delivered but not ACKed — the consumer-group PEL, a "
-        "disjoint set from _waiting_entries, never summed into one backlog "
-        "number.",
-        ("platform",),
-    ),
-    (
-        "nora_bridge_queue_pending_oldest_seconds",
-        "Idle time of the longest-idle PEL entry — milliseconds since its "
-        "last DELIVERY, from XPENDING's own time_since_delivered evidence; "
-        "never the entry's enqueue age (an entry enqueued yesterday and "
-        "delivered now is a fresh pending). ABSENT when none are pending.",
-        ("platform",),
-    ),
-    (
         "nora_bridge_deferred_work_entries",
         "bridge_work rows still owning unfinished obligations, per "
-        "non-terminal state (pending/running/retryable_failure). Redis empty "
-        "does not mean all work finished — an ACKed event's transferred "
-        "obligations live here.",
+        "non-terminal state (pending/running/retryable_failure).",
         ("platform", "state"),
     ),
     (

@@ -47,7 +47,7 @@ def _limited(name: str) -> dict:
 
 
 #: What a page of the web app waits for, and the collector it shows.
-PAGE_PATH = ("nora", "public-door", "db", "presence", "redis", "kratos", "keto", "hydra")
+PAGE_PATH = ("nora", "public-door", "db", "presence", "kratos", "keto", "hydra")
 
 #: They read or look at what people send, with a model in memory.
 MODELS = ("embedder", "face-recogniser")
@@ -67,10 +67,10 @@ def test_a_service_somebody_waits_for_has_a_memory_limit_and_no_swap_beyond_it(n
 def test_what_a_first_page_reads_is_taken_last():
     """memory.low: the database's files and the services a page asks before it shows anything."""
     kept = {name: _bytes(_limited(name)["mem_reservation"]) // 1024**2 for name in (
-        "nora", "public-door", "db", "redis", "kratos", "keto", "hydra")}
+        "nora", "public-door", "db", "kratos", "keto", "hydra")}
     assert kept["db"] == 2048
-    # `system.slice` on the server holds the same total; more than that is protected by nobody.
-    assert sum(kept.values()) == 3200, kept
+    # `system.slice` on the server holds 3200 MB; without Redis these six reserve 3136 MB.
+    assert sum(kept.values()) == 3136, kept
 
 
 def test_the_database_keeps_what_is_asked_for_often_in_its_own_cache():

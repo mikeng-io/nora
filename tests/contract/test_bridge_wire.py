@@ -1,7 +1,6 @@
 """Focused checks for the shared bridge wire contract (docs/design/platform/README.md)."""
 
 from nora.platform.bridge.envelope import Envelope, canonical_digest, canonical_source_key, event_id
-from nora.platform.bridge.queue import ENQUEUE_LUA, dedupe_key, src_key
 
 KEY = b"test-correlation-key"
 
@@ -28,12 +27,3 @@ def test_event_id_aliases_change_with_key_version_not_source() -> None:
 def test_envelope_round_trip_is_lossless() -> None:
     env = _envelope()
     assert Envelope.from_fields(env.to_fields()) == env
-
-
-def test_lua_resolves_source_then_alias_and_returns_original_stream_id() -> None:
-    # Source-key resolution BEFORE XADD: a post-rotation replay (new alias,
-    # same source) returns the original id, never a second entry or receipt.
-    assert ENQUEUE_LUA.index("KEYS[2]") < ENQUEUE_LUA.index("XADD")
-    assert "GET" in ENQUEUE_LUA and "XADD" in ENQUEUE_LUA
-    assert dedupe_key("v1:abc") == "nq:dedupe:v1:abc"
-    assert src_key("nq:in:signal:a1", "k") == "nq:src:nq:in:signal:a1:k"

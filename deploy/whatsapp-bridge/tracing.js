@@ -34,7 +34,7 @@ const ATTR_ALLOWLIST = new Set([
 const MAX_ATTR_VALUE = 120;
 
 // A span error is a category, not an exception: `timeout`, `enqueue_failed`,
-// `{type:'redis', reason:'timeout'}` — bounded ascii labels only.
+// `{type:'intake', reason:'timeout'}` — bounded ascii labels only.
 const SAFE_LABEL = /^[a-z][a-z0-9_.:-]{0,63}$/i;
 
 export function parseTraceparent(tp) {

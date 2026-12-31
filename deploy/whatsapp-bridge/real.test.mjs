@@ -3,37 +3,21 @@ const generatedChallenge0 = randomUUID();
 const generatedChallenge1 = randomUUID();
 const generatedChallenge2 = randomUUID();
 /**
- * real.test.mjs — the focused proofs that need REAL services, not fakes.
- *
- * Redis: a disposable `redis-server` child on a free port proves the atomic
- * Lua contract (source-key-first dedupe, the two-value
- * {stream_id, canonical_event_id} return under key rotation), the
- * NOSCRIPT→EVAL fallback, restart replay of a pending receipt, outage
- * ordering (a later capture cannot overtake an older journaled head), and
- * consumer-group PEL behavior the app reader depends on.
- *
- * Postgres: a throwaway initdb cluster proves the reservation transaction —
- * concurrent same-id POSTs cannot double-execute, immutable context
- * conflicts are conflicts not replays, the in-transaction work-owner fence
- * durably rejects stale owners, and scoped reads/writes + CAS keep one
- * bridge's rows from another's.
- *
- * Each suite skips cleanly when its binaries aren't installed; nothing here
- * touches a live account.
+ * Real-service proofs: local HTTP intake (replay, outage ordering, set-aside)
+ * and throwaway Postgres (reservation CAS, work-owner fence, unfinishedSources).
  */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { createClient } from 'redis';
-import { isFinished } from './clearing.js';
 import pg from 'pg';
 
-import { ENQUEUE_LUA, ENQUEUE_LUA_SHA1, CONSUMER_GROUP, StreamProducer, streamName, dedupeKey, sourceKey } from './queue.js';
+import { IntakeProducer, IntakeSpool } from './intake.js';
 import { Journal } from './journal.js';
 import { createPipeline } from './pipeline.js';
 import { ActionStore, requestHash } from './store.js';
@@ -44,10 +28,8 @@ function which(cmd) {
     return execFileSync('sh', ['-c', `command -v ${cmd}`], { encoding: 'utf8' }).trim() || null;
   } catch { return null; }
 }
-const REDIS_SERVER = which('redis-server');
 const INITDB = which('initdb');
 const PG_CTL = which('pg_ctl');
-const haveRedis = !!REDIS_SERVER;
 const havePg = !!(INITDB && PG_CTL);
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'wa-real-'));
@@ -60,139 +42,40 @@ async function freePort() {
   return port;
 }
 
-// -- disposable redis --------------------------------------------------------
+// -- local HTTP intake server -------------------------------------------------
 
-async function startRedis(dir, port) {
-  const child = spawn(REDIS_SERVER, [
-    '--port', String(port), '--bind', '127.0.0.1',
-    '--save', '', '--appendonly', 'no', '--dir', dir,
-    '--daemonize', 'no', '--enable-debug-command', 'yes',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  await new Promise((resolve, reject) => {
-    const to = setTimeout(() => reject(new Error('redis start timeout')), 15000);
-    child.stdout.on('data', (d) => {
-      if (String(d).includes('Ready to accept connections')) { clearTimeout(to); resolve(); }
+async function intakeServer(port = 0) {
+  const received = [];
+  const bySource = new Map();
+  let down = false;
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (down) { res.writeHead(503).end(); return; }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const env = body.envelope;
+      const prior = bySource.get(env.source_key);
+      const canonical = prior || env.event_id;
+      if (!prior) {
+        bySource.set(env.source_key, canonical);
+        received.push(env);
+      }
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        outcome: 'complete', payload: { event_id: canonical },
+      }));
     });
-    child.on('exit', (c) => { clearTimeout(to); reject(new Error(`redis-server exited ${c}`)); });
   });
-  return child;
-}
-
-async function redisClient(port, { reconnect = true } = {}) {
-  const client = createClient({
-    socket: {
-      host: '127.0.0.1', port,
-      reconnectStrategy: reconnect ? (n) => Math.min(50 + n * 50, 500) : false,
-    },
-  });
-  client.on('error', () => {});                 // reconnect churn is expected here
-  await client.connect();
-  return client;
-}
-
-async function waitClient(client, ms = 10000) {
-  const t0 = Date.now();
-  for (;;) {
-    try { if (await client.ping()) return; } catch { /* still down */ }
-    if (Date.now() - t0 > ms) throw new Error('redis client never reconnected');
-    await new Promise((r) => setTimeout(r, 60));
-  }
-}
-
-const STREAM = streamName('whatsapp', 'acct-real');
-const envFor = (eventId, srcKey) => JSON.stringify({
-  platform: 'whatsapp', account_key: 'acct-real', kind: 'message',
-  source_key: srcKey, event_id: eventId,
-  conversation_id: '152099@g.us', conversation_type: 'group',
-  sender_id: '+85290000100', sent_ms: 1, received_ms: 2, queued_ms: 2,
-  time_quality: 'upstream', message: { body: 'x' }, attachments: [],
-  trace: null, receipt: null, admission_rev: 1,
-});
-const mkEnv = (eventId, srcKey) => JSON.parse(envFor(eventId, srcKey));
-
-async function redisHarness() {
-  const dir = tmp();
-  const port = await freePort();
-  const child = await startRedis(dir, port);
-  const client = await redisClient(port);
-  const producer = new StreamProducer(client, STREAM);
+  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
   return {
-    dir, port, child, client, producer,
-    async bodies() {
-      const rows = await client.xRange(STREAM, '-', '+');
-      return rows.map((r) => ({ id: r.id, env: JSON.parse(r.message.e) }));
-    },
-    async stop() {
-      try { client.destroy(); } catch { /* already closed */ }
-      try { child.kill('SIGKILL'); } catch { /* already dead */ }
-      await new Promise((r) => { child.once('exit', r); setTimeout(r, 3000); });
-      rmSync(dir, { recursive: true, force: true });
-    },
+    port: server.address().port,
+    url: `http://127.0.0.1:${server.address().port}`,
+    received,
+    setDown: (v) => { down = v; },
+    stop: () => new Promise((resolve) => server.close(resolve)),
   };
 }
-
-test('real redis: source-key-first dedupe + two-value rotation contract', { skip: !haveRedis, timeout: 60000 }, async () => {
-  const h = await redisHarness();
-  try {
-    const e1 = mkEnv('v1:' + 'a'.repeat(64), 'src-1');
-    const first = await h.producer.enqueue(e1);
-    assert.match(first.streamId, /^\d+-\d+$/);
-    assert.equal(first.eventId, e1.event_id);
-    assert.equal(await h.client.get(sourceKey(STREAM, 'src-1')), e1.event_id);
-    assert.equal(await h.client.get(dedupeKey(e1.event_id)), first.streamId);
-    // Same alias again → same pair, no second XADD.
-    const again = await h.producer.enqueue(e1);
-    assert.deepEqual(again, first);
-    // Rotation: same source_key, NEW alias → {prior stream id, ORIGINAL alias}.
-    const e2 = mkEnv('v1:' + 'b'.repeat(64), 'src-1');
-    const rotated = await h.producer.enqueue(e2);
-    assert.equal(rotated.streamId, first.streamId);
-    assert.equal(rotated.eventId, e1.event_id);           // canonical = the first alias
-    assert.equal(await h.client.get(sourceKey(STREAM, 'src-1')), e1.event_id);
-    const rows = await h.bodies();
-    assert.equal(rows.length, 1);                          // still ONE stream entry
-    assert.equal(rows[0].env.event_id, e1.event_id);
-    assert.equal(rows[0].id, first.streamId);
-  } finally { await h.stop(); }
-});
-
-test('real redis: EVALSHA misses fall back to EVAL (NOSCRIPT only)', { skip: !haveRedis, timeout: 60000 }, async () => {
-  const h = await redisHarness();
-  try {
-    // First call exercises evalSha→NOSCRIPT→eval; the script then sits cached.
-    const r1 = await h.producer.enqueue(mkEnv('v1:' + 'c'.repeat(64), 'src-2'));
-    assert.equal(r1.eventId, 'v1:' + 'c'.repeat(64));
-    // Cached path: evalSha answers directly.
-    const r2 = await h.producer.enqueue(mkEnv('v1:' + 'd'.repeat(64), 'src-3'));
-    assert.equal(r2.eventId, 'v1:' + 'd'.repeat(64));
-    // Flush the cache: evalSha NOSCRIPTs again and still lands via eval.
-    await h.client.sendCommand(['SCRIPT', 'FLUSH']);
-    const r3 = await h.producer.enqueue(mkEnv('v1:' + 'e'.repeat(64), 'src-4'));
-    assert.equal(r3.eventId, 'v1:' + 'e'.repeat(64));
-    // A script error that is NOT NOSCRIPT must surface, not fall back.
-    await assert.rejects(
-      h.client.evalSha(ENQUEUE_LUA_SHA1.replace(/^./, ENQUEUE_LUA_SHA1[0] === '0' ? '1' : '0'), { keys: [], arguments: [] }),
-      /NOSCRIPT/i,
-    );
-    assert.equal((await h.bodies()).length, 3);
-  } finally { await h.stop(); }
-});
-
-test('real redis: the queue tells what Nora has finished with', { skip: !haveRedis, timeout: 60000 }, async () => {
-  const h = await redisHarness();
-  try {
-    await h.client.xGroupCreate(STREAM, 'nora-v1', '0', { MKSTREAM: true });
-    const add = async (id) => (await h.producer.enqueue(mkEnv(id, `source ${id}`))).streamId;
-    const [done, waits] = [await add('v1:done'), await add('v1:waits')];
-    await h.client.xReadGroup('nora-v1', 'reader', { key: STREAM, id: '>' }, { COUNT: 10 });
-    await h.client.xAck(STREAM, 'nora-v1', done);
-    const notGiven = await add('v1:not-given');
-    const { given, waiting } = await h.producer.reached();
-    assert.deepEqual([done, waits, notGiven].map((entry) => isFinished(entry, given, waiting)), [true, false, false]);
-  } finally { await h.stop(); }
-});
-
-// -- pipeline over the disposable redis ---------------------------------------
 
 const EVENT = {
   type: 'message', id: '3EB0F1', chat_jid: '152099@g.us', is_group: true,
@@ -221,95 +104,60 @@ function pipelineDeps(dir, producer, receipts) {
   };
 }
 
-test('real redis: restart replay — pending receipt completes, nothing re-enqueues', { skip: !haveRedis, timeout: 60000 }, async () => {
-  const h = await redisHarness();
+test('real intake: restart replay — pending receipt completes, nothing re-posts', { timeout: 30000 }, async () => {
+  const srv = await intakeServer();
   const dir = tmp();
   const receipts = [];
   try {
-    const { journal, deps } = pipelineDeps(dir, h.producer, receipts);
-    // Crash window: the receipt attempt throws AFTER the enqueue is durable.
+    const producer = new IntakeProducer({
+      url: srv.url, credential: 'tok', spool: new IntakeSpool(path.join(dir, 'intake')),
+    });
+    const { journal, deps } = pipelineDeps(dir, producer, receipts);
     let crash = true;
     deps.runReceipt = async ({ event_id, request }) => {
-      if (crash) throw new Error('simulated crash after enqueue');
+      if (crash) throw new Error('simulated crash after hand-over');
       receipts.push({ event_id, request });
       return { state: 'confirmed' };
     };
     const p1 = createPipeline(deps);
     await p1.capture(EVENT, {});
     await p1.replay();
-    assert.equal((await h.bodies()).length, 1);
+    assert.equal(srv.received.length, 1);
     assert.equal(journal.plan(journal.recover()).pendingReceipts, 1);
-    // "Restart": a fresh pipeline over the same journal completes the phase.
     crash = false;
     const p2 = createPipeline({ ...deps });
     await p2.replay();
-    assert.equal((await h.bodies()).length, 1);          // no second XADD
-    assert.equal(receipts.length, 1);                     // receipt ran once
+    assert.equal(srv.received.length, 1);
+    assert.equal(receipts.length, 1);
     assert.equal(receipts[0].request.to_message_id, '3EB0F1');
     assert.equal(receipts[0].request.emoji, '👀');
     const plan = journal.plan(journal.recover());
     assert.equal(plan.pendingEnqueues + plan.pendingReceipts, 0);
     await p2.replay();
-    assert.equal(receipts.length, 1);                     // settled stays settled
-  } finally { await h.stop(); rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(receipts.length, 1);
+  } finally { await srv.stop(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('real redis: outage — a later capture cannot overtake the journaled head', { skip: !haveRedis, timeout: 90000 }, async () => {
-  const dir0 = tmp();
-  const port = await freePort();
-  const child = await startRedis(dir0, port);
-  let client = await redisClient(port, { reconnect: false });
-  const producer = new StreamProducer(client, STREAM);
+test('real intake: outage — a later capture cannot overtake the journaled head', { timeout: 30000 }, async () => {
+  const srv = await intakeServer();
   const dir = tmp();
   const receipts = [];
   try {
+    srv.setDown(true);
+    const producer = new IntakeProducer({
+      url: srv.url, credential: 'tok', spool: new IntakeSpool(path.join(dir, 'intake')),
+    });
     const { journal, deps } = pipelineDeps(dir, producer, receipts);
     const p = createPipeline(deps);
-    // Redis dies hard. With no reconnect the dead client's queued commands
-    // reject promptly — the journal holds the events either way.
-    child.kill('SIGKILL');
-    await new Promise((r) => setTimeout(r, 250));
-    try { client.destroy(); } catch { /* half-dead already */ }
-    // Both captures journal durably while the server is down — capture() must
-    // NOT wait on Redis.
     await p.capture({ ...EVENT, id: '3EB0F2', text: 'first' }, {});
     await p.capture({ ...EVENT, id: '3EB0F3', text: 'second' }, {});
+    await p.replay();
     assert.equal(journal.plan(journal.recover()).pendingEnqueues, 2);
-    // Server returns on the same port; the producer is re-pointed at a fresh
-    // connection (bridge.js recreates its client the same way on reconnect).
-    const child2 = await startRedis(dir0, port);
-    try {
-      client = await redisClient(port);
-      producer.client = client;
-      await waitClient(client);
-      await p.replay();
-      const rows = await client.xRange(STREAM, '-', '+');
-      // Head-first: journal order is publish order.
-      assert.deepEqual(rows.map((r) => JSON.parse(r.message.e).message.body), ['first', 'second']);
-      assert.deepEqual(receipts.map((r) => r.request.to_message_id), ['3EB0F2', '3EB0F3']);
-    } finally {
-      try { client.destroy(); } catch { /* closed */ }
-      child2.kill('SIGKILL');
-      await new Promise((r) => { child2.once('exit', r); setTimeout(r, 3000); });
-    }
-  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(dir0, { recursive: true, force: true }); }
-});
-
-test('real redis: consumer group PEL — pending until ACK', { skip: !haveRedis, timeout: 60000 }, async () => {
-  const h = await redisHarness();
-  try {
-    await h.producer.enqueue(mkEnv('v1:' + 'f'.repeat(64), 'src-9'));
-    await h.producer.enqueue(mkEnv('v1:' + '0'.repeat(64), 'src-10'));
-    await h.client.xGroupCreate(STREAM, CONSUMER_GROUP, '0', { MKSTREAM: true });
-    const read = await h.client.xReadGroup(CONSUMER_GROUP, 'probe-1', [{ key: STREAM, id: '>' }], { COUNT: 10 });
-    const msgs = read?.[0]?.messages ?? [];
-    assert.equal(msgs.length, 2);
-    assert.equal(typeof msgs[0].message.e, 'string');      // the wire's one field
-    const pend = await h.client.xPending(STREAM, CONSUMER_GROUP);
-    assert.equal(pend.pending, 2);
-    await h.client.xAck(STREAM, CONSUMER_GROUP, msgs[0].id);
-    assert.equal((await h.client.xPending(STREAM, CONSUMER_GROUP)).pending, 1);
-  } finally { await h.stop(); }
+    srv.setDown(false);
+    await p.replay();
+    assert.deepEqual(srv.received.map((e) => e.message.body), ['first', 'second']);
+    assert.deepEqual(receipts.map((r) => r.request.to_message_id), ['3EB0F2', '3EB0F3']);
+  } finally { await srv.stop(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 // -- disposable postgres --------------------------------------------------------
@@ -647,5 +495,13 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
     const lapsed = await h.store.reserve({ actionId: 'w-8:send:0',
       owner: { kind: 'work', id: 'w-8', generation: 3 }, op: 'send', request: REQ });
     assert.deepEqual(lapsed, { verdict: 'denied', reason: 'lease_expired' });
+
+    // unfinishedSources reports only non-terminal bridge_event rows for this bridge account.
+    await h.pool.query(
+      `INSERT INTO bridge_event (id, platform, account_key, conversation_id, source_digest, state)
+       VALUES ('e-open', 'whatsapp', 'acct-real', 'conv-1', 'dig-open', 'open'),
+              ('e-other', 'whatsapp', 'acct-other', 'conv-1', 'dig-other', 'open')`);
+    const unfinished = await h.store.unfinishedSources();
+    assert.deepEqual([...unfinished], ['dig-open']);
   } finally { await h.stop(); }
 });

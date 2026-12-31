@@ -61,7 +61,7 @@ A session that is still valid resumes and the platform replays what was
 missed. A fully invalidated session replays nothing: the gap since the last
 recorded message is a reported gap, recovered from the channel's history where
 it can be and otherwise unknown ([liveness](liveness.md)). The bridge's journal
-and queue still apply, so a message captured while the app is down waits for
+and hand-over still apply, so a message captured while the app is down waits for
 it.
 
 ## Outbound effects and receipts

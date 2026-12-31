@@ -132,11 +132,11 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
                 if exit_mode == "case_error" else nullcontext())
     with expected:
         async with IsolatedServices(
-            database_url=clean_pg_url, applications=apps, redis=True,
+            database_url=clean_pg_url, applications=apps,
         ) as env:
             if playback is not None:
                 playback.bind(env)
-            urls, redis_process = set(env.urls.values()), env._process
+            urls = set(env.urls.values())
             subject = await obtain(replace(spec, environment=env))
             deps = subject.deps
             sessions = await assert_live_composition(
@@ -144,7 +144,6 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
             )
             env.check()
             urls = set(env.urls.values())
-            redis_process = env._process
             if exit_mode == "case_error":
                 raise RuntimeError("generated exit")
             await subject.aclose()
@@ -155,9 +154,6 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
     if exit_mode in {"success", "case_error"}:
         assert_closed(subject, deps, sessions)
     assert not env.active and not env._subjects
-    assert os.environ[cfg.computer.scoped.redis_url_env] == "generated-preflight-credential"
-    assert os.environ[cfg.bridges.redis_url_env] == "generated-preflight-credential"
-    assert redis_process.returncode is not None
     assert not (asyncio.all_tasks() - before - {asyncio.current_task()})
     for url in urls:
         from urllib.parse import urlsplit
@@ -168,12 +164,11 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
     print(json.dumps({"exit_mode": exit_mode, "composition": composition,
                       "requests": received,
                       "model_dispatches": 0, "listeners_closed": len(urls),
-                      "redis_stopped": True, "background_closed": True}))
+                      "background_closed": True}))
 
 
 async def assert_live_composition(subject, cfg, apps, env, spec, playback, received, payloads):
     deps = subject.deps
-    assert subject.cfg.credentials[cfg.computer.scoped.redis_url_env] == env.redis_url
     expected_config = cfg.model_dump()
     actual_config = subject.cfg.model_dump()
     for path in (*apps, "store.database_url_env"):

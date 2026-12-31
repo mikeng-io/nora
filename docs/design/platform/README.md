@@ -32,8 +32,8 @@ A bridge produces [items](../cognition/observation.md) and performs
 | part | responsibility |
 |---|---|
 | **bridge** (one per platform and instance) | the account session; normalising native events once; admission before capture; the durable journal; media custody; synchronous sends, reactions and reads |
-| **hand-over** | one of two, by the bridge's configuration: the **queue**, one ordered stream of captured events per platform account with pending-delivery state, persisted across restarts of the app and of the queue itself; or [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
-| **app side** | one client for every bridge; one stream reader per queue stream, and the owner of bridge events in `intake`, which record an event and its work by one rule; the ingest and engagement work that follows |
+| **hand-over** | [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
+| **app side** | one client for every bridge; the owner of bridge events in `intake`, which records an event and its work in PostgreSQL by one rule; the ingest and engagement work that follows |
 | **action record** | each outbound effect's identity, request, state and platform reference |
 
 Platform differences stop at the bridge: how an account is identified, which
@@ -99,30 +99,26 @@ linked, it goes on from there without being started anew; paused, it closes the 
    its memory held. Beyond a bound in memory an event is refused, never the oldest
    dropped.
 4. **Hand-over and receipt.** The journal hands its events over in order,
-   one at a time, to the queue or to `intake`. An event is *handed over* when
-   Nora owns it durably: `intake` answers only once her record of the event and
-   its work is durable, and the queue holds an entry until the reader has made
-   that record. Either way a repeat is recognised by its source and acts once.
-   Over `intake` the bridge keeps how far it has handed over, so a restart
-   sends nothing Nora already holds; a lost place means sending from the start.
+   one at a time, to `intake`. An event is *handed over* when `intake` answers
+   once Nora's record of the event and its initial ingest work is durable in
+   PostgreSQL; a repeat is recognised by its source and acts once. The bridge
+   keeps how far it has handed over, so a restart sends nothing Nora already
+   holds; a lost place means sending from the start.
    An event Nora refuses as broken or too large is **set aside** for the
    operator, as evidence the bridge keeps and Nora does not, and never holds up
    the ones behind it. The operator sees how many are set aside and the age of
    the oldest, in the bridge's health and in `system`, and can have them sent
-   again. A queue entry has left its bridge, so one the reader can never record is set
-   aside by the app, bytes and reason, in her delivery records, and acknowledged only then.
-   There an unknown version is the entry's own fault. A store that is away sets nothing
-   aside. Over `intake`, a refusal that says the instance is wrong, not the
-   event (not signed in, not allowed, a version Nora does not know), holds the
-   journal where it is while capture goes on. A queued receipt, such as a
-   reaction, means *queued*: handed over, by either route, and nothing more. It
-   is sent only for an addressed event from an admitted sender, once the event
-   is handed over, and never for a room or sender the policy denies. Over `intake` none is
-   sent for an event set aside; on the queue it may be, as the entry is judged only later.
-5. **Ownership until durable.** The app keeps a queue entry pending until the
-   event's ingest and turn are finished, or each piece of deferred work has a
-   durable owner. A swallowed failure is a typed outcome (done, intentionally
-   skipped, retryable, retained, uncertain), never a silent success. Policy
+   again. A refusal that says the instance is wrong, not the event (not signed
+   in, not allowed, a version Nora does not know), holds the journal where it
+   is while capture goes on. A queued receipt, such as a reaction, means
+   *handed over* and nothing more. It is sent only for an addressed event from
+   an admitted sender, once the event is handed over, and never for a room or
+   sender the policy denies or for an event set aside.
+5. **Ownership until durable.** The app records each event and its initial
+   ingest work in one transaction, and keeps every piece of deferred work under
+   a durable owner in PostgreSQL until it finishes. A swallowed failure is a
+   typed outcome (done, intentionally skipped, retryable, retained, uncertain),
+   never a silent success. Policy
    and identity are checked again when the backlog is consumed and before every
    effect; a revoked grant cancels the work. Where they cannot be checked, the event
    waits its turn for as long as that lasts. Waiting is not a failed attempt, and no
@@ -193,8 +189,8 @@ it came in, once Nora has finished with it; the days are for whoever has to look
 journal, and with it each file that no remaining line names: what people sent, what Nora sent, and
 what the platform's own client downloaded.
 
-- **Finished** is told by the hand-over and never guessed: the queue entry is acknowledged, or over
-  `intake` the event is handed over and its record is over. Whatever is not known to be finished stays,
+- **Finished** is told by the hand-over and never guessed: the event is handed over and its record
+  in PostgreSQL is over. Whatever is not known to be finished stays,
   however old, with its files, and the bridge's log says so once. An event set aside keeps its files too.
 - Nothing waits for the clearing. A fault in it leaves the journal as it was, and it is tried again. The files go first,
   for a shorter journal is written beside the old one and needs room. Without room it is not begun, and a copy that did
@@ -203,13 +199,13 @@ what the platform's own client downloaded.
   the first clearing waits until whoever runs her allows it; from then on, and in a new installation from the
   start, it goes by itself. A leave taken back stays so, also after a restart.
 - A restart therefore sends no more than the last week again. What a reaction or a title was before that is
-  forgotten: a late repeat of it is recognised by the queue or recorded once more, never as something new to answer.
+  forgotten: a late repeat of it is recognised by its source or recorded once more, never as something new to answer.
 
 ## Trust boundary
 
 Bridges and the app talk over a private network. Each service proves itself with a
 credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
-as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge uses the queue or `intake`,
+as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge uses `intake`,
 its own session state, its own journal and the action records it writes in Nora's database, never
 the graph or the model settings. The main process [opens a bridge's credential](../system/connections.md#credentials)
 to hand it over and uses it for nothing. The one exception

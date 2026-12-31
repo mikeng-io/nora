@@ -1,12 +1,5 @@
-"""A declared production Envelope crosses the real journey input adapter
-and the real Redis/SQL admission boundary unsubstituted — its actor,
-source event identity and sent/received/queued clock arrive as declared,
-never replaced by the generated sender, a generated event id or the wall
-clock. The controls run the REAL bridge runtime (`driver.task =
-runtime.run()`), the same producer/reader/runner seam
-`test_bridge_queue.py` owns; a foreign (platform, account) is
-unavailable, never routed to the first reader by accident.
-"""
+"""Declared production Envelopes cross the real intake/SQL admission boundary
+unsubstituted; a foreign (platform, account) is refused as unavailable."""
 
 from __future__ import annotations
 
@@ -89,7 +82,7 @@ async def _world(clean_pg_url: str, tmp_path: Path, name: str):
     apps["platforms.signal.base_url"].router.add_post(
         "/api/v1/rpc", daemon.rpc)
     async with IsolatedServices(database_url=clean_pg_url,
-                                applications=apps, redis=True) as env:
+                                applications=apps) as env:
         subject = await obtain(replace(spec, environment=env))
         owners["actions"] = action_records(
             subject.deps.bridge_runtime, env)
@@ -114,10 +107,8 @@ async def _running(driver: JourneyDriver):
 
 async def test_declared_input_survives_real_ingress_and_admission(
         clean_pg_url, evaluation_config, tmp_path, monkeypatch):
-    """The declared envelope crosses StreamProducer and production
-    admission byte-for-byte: the settled event's identity, actor, room
-    and declared clock are the declaration's own — and a past sent_ms
-    reaches the event row, proving no wall-clock substitution."""
+    """The declared envelope crosses intake and production admission byte-for-byte with its
+    declared identity, actor, room, and clock intact."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     async with _world(clean_pg_url, tmp_path, "declared") as subject:
         driver = JourneyDriver(subject)
@@ -151,20 +142,23 @@ async def test_declared_input_survives_real_ingress_and_admission(
 async def test_declared_input_with_a_foreign_reader_is_unavailable(
         clean_pg_url, evaluation_config, tmp_path, monkeypatch):
     """A declaration naming a (platform, account) the runtime does not
-    read is unavailable — it never lands on the first reader's stream."""
+    own is unavailable — it never lands in `bridge_event`."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     async with _world(clean_pg_url, tmp_path, "foreign") as subject:
         driver = JourneyDriver(subject)
-        async with _running(driver) as runtime:
+        async with _running(driver):
             for fields in (_declaration(account_key="other-actor"),
                            _declaration(platform="whatsapp",
                                         account_key="declared-acct")):
                 declared = Envelope.from_fields(fields)
                 with pytest.raises(EvidenceError,
-                                   match="no running bridge reader"):
+                                   match="no running bridge account"):
                     await driver.ingress_declared(declared)
-                for reader in runtime.readers:
-                    assert await runtime.redis.xlen(reader.stream) == 0
+                async with driver.engine.connect() as conn:
+                    count = (await conn.execute(
+                        sa.select(sa.func.count()).select_from(BRIDGE_EVENT)
+                    )).scalar_one()
+                assert count == 0
 
 
 async def test_generated_input_still_crosses_the_same_boundary(

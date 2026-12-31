@@ -44,7 +44,7 @@ _RUNNER_FILES = {
 }
 _GIT_INDEX = ("git", "ls-files", "--cached", "-z")
 # These programs' recorded reads are limited to repository paths in their arguments.
-_ARGUMENT_READ_PROGRAMS = frozenset({"redis-server", "ffmpeg", "ffprobe"})
+_ARGUMENT_READ_PROGRAMS = frozenset({"ffmpeg", "ffprobe"})
 
 
 def file_hash(path: Path) -> str:

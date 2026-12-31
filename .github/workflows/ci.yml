@@ -522,10 +522,6 @@ jobs:
       - name: Managed identity contracts
         if: github.event_name == 'pull_request'
         run: uv run python -m scripts.ci_ory gate
-      - name: Install Redis for isolated eval subjects
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          bash scripts/install-redis.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -731,7 +727,6 @@ jobs:
           node-version: '24.22.1'
       - name: Install backend test dependencies
         run: |
-          bash scripts/install-redis.sh
           bash scripts/ci-chromium.sh --with-deps
       - name: Start disposable pinned Ory services
         run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90

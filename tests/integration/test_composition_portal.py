@@ -30,7 +30,6 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     """Signal on its own daemon (`mode = "direct"`), nothing bridged and no Redis URL, and one
     person allowed `direct` on the primary unit."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    monkeypatch.delenv("NORA_REDIS_URL", raising=False)
     daemon = web.Application()
     daemon.router.add_get("/api/v1/accounts", lambda _: web.json_response(["+85290000100"]))
     daemon.router.add_route("*", "/{tail:.*}", lambda _: web.json_response({"ok": True}))
@@ -55,11 +54,11 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     return path
 
 
-async def test_with_no_bridge_and_no_redis_the_app_answers_a_portal_turn(env):
+async def test_with_no_bridge_the_app_answers_a_portal_turn(env):
     app = await build_app(env)
     try:
         runtime = app.deps.bridge_runtime
-        assert (runtime.redis, runtime.readers, runtime.inspector) == (None, [], None)
+        assert (runtime.accounts, runtime.inspector) == ({}, None)
         assert (await runtime.health())["ok"] is True
         assert runtime.runner._adapters[PORTAL].record_step == runtime.store.record_step
         app.deps.engagement._runner = model = Echo()  # the model is the one thing scripted

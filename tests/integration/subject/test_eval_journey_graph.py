@@ -183,7 +183,7 @@ async def _admitted(scenario, key):
     async with scenario.engine.connect() as conn:
         row = (await conn.execute(sa.select(MESSAGES).where(
             MESSAGES.c.graph_id == key))).mappings().one()
-    incoming = envelope(SimpleNamespace(_account_key="generated"), ROOM, row["ts"])
+    incoming = envelope("generated", ROOM, row["ts"])
     return Admitted(replace(incoming, message={
         **incoming.message, "sender_id": row["sender_id"], "message_id": "",
     }), {}, [])

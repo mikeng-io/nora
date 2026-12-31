@@ -12,7 +12,6 @@ from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
 
-import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
@@ -50,7 +49,6 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
         account_key=account_key, services=services_from_env(env), bot_token=bot_token,
         api_base=DEFAULT_BASE_URL,  # not a setting: the token goes wherever this points
         port=int(env.get("NORA_BRIDGE_PORT", "18094")),
-        redis_url=env.get("NORA_REDIS_URL", ""),
         intake=IntakeSettings.from_env(env),
         database_url=env["DATABASE_URL"],
         journal_path=Path(env["NORA_BRIDGE_JOURNAL"]),
@@ -65,7 +63,6 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
     engine = start_database(cfg.database_url, **database_use_from_env(env))
     bridge = TelegramBridge(
         cfg, api=BotApi(cfg.bot_token, base_url=cfg.api_base),
-        redis_client=None if cfg.intake else aioredis.from_url(cfg.redis_url),
         store=SqlBridgeStore(engine),
         metrics=Metrics(),
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
@@ -108,7 +105,8 @@ def serving(env: dict[str, str]) -> Coroutine[Any, Any, None]:
         return run(config_from_env(env), env) if door is None else _with_the_hosts(env, door)
     if door is None:
         return _waiting(env)
-    config_from_env({**env, "TELEGRAM_BOT_TOKEN": "0:none"})  # a wrong setting stops the start
+    if env.get("NORA_BRIDGE_INTAKE_CREDENTIAL"):
+        config_from_env({**env, "TELEGRAM_BOT_TOKEN": "0:none"})  # a wrong setting stops the start
     return serve_with_own(
         door, waiting=lambda: _waiting(env),
         running=lambda token: run(config_from_env({**env, "TELEGRAM_BOT_TOKEN": token}), env))

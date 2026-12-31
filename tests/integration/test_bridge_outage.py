@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -13,11 +12,10 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.engine import make_url
 
 from nora.app import bridge_outage, source_health, turn_access
-from nora.app.bridge_queue import _LANES, BridgeRuntime, StreamReader
+from nora.app.bridge_queue import _LANES, BridgeRuntime
 from nora.app.runtime import BackgroundTasks
 from nora.app.source_health import AdapterHealthRecorder, record_messages_forever
 from nora.infra.sql.bridge_store import WORK_UNFINISHED
@@ -33,14 +31,14 @@ from tests.integration.test_bridge_queue import (
     ACCOUNT,
     PLATFORM,
     _envelope,
-    _produce,
+    _register_event,
     _runner,
 )
 from tests.integration.test_bridge_queue import bridge as bridge
 
 pytestmark = [pytest.mark.integration]
 
-WAITING = "nora_bridge_queue_waiting_entries"
+DEFERRED = "nora_bridge_deferred_work_entries"
 
 
 @pytest.fixture(autouse=True)
@@ -91,16 +89,15 @@ async def database(clean_pg_url: str) -> AsyncIterator[Database]:
 
 @asynccontextmanager
 async def _running(
-    bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None,
+    bridge: Any, harness: Any, *, extra_accounts: dict[str, str] | None = None,
 ) -> AsyncIterator[Any]:
-    store, redis, _stream = bridge
+    store = bridge
     metrics = Metrics()
     runtime = BridgeRuntime(
-        redis=redis, store=store, readers=[StreamReader(
-            platform=PLATFORM, account_key=ACCOUNT, redis=redis, store=store,
-            metrics=metrics), *(beside or ())],
-        runner=_runner(store, redis, harness),
-        inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
+        store=store,
+        runner=_runner(store, harness),
+        accounts={PLATFORM: ACCOUNT, **(extra_accounts or {})},
+        inspector=QueueInspector(engine=store._engine, metrics=metrics))
     background = BackgroundTasks()
     background.spawn(runtime.run())
     background.spawn(runtime.inspect_forever(interval_seconds=0.05))
@@ -158,54 +155,49 @@ async def _unwell(runtime: BridgeRuntime) -> bool:
     return not await _well(runtime)
 
 
-async def test_work_reading_and_inspection_go_on_after_the_database_was_away(
+async def test_work_and_inspection_go_on_after_the_database_was_away(
     bridge, harness, database,
 ):
-    store, redis, stream = bridge
-    before, during = _envelope("before", 1000), _envelope("during", 2000)
+    store = bridge
+    before, after = _envelope("before", 1000), _envelope("after", 2000)
     async with _running(bridge, harness) as (runtime, metrics, background):
         async def measured() -> bool:
-            return any(name == WAITING for name, _ in metrics.snapshot())
+            return any(name == DEFERRED for name, _ in metrics.snapshot())
 
         async def forgotten() -> bool:
             return not await measured()
 
-        await _produce(redis, stream, before)
+        await _register_event(store, before)
         await _until(lambda: _finished(store, before.event_id), "the first message is worked")
         await _until(measured, "the backlog is measured")
         assert await _well(runtime)
 
         await database.refuse()
         await _until(lambda: _unwell(runtime), "health says so")
-        await _produce(redis, stream, during)
 
         await _until(forgotten, "the old backlog is gone from the gauges")
         # Every worker has failed at least once, and none has ended.
-        await _until(lambda: _all_failing(runtime), "every lane and reader met the outage")
+        await _until(lambda: _lanes_failing(runtime), "every lane met the outage")
         assert len(background) == 2
 
         await database.admit()
-        await _until(lambda: _finished(store, during.event_id), "the waiting message is worked")
         await _until(lambda: _well(runtime), "health is well again")
+        await _register_event(store, after)
+        await _until(lambda: _finished(store, after.event_id), "the next message is worked")
 
         await _until(measured, "the backlog is measured again")
     assert (await runtime.health())["detail"] == "not running"
-    assert not any(name == WAITING for name, _ in metrics.snapshot())
+    assert not any(name == DEFERRED for name, _ in metrics.snapshot())
 
 
 async def _lanes_failing(runtime: BridgeRuntime) -> bool:
     return len(runtime.runner.outage._failing) == sum(workers for *_, workers in _LANES)
 
 
-async def _all_failing(runtime: BridgeRuntime) -> bool:
-    """A reader asks the database only when a message comes."""
-    return await _lanes_failing(runtime) and all(r.outage.lasts for r in runtime.readers)
-
-
 async def test_work_held_when_the_database_went_is_done_after_its_lease(
     bridge, harness, database, monkeypatch,
 ):
-    store, redis, stream = bridge
+    store = bridge
     held, go, ended = asyncio.Event(), asyncio.Event(), asyncio.Event()
     ingest = harness.handler._dispatcher._ingest
     run = ingest.run
@@ -221,7 +213,7 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
     monkeypatch.setattr(ingest, "run", waits)
     message = _envelope("held", 1000)
     async with _running(bridge, harness) as (runtime, _, background):
-        await _produce(redis, stream, message)
+        await _register_event(store, message)
         await held.wait()
         lost = await _held(store)
         await database.refuse()
@@ -240,7 +232,7 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
 ):
     harness = await harness_factory(script=[
         ScriptedTurn(tool_calls=[("message_send", {"text": "answer"})], final_text="answer")])
-    store, redis, stream = bridge
+    store = bridge
     message = _envelope("nora synthetic", 1000)
     async with _running(bridge, harness) as (runtime, _, _background):
         slots = runtime.runner._slots
@@ -259,7 +251,7 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
             return await acquire(key)
 
         monkeypatch.setattr(slots, "try_acquire", refused_once)
-        await _produce(redis, stream, message)
+        await _register_event(store, message)
         await met.wait()
         await _until(lambda: _unwell(runtime), "health says so")
         await database.admit()
@@ -275,7 +267,7 @@ async def test_a_tag_whose_admission_was_not_stored_is_answered_and_its_repeat_i
     """nora-work#103: the retry comes at once, so what the lost try left behind would refuse it."""
     harness = await harness_factory(script=[
         ScriptedTurn(tool_calls=[("message_send", {"text": "answer"})], final_text="answer")])
-    store, redis, stream = bridge
+    store = bridge
     tag, repeat = _envelope("nora synthetic", 1000), _envelope("nora synthetic", 2000)
     record, killed = store.record_admission, asyncio.Event()
 
@@ -287,11 +279,11 @@ async def test_a_tag_whose_admission_was_not_stored_is_answered_and_its_repeat_i
 
     monkeypatch.setattr(store, "record_admission", killed_once)
     async with _running(bridge, harness):
-        await _produce(redis, stream, tag)
+        await _register_event(store, tag)
         await _until(lambda: _finished(store, tag.event_id), "the tag is worked")
         assert killed.is_set() and harness.sink.texts == ["answer"]
 
-        await _produce(redis, stream, repeat)
+        await _register_event(store, repeat)
         await _until(lambda: _finished(store, repeat.event_id), "the repeat is worked")
     assert harness.sink.texts == ["answer"]
     async with store._engine.connect() as conn:
@@ -319,7 +311,7 @@ async def test_work_held_when_stopped_during_the_outage_still_stops(
     bridge, harness, database, monkeypatch,
 ):
     """Giving the claim back fails then; that failure must not pass for one to wait out."""
-    _, redis, stream = bridge
+    store = bridge
     held = asyncio.Event()
 
     async def waits(**_: Any) -> Any:
@@ -328,7 +320,7 @@ async def test_work_held_when_stopped_during_the_outage_still_stops(
 
     monkeypatch.setattr(harness.handler._dispatcher._ingest, "run", waits)
     async with _running(bridge, harness) as (_, _, background):
-        await _produce(redis, stream, _envelope("held", 1000))
+        await _register_event(store, _envelope("held", 1000))
         await held.wait()
         await database.refuse()
         await _stops(background)
@@ -338,7 +330,7 @@ async def test_a_start_with_a_backlog_and_a_platform_not_live_yet_is_well(
     bridge, harness, monkeypatch,
 ):
     """A deploy starts the app only once she is healthy: what still waits is no fault."""
-    store, redis, stream = bridge
+    store = bridge
     held = asyncio.Event()
 
     async def waits(**_: Any) -> Any:
@@ -346,67 +338,34 @@ async def test_a_start_with_a_backlog_and_a_platform_not_live_yet_is_well(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(harness.handler._dispatcher._ingest, "run", waits)
-    waiting = [_envelope(f"waiting {n}", 1000 + n) for n in range(60)]
+    waiting = [_envelope(f"waiting {n}", 1000 + n) for n in range(10)]
     for message in waiting:
-        await _produce(redis, stream, message)
-    late = StreamReader(platform="discord", account_key="synthetic", redis=redis, store=store,
-                        wait_live=asyncio.Event().wait)
-    async with _running(bridge, harness, beside=[late]) as (runtime, _, background):
+        await _register_event(store, message)
+    async with _running(
+        bridge, harness, extra_accounts={"discord": "synthetic"},
+    ) as (runtime, _, background):
         assert await _well(runtime)
         await held.wait()
-
-        async def recorded() -> bool:
-            assert await _well(runtime)
-            return await store.event(waiting[-1].event_id) is not None
-
-        await _until(recorded, "the reader has taken the backlog in")
         assert await _well(runtime) and len(background) == 2
 
 
 def test_a_platform_without_a_reading_has_no_backlog():
     metrics = Metrics()
-    metrics.gauge(WAITING, 7, platform=PLATFORM)
-    metrics.gauge(WAITING, 3, platform="discord")
-    QueueInspector(None, metrics=metrics).forget(PLATFORM)
-    kept = {labels for name, labels in metrics.snapshot() if name == WAITING}
-    assert kept == {(("platform", "discord"),)}
+    metrics.gauge(DEFERRED, 7, platform=PLATFORM, state="pending")
+    metrics.gauge(DEFERRED, 3, platform="discord", state="pending")
+    QueueInspector(engine=None, metrics=metrics).forget(PLATFORM)
+    kept = {labels for name, labels in metrics.snapshot() if name == DEFERRED}
+    assert kept == {(("platform", "discord"), ("state", "pending"))}
 
 
-async def test_a_capped_scan_leaves_the_last_whole_reading(bridge):
-    """The alerts on a backlog may not end where it is too large to count."""
-    store, redis, stream = bridge
-    metrics = Metrics()
-    inspector = QueueInspector(
-        redis, engine=store._engine, metrics=metrics, page_size=2, max_pages=2)
-    await redis.xadd(stream, {"e": "synthetic"})
-    await inspector.inspect([stream], platform=PLATFORM)
-    for _ in range(10):
-        await redis.xadd(stream, {"e": "synthetic"})
-    capped = await inspector.inspect([stream], platform=PLATFORM)
-    assert capped.truncated
-    assert [value for (name, _), value in metrics.snapshot().items() if name == WAITING] == [1]
-
-
-async def test_health_names_what_is_away(bridge, harness, monkeypatch, caplog):
-    _, redis, _stream = bridge
+async def test_health_names_what_is_away(bridge, harness, database, caplog):
     async with _running(bridge, harness) as (runtime, _, _background):
         await _until(lambda: _well(runtime), "it runs")
-
-        async def refused(*_: Any, **__: Any) -> Any:
-            raise RedisConnectionError("synthetic-host:6379")
-
-        monkeypatch.setattr(redis, "xautoclaim", refused)
-        await _until(lambda: _unwell(runtime), "the reader cannot go on")
-        assert (await runtime.health())["detail"] == "reading unavailable"
-        [line] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-        assert "ConnectionError in nora.app.bridge_reader._" in line
-        assert "synthetic-host" not in line  # a driver's message can name a host or an account
-
-        async def away() -> bool:
-            raise RedisConnectionError
-
-        monkeypatch.setattr(redis, "ping", away)
-        assert (await runtime.health())["detail"] == "redis unavailable"
+        await database.refuse()
+        await _until(lambda: _unwell(runtime), "the database is away")
+        assert (await runtime.health())["detail"] == "work unavailable"
+        await database.admit()
+        await _until(lambda: _well(runtime), "it recovers")
     # Only this one needs a restart, whatever else is away.
     assert (await runtime.health())["detail"] == "not running"
 

@@ -16,11 +16,11 @@
   }
  },
  "deploy/discord-bridge/entry.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "internal_docstrings": 1
  },
  "deploy/signal-bridge/wrapper.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 6
  },
  "deploy/stt/server.py": {
@@ -75,9 +75,9 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 995,
+  "file_lines": 941,
   "functions": {
-   "WorkRunner._run_ingest": 155
+   "WorkRunner._run_ingest": 151
   }
  },
  "nora/app/cli.py": {
@@ -152,9 +152,6 @@
  "scripts/release_bundle.py": {
   "comment_blocks": 1,
   "internal_docstrings": 2
- },
- "scripts/secret_delivery.py": {
-  "comment_blocks": 1
  },
  "scripts/snapshot_block_equivalence.py": {
   "functions": {
@@ -429,17 +426,10 @@
  },
  "tests/integration/test_bridge_observability.py": {
   "comment_blocks": 2,
-  "file_lines": 1170,
-  "functions": {
-   "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_one_trace": 147
-  },
   "internal_docstrings": 1
  },
  "tests/integration/test_bridge_projection_publisher.py": {
   "internal_docstrings": 2
- },
- "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1
  },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 1,
@@ -487,7 +477,7 @@
   "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1210,
+  "file_lines": 1195,
   "internal_docstrings": 2
  },
  "tests/integration/test_snapshot_holds_what_was_held.py": {
@@ -585,7 +575,7 @@
   "comment_blocks": 2
  },
  "tests/test_env_template.py": {
-  "comment_blocks": 10,
+  "comment_blocks": 9,
   "internal_docstrings": 1
  },
  "tests/test_evals_rubric.py": {
@@ -756,7 +746,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 963,
+  "file_lines": 949,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_projection.py": {
@@ -869,7 +859,7 @@
  },
  "tests/unit/test_installed_ory.py": {
   "functions": {
-   "test_base_wrapper_accepts_the_key_off_release": 127
+   "test_base_wrapper_accepts_the_key_off_release": 126
   }
  },
  "tests/unit/test_judge_source_names_speakers.py": {
@@ -995,7 +985,7 @@
  },
  "tests/unit/test_scoped_computer.py": {
   "comment_blocks": 1,
-  "file_lines": 1680,
+  "file_lines": 1669,
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_assembly_goldens.py": {

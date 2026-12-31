@@ -23,12 +23,6 @@ from nora.domain.computer_tasks import RUNNING, TERMINAL, ComputerTask, Computer
 
 log = logging.getLogger("nora.computer.queue")
 
-STREAM_PREFIX = "nq:computer:"
-GROUP = "nora-computer"
-CONSUMER = "nora"
-#: The stream's approximate bound. It is a POINTER, never the record —
-#: `computer_tasks` holds every segment; a lost pointer is reconcilable.
-STREAM_MAX = 128
 #: A `running` row with no deadline that stays unfinished this long is
 #: orphaned: its owner died mid-segment. Never re-run — close `interrupted`.
 ORPHAN_AFTER = timedelta(minutes=45)
@@ -49,10 +43,6 @@ class SubmittedTask:
     granted: bool = False
     inherited: bool = False
     result: ComputerTask | None = None
-
-
-def _stream(scope: str) -> str:
-    return f"{STREAM_PREFIX}{scope}"
 
 
 def row_status(reply: Mapping[str, Any]) -> str:

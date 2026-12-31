@@ -128,8 +128,7 @@ async def _skip(
     """End the turn unanswered, its mark taken back on the adapter that placed one."""
     if marked is not None:
         await runner._engagement.take_mark_back(request, marked)
-    if await runner._finish(work, "intentional_skip", {"admission": why}):
-        await runner._ack(work)
+    await runner._finish(work, "intentional_skip", {"admission": why})
     return False
 
 

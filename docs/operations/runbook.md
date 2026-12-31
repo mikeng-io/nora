@@ -79,9 +79,9 @@ To tell "quiet" from "broken":
    platform's stream dropped, the DB is unreachable, or the LLM hasn't answered
    recently.
 
-   **`bridge`** says whether what the bridges hand her is read and worked on. While `ok` is
-   false she hears nobody, even with every platform connected: `redis unavailable`, or
-   `work unavailable` and `reading unavailable` while the database or the queue is away. She
+   **`bridge`** says whether what the bridges hand her is worked on. While `ok` is
+   false she hears nobody, even with every platform connected: `work unavailable`
+   while the database is away. She
    goes on by herself once it is back, with everything that waited. `not running` needs a
    restart. The backlog gauges are absent while nothing measures them.
 
@@ -108,7 +108,7 @@ To tell "quiet" from "broken":
    and promotes it to `live` without a restart. Re-pairing the bridge is the
    whole fix. A platform that is degraded, signed out or reconnecting never makes `/health`
    `503` alone; platforms set up and none of them live does (docs/design/platform/README.md). A refused credential
-   (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
+   (401/403), a missing bridge bearer or intake recogniser, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 
    ```jsonc
@@ -438,11 +438,13 @@ answers text; media arrives as sent and unavailable.
    `also_ids`. A person who may write to her privately needs their numeric
    `user_id` (the positive number the same address shows for them) under `[[persons.<id>.telegram]]` in identity.toml and a grant.
 4. Set `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` and the same value as
-   `[platforms.telegram] account_key` in config.toml, with `enabled = true`.
-   Run `nora auth service` twice: the first pair goes in `.env` as
+   `[platforms.telegram] account_key` in config.toml, with `enabled = true` and
+   `[api] private_host = "0.0.0.0"`.
+   Run `nora auth service` three times: the first pair goes in `.env` as
    `TELEGRAM_BRIDGE_CREDENTIAL` and `TELEGRAM_BRIDGE_RECOGNISER`, the second as
    `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` and
-   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`.
+   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`, and the third as
+   `TELEGRAM_BRIDGE_INTAKE_CREDENTIAL` and `TELEGRAM_BRIDGE_INTAKE_RECOGNISER`.
 5. Start it with the overlay:
    `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
    Nora is recreated with it, as she needs the credential and reads the new platform.
@@ -580,21 +582,9 @@ docker compose exec -T db psql -U nora -d nora -c "SELECT id, platform, created_
   payload->>'stream' AS stream FROM bridge_work WHERE state = 'failed_retained' AND result ? 'set_aside'"
 ```
 
-`unknown_version` or `unknown_kind` on many entries means a bridge newer than Nora: deploy
-Nora, then hand them in again, the oldest first. Handing in puts the same bytes at the end of
-the stream, so she answers them as a message that arrives now; then close the row, which ends
-the page and keeps the evidence. A hand-in that fails leaves the row open: `-e` makes
-`redis-cli` fail when Redis answers with an error.
-
-```bash
-set -o pipefail
-docker compose exec -T db psql -U nora -d nora -Atc \
-  "SELECT payload->'fields'->0->>1 FROM bridge_work WHERE id = $ID" | base64 -d |
-  docker compose exec -T redis sh -c 'REDISCLI_AUTH="$NORA_REDIS_PRODUCER_PASSWORD" \
-    redis-cli -e --user nq-producer -x XADD "$1" "*" e' sh "$STREAM" &&
-docker compose exec -T db psql -U nora -d nora -c \
-  "UPDATE bridge_work SET state = 'cancelled' WHERE id = $ID AND state = 'failed_retained'"
-```
+`unknown_version` or `unknown_kind` on set-aside entries means a bridge newer than Nora: deploy
+Nora, then replay the bridge's set-aside items through `POST /v1/platform/operations` (`replay_set_aside`),
+so she answers them in order as events arriving now.
 
 SigNoz deployment identity comes from each bridge image's baked
 `OTEL_SERVICE_VERSION`; reused images retain their own build version. The
@@ -643,8 +633,6 @@ publisher died — `generated_ms` is the write-time check.
 | Publisher down | `/live` unreachable; bridges act on last-good files | restart `bridge-projection`; bridges keep enforcing the last published scope |
 | Stale `/health` | `stale: true` + per-file detail in `/health` | read `files`/`self_stale`/`directory.stale`/`key_mismatch` in the JSON — each names its cause |
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
-| Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
-| Redis left entries out when it started | its log says `sending an error to its AOF-loading-client: '-NOPERM`, once for each; its health and Nora's stay good | `default` lacks the rights to load: [the steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights) |
 | Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
 | A server allowed as a whole was never read | `/health` says `directory.stale: true`, and the log says `the bridge has not told the rooms of a server that is admitted whole`; the list on disk stays for a day after it was last confirmed, or is withheld as `server_unread` | if `/ready` names a setting, set it and recreate `bridge-projection`; otherwise see why the bridge does not answer. It asks again by itself |
 | Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
@@ -1136,15 +1124,12 @@ done
 Put a lost limit back without a restart:
 `docker update --memory <bytes> --memory-swap <bytes + 1048576> <name>`.
 
-A release does not make `db`, `redis`, `embedder` or `face-recogniser` again, so changed
+A release does not make `db`, `embedder` or `face-recogniser` again, so changed
 limits of these reach the running container only by hand, and restart nothing:
 
 ```bash
 docker update --memory 4g --memory-swap 4097m --memory-reservation 2g nora-db-1
-docker update --memory 512m --memory-swap 513m --memory-reservation 64m nora-redis
 ```
-
-To make `nora-redis` again, look first whether [its file needs a step](bridge-operations.md#before-redis-first-starts-with-its-loading-rights).
 
 `shared_buffers` needs a restart of the database, some seconds in which Nora answers nobody.
 Pick a minute when no release and no backup runs, and check that 1.5 GB is free or cache (a container made from today's Compose file has the

@@ -29,7 +29,7 @@ No platform needs another, and Nora starts with none. A bridge without its crede
 
 Run `uv run nora auth service` (or the same command inside Nora's container) once for each pair the platform needs. Each run prints one `credential` and one `recogniser`, shown once and not stored. Never reuse a pair across two services.
 
-Put credentials and recognisers in `secret.toml` under `[credentials]`. The full map of variable names, consumers and `NORA_BRIDGE_TOKEN` requirements lives in [configuration](configuration.md#consumer-and-delivery-map); do not maintain a second copy here.
+Put credentials and recognisers in `secret.toml` under `[credentials]`. Every bridged platform needs three pairs: bridge, projection, and intake (`<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL` / `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER`), and container bridges require `[api] private_host = "0.0.0.0"` in `config.toml` so they can reach Nora's private door on the internal network. The full map of variable names, consumers and `NORA_BRIDGE_TOKEN` requirements lives in [configuration](configuration.md#consumer-and-delivery-map); do not maintain a second copy here.
 
 A bridge without `NORA_BRIDGE_RECOGNISER` keeps capturing messages, answers `503` on `/ready`, and rejects Nora's calls. A malformed recogniser stops the bridge from starting.
 
@@ -89,7 +89,7 @@ Confirm both:
 
 In `secret.toml` (`[credentials]`):
 
-- Two `uv run nora auth service` pairs: `SIGNAL_BRIDGE_CREDENTIAL` / `SIGNAL_BRIDGE_RECOGNISER` and `SIGNAL_BRIDGE_PROJECTION_CREDENTIAL` / `SIGNAL_BRIDGE_PROJECTION_RECOGNISER` (plus optional `SIGNAL_BRIDGE_OPERATOR_RECOGNISER`).
+- Three `uv run nora auth service` pairs: `SIGNAL_BRIDGE_CREDENTIAL` / `SIGNAL_BRIDGE_RECOGNISER`, `SIGNAL_BRIDGE_PROJECTION_CREDENTIAL` / `SIGNAL_BRIDGE_PROJECTION_RECOGNISER`, and `SIGNAL_BRIDGE_INTAKE_CREDENTIAL` / `SIGNAL_BRIDGE_INTAKE_RECOGNISER` (plus optional `SIGNAL_BRIDGE_OPERATOR_RECOGNISER`).
 
 In `.env`:
 
@@ -142,7 +142,7 @@ Telegram's bridge is not supported on a release host yet: the release wrapper do
 In `.env` (matching the manual setup in [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge)):
 
 - `TELEGRAM_BOT_TOKEN`
-- Two `uv run nora auth service` pairs: `TELEGRAM_BRIDGE_CREDENTIAL` / `TELEGRAM_BRIDGE_RECOGNISER` and `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `TELEGRAM_BRIDGE_OPERATOR_RECOGNISER`).
+- Three `uv run nora auth service` pairs: `TELEGRAM_BRIDGE_CREDENTIAL` / `TELEGRAM_BRIDGE_RECOGNISER`, `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`, and `TELEGRAM_BRIDGE_INTAKE_CREDENTIAL` / `TELEGRAM_BRIDGE_INTAKE_RECOGNISER` (plus optional `TELEGRAM_BRIDGE_OPERATOR_RECOGNISER`).
 - `TELEGRAM_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
@@ -191,7 +191,7 @@ Set `[platforms.telegram] enabled = false` in `config.toml`, apply through the [
 In `secret.toml` (`[credentials]`):
 
 - `DISCORD_BOT_TOKEN`
-- Two `uv run nora auth service` pairs: `DISCORD_BRIDGE_CREDENTIAL` / `DISCORD_BRIDGE_RECOGNISER` and `DISCORD_BRIDGE_PROJECTION_CREDENTIAL` / `DISCORD_BRIDGE_PROJECTION_RECOGNISER` (plus optional `DISCORD_BRIDGE_OPERATOR_RECOGNISER`).
+- Three `uv run nora auth service` pairs: `DISCORD_BRIDGE_CREDENTIAL` / `DISCORD_BRIDGE_RECOGNISER`, `DISCORD_BRIDGE_PROJECTION_CREDENTIAL` / `DISCORD_BRIDGE_PROJECTION_RECOGNISER`, and `DISCORD_BRIDGE_INTAKE_CREDENTIAL` / `DISCORD_BRIDGE_INTAKE_RECOGNISER` (plus optional `DISCORD_BRIDGE_OPERATOR_RECOGNISER`).
 - For voice, also set `VOICE_CONTROLLER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` (see [Discord voice](#discord-voice)).
 
 In `.env`:
@@ -247,7 +247,7 @@ If voice is configured, disconnect [Discord voice](#discord-voice) first. Set `[
 In `secret.toml` (`[credentials]`):
 
 - No API token; authentication is the linked session in `./state/whatsapp`.
-- Two `uv run nora auth service` pairs: `WHATSAPP_BRIDGE_CREDENTIAL` / `WHATSAPP_BRIDGE_RECOGNISER` and `WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL` / `WHATSAPP_BRIDGE_PROJECTION_RECOGNISER` (plus optional `WHATSAPP_BRIDGE_OPERATOR_RECOGNISER`).
+- Three `uv run nora auth service` pairs: `WHATSAPP_BRIDGE_CREDENTIAL` / `WHATSAPP_BRIDGE_RECOGNISER`, `WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL` / `WHATSAPP_BRIDGE_PROJECTION_RECOGNISER`, and `WHATSAPP_BRIDGE_INTAKE_CREDENTIAL` / `WHATSAPP_BRIDGE_INTAKE_RECOGNISER` (plus optional `WHATSAPP_BRIDGE_OPERATOR_RECOGNISER`).
 
 In `.env`:
 
@@ -298,7 +298,7 @@ Set `[platforms.whatsapp] enabled = false` in `config.toml` and apply through th
 In `secret.toml` (`[credentials]`):
 
 - `NORA_BRIDGE_TOKEN` (used for `/health`, `/accounts…`, `/posts…` and `/mentions`; `NORA_BRIDGE_API_TOKEN` falls back to it).
-- Two `uv run nora auth service` pairs: `INSTAGRAM_BRIDGE_CREDENTIAL` / `INSTAGRAM_BRIDGE_RECOGNISER` and `INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER`).
+- Three `uv run nora auth service` pairs: `INSTAGRAM_BRIDGE_CREDENTIAL` / `INSTAGRAM_BRIDGE_RECOGNISER`, `INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER`, and `INSTAGRAM_BRIDGE_INTAKE_CREDENTIAL` / `INSTAGRAM_BRIDGE_INTAKE_RECOGNISER` (plus optional `INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER`).
 - `NORA_INSTAGRAM_WRITE_TOKEN` *(optional)*: separate bearer for `/social/actions` and `/social/state`, distinct from `NORA_BRIDGE_TOKEN`. It is only passed to `instagram-bridge` when the wrapper enables the `x-nora-social-write` extension (`[social.actions]`).
 
 In `.env`:

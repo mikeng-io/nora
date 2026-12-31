@@ -235,7 +235,7 @@ async def _run_block_gate(
             conversation_type="group", sender_id="+852111",
             sender_name="Miles", timestamp=before_ms,
             body="@nora which day were we deciding?", raw={})
-        async with recording.open(url, redis=True) as environment:
+        async with recording.open(url) as environment:
             controls.default_mode = recorded_read
             live = await obtain(SubjectSpec(
                 database_url=url, workdir=tmp_path / "live", room=ROOM,

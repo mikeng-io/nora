@@ -14,6 +14,7 @@ import pytest
 
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.admission import AdmissionList, unknown_reason
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.web.v1.services import Services
 from tests.unit import test_bridge_capture_review as review
@@ -33,8 +34,9 @@ def _signal(tmp_path: Path, metrics: Metrics) -> Any:
     cfg = wrapper.BridgeConfig(
         account_key="generated-leg", services=Services(),
         signal_http="http://127.0.0.1:9", signal_account="+00000000001", port=0,
-        redis_url="redis://127.0.0.1:9/0", database_url="", journal_path=tmp_path / "j.jsonl",
-        attach_dir=tmp_path / "att", projection_dir=tmp_path, correlation_key=b"k", key_version=1)
+        database_url="", journal_path=tmp_path / "j.jsonl",
+        attach_dir=tmp_path / "att", projection_dir=tmp_path, correlation_key=b"k", key_version=1,
+        intake=IntakeSettings("http://127.0.0.1:9", "unused"))
     return wrapper.Bridge(cfg, store=SimpleNamespace(), metrics=metrics)
 
 

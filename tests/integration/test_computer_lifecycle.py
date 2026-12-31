@@ -153,11 +153,11 @@ async def test_elected_execution_acquires_but_maintenance_is_passive(host):
     from datetime import UTC, datetime
 
     from nora.app.computer_queue import ComputerAdmission
-    from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+    from nora.testing import FakeComputerTaskStore
 
     ctl, client, _ = host
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
         clock=lambda: datetime.now(UTC), lifecycle=client,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     async def work():
@@ -178,11 +178,11 @@ async def test_failed_acquire_never_executes_and_passive_binding_never_requests(
     from nora.app.computer_queue import ComputerAdmission
     from nora.domain.computer_vms import FileScopeEndpoints
     from nora.infra.computer.scoped import ScopedComputerdRuntime
-    from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+    from nora.testing import FakeComputerTaskStore
 
     ctl, client, _ = host
     assert (await client.request("acquire", SCOPE, str(uuid.uuid4())))["status"] == "ok"
-    admission = ComputerAdmission(tasks=FakeComputerTaskStore(), redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=FakeComputerTaskStore(),
         clock=lambda: datetime.now(UTC), lifecycle=client)
     called = []
     async def work():
@@ -313,22 +313,22 @@ async def test_durable_queue_executor_acquires_before_dispatch(host):
     from datetime import UTC, datetime
 
     from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner
-    from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+    from nora.testing import FakeComputerTaskStore
 
     ctl, client, _ = host
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     def clock():
         return datetime.now(UTC)
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock)
+    admission = ComputerAdmission(tasks=store, clock=clock)
     submitted = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     seen = []
     async def dispatch(row):
         seen.append(ctl.endpoint(row.scope)["instance"])
         return {"status": "ok"}
-    runner = ComputerQueueRunner(tasks=store, redis=redis, clock=clock,
+    runner = ComputerQueueRunner(tasks=store, clock=clock,
         dispatch={"native": dispatch}, lifecycle=client,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
-    await runner._execute("synthetic-stream", "1-0", submitted.task)
+    await runner._execute(submitted.task)
     assert seen and seen[0]
     assert (await store.get(submitted.task.id)).status == "done"
     _, owned = ctl.record(SCOPE)
@@ -391,7 +391,7 @@ async def test_empty_sweeps_claim_only_when_host_idle_is_eligible(host, monkeypa
     from datetime import UTC, datetime
 
     from nora.app.computer_queue import ComputerAdmission
-    from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+    from nora.testing import FakeComputerTaskStore
     from tests.unit.test_scoped_computer import _register, _wired
 
     ctl, client, _ = host
@@ -399,7 +399,7 @@ async def test_empty_sweeps_claim_only_when_host_idle_is_eligible(host, monkeypa
     assert (await client.request("acquire", SCOPE, operation))["status"] == "ok"
     assert (await client.request("release", SCOPE, operation))["status"] == "ok"
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
         clock=lambda: datetime.now(UTC), lifecycle=client,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     rig = _wired(monkeypatch, tasks=store, segments=admission, lifecycle=client)

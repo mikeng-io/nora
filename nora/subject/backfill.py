@@ -405,7 +405,7 @@ async def _compose_and_walk(
     stub_services(build_config(replace(spec, environment=IsolatedServices(
         database_url=url, applications={}))), bridge, apps)
     environment = IsolatedServices(
-        database_url=url, applications=apps, redis=True, promote_denials=True,
+        database_url=url, applications=apps, promote_denials=True,
         model_gateway=ModelGateway(upstream, frozenset(models)),
         embedder=EmbedderDependency.configured(cfg.memory.index, live=True))
     bridge.environment = environment

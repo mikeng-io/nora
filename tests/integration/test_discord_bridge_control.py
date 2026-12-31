@@ -155,9 +155,9 @@ class _StubSpeaker:
 
 
 class _StubProducer:
-    """The `StreamProducer` seam `JournalPublisher` writes through — the
-    enqueue receipt it returns is the contract's `(stream_id,
-    canonical_id)` pair; no Redis needed to prove journal→publish order."""
+    """The producer seam `JournalPublisher` writes through — the
+    receipt it returns is the contract's `(handover_id,
+    canonical_id)` pair; no live intake needed to prove journal→publish order."""
 
     def __init__(self) -> None:
         self.enqueued: list[str] = []
@@ -170,7 +170,7 @@ class _StubProducer:
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     """The whole synthetic split, built the way `deploy/discord-bridge/
-    entry.py` builds it — minus only real Discord, real Redis and real DNS."""
+    entry.py` builds it — minus only real Discord, live intake and real DNS."""
     # `CommandTree.sync` IS the Discord HTTP call — the one seam a fake
     # Gateway cannot serve. Registration itself is asserted on the tree.
     syncs: list[int] = []

@@ -15,9 +15,9 @@ from nora.domain.models import NormalizedMessage
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.intake import (
     IntakeProducer,
+    IntakeSettings,
     IntakeSpool,
     IntakeUnavailableError,
-    inbound_route,
 )
 from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.rehydrate import message_to_dict
@@ -243,23 +243,22 @@ async def test_the_operator_has_set_aside_events_sent_again_by_creating_the_rese
     assert bridge.spool.set_aside_entries() == []
 
 
-@pytest.mark.parametrize(("environ", "route"), [
-    ({"NORA_REDIS_URL": "redis://r"}, "queue"),
-    ({"NORA_BRIDGE_INTAKE_URL": "http://n", "NORA_BRIDGE_INTAKE_CREDENTIAL": "c"}, "intake"),
-])
-def test_a_bridge_hands_over_by_the_one_route_its_settings_name(environ, route) -> None:
-    assert inbound_route(environ) == route
+def test_a_bridge_reads_its_intake_settings_from_the_environment() -> None:
+    got = IntakeSettings.from_env({
+        "NORA_BRIDGE_INTAKE_URL": "http://nora:8090",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL": "secret-token",
+    })
+    assert got == IntakeSettings("http://nora:8090", "secret-token")
 
 
 @pytest.mark.parametrize("environ", [
     {},
-    {"NORA_REDIS_URL": "redis://r", "NORA_BRIDGE_INTAKE_URL": "http://n",
-     "NORA_BRIDGE_INTAKE_CREDENTIAL": "c"},
     {"NORA_BRIDGE_INTAKE_URL": "http://n"},
-], ids=["neither", "both", "intake without a credential"])
-def test_a_bridge_set_to_both_routes_or_neither_refuses_to_start(environ) -> None:
+    {"NORA_BRIDGE_INTAKE_CREDENTIAL": "c"},
+], ids=["neither", "url without credential", "credential without url"])
+def test_a_bridge_missing_intake_settings_refuses_to_start(environ) -> None:
     with pytest.raises(SystemExit):
-        inbound_route(environ)
+        IntakeSettings.from_env(environ)
 
 
 def test_a_set_aside_entry_after_a_torn_line_starts_a_line_of_its_own(tmp_path) -> None:

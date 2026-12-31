@@ -17,23 +17,17 @@ type clearingLine struct {
 	ID      string  `json:"id"`
 	Unclear bool    `json:"unclear"`
 	Days    float64 `json:"days"`
-	Entry   string  `json:"entry"`
+	Handed  bool    `json:"handed"`
 	Goes    bool    `json:"goes"`
 }
 
 // clearingCases are those all three languages share. The image is built without them.
 func clearingCases(t *testing.T) (cases struct {
-	Finished []struct {
-		Entry, Given string
-		Waiting      []string
-		Finished     bool
-	}
 	Clearing struct {
-		Given      string
-		Waiting    []string
-		Lines      []clearingLine
-		Unfinished int
-		OtherFiles []struct {
+		Unfinished      []string       `json:"unfinished"`
+		Lines           []clearingLine `json:"lines"`
+		UnfinishedCount int            `json:"unfinished_count"`
+		OtherFiles      []struct {
 			Name string
 			Days float64
 			Goes bool
@@ -54,38 +48,26 @@ func clearingCases(t *testing.T) (cases struct {
 	return cases
 }
 
-func setOf(names []string) map[string]bool {
-	set := map[string]bool{}
-	for _, name := range names {
-		set[name] = true
+type clearingStore struct {
+	unfinished map[string]bool
+	away       error
+}
+
+func (s *clearingStore) UnfinishedSources(context.Context) (map[string]bool, error) {
+	if s.away != nil {
+		return nil, s.away
 	}
-	return set
-}
-
-func TestAnEntryIsFinishedOnlyWhenItWasGivenAndWaitsNoMore(t *testing.T) {
-	for _, c := range clearingCases(t).Finished {
-		if got := isFinished(c.Entry, c.Given, setOf(c.Waiting)); got != c.Finished {
-			t.Errorf("%q of %q, waiting %v: finished %v", c.Entry, c.Given, c.Waiting, got)
-		}
-	}
-}
-
-type clearingQueue struct {
-	given   string
-	waiting []string
-	away    error
-}
-
-func (q *clearingQueue) Reached(context.Context) (string, map[string]bool, error) {
-	return q.given, setOf(q.waiting), q.away
+	return s.unfinished, nil
 }
 
 type clearingWorld struct {
-	t       *testing.T
-	now     time.Time
-	journal *Journal
-	custody *Custody
-	queue   *clearingQueue
+	t           *testing.T
+	now         time.Time
+	journal     *Journal
+	custody     *Custody
+	store       *clearingStore
+	setAside    []*Envelope
+	setAsideErr error
 }
 
 func newClearingWorld(t *testing.T) *clearingWorld {
@@ -102,11 +84,13 @@ func newClearingWorld(t *testing.T) *clearingWorld {
 	if err := j.Probe(); err != nil {
 		t.Fatal(err)
 	}
-	return &clearingWorld{t: t, now: time.Now(), journal: j, custody: c, queue: &clearingQueue{given: "50-0"}}
+	return &clearingWorld{t: t, now: time.Now(), journal: j, custody: c, store: &clearingStore{unfinished: map[string]bool{}}}
 }
 
 func (w *clearingWorld) clearing() *clearing {
-	c := newClearing(w.journal, w.queue, w.custody)
+	c := newClearing(w.journal, w.store, w.custody, func() ([]*Envelope, error) {
+		return w.setAside, w.setAsideErr
+	})
 	c.now = func() time.Time { return w.now }
 	return c
 }
@@ -128,12 +112,12 @@ func (w *clearingWorld) add(rec map[string]any) {
 	}
 }
 
-func (w *clearingWorld) message(id string, days float64, entry string) {
+func (w *clearingWorld) message(id string, days float64, handed bool) {
 	env := &Envelope{EventID: id, SourceKey: "source " + id, ReceivedMS: w.ago(days).UnixMilli()}
 	w.add(map[string]any{"type": recEvent, "envelope": env,
 		"transitions": []Transition{{Key: "k", State: id}}})
-	if entry != "" {
-		w.add(map[string]any{"type": recEnqueued, "event_id": id, "stream_id": entry})
+	if handed {
+		w.add(map[string]any{"type": recEnqueued, "event_id": id, "stream_id": "intake"})
 	}
 	w.file(AttachmentKey(id, 1), days)
 }
@@ -193,17 +177,19 @@ func same(t *testing.T, what string, got, want []string) {
 func TestOnlyWhatIsOldAndFinishedGoesWithItsFiles(t *testing.T) {
 	c := clearingCases(t).Clearing
 	w := newClearingWorld(t)
-	w.queue.given, w.queue.waiting = c.Given, c.Waiting
+	for _, id := range c.Unfinished {
+		w.store.unfinished[CanonicalDigest("source "+id)] = true
+	}
 	var events, marks, files []string
 	for _, line := range c.Lines {
 		if line.Unclear {
 			w.add(map[string]any{"type": recAmbiguous, "envelope": &Envelope{ReceivedMS: w.ago(line.Days).UnixMilli()}})
 			continue
 		}
-		w.message(line.ID, line.Days, line.Entry)
+		w.message(line.ID, line.Days, line.Handed)
 		if !line.Goes {
 			events, files = append(events, line.ID), append(files, AttachmentKey(line.ID, 1))
-			if line.Entry != "" {
+			if line.Handed {
 				marks = append(marks, line.ID)
 			}
 		}
@@ -226,14 +212,30 @@ func TestOnlyWhatIsOldAndFinishedGoesWithItsFiles(t *testing.T) {
 		t.Errorf("%d unclear events left", unclear)
 	}
 	records, _, _, _ := w.journal.Lines()
-	if _, _, unfinished := sortLines(records, c.Given, setOf(c.Waiting), w.ago(7).UnixMilli()); unfinished != c.Unfinished {
-		t.Errorf("%d told as unfinished", unfinished)
+	if _, _, pending := sortLines(records, w.store.unfinished, w.ago(7).UnixMilli(), nil); pending != c.UnfinishedCount {
+		t.Errorf("%d told as unfinished, want %d", pending, c.UnfinishedCount)
 	}
+}
+
+func TestSetAsideFilesStayWhileSpoolHoldsEvent(t *testing.T) {
+	w := newClearingWorld(t)
+	env := &Envelope{EventID: "refused-old", SourceKey: "source refused-old", ReceivedMS: w.ago(9).UnixMilli()}
+	w.add(map[string]any{"type": recEvent, "envelope": env})
+	w.add(map[string]any{"type": recSetAside, "event_id": "refused-old", "reason": "bad_shape"})
+	w.file(AttachmentKey("refused-old", 1), 9)
+	w.setAside = []*Envelope{env}
+	w.allow()
+	if done, err := w.clearing().once(context.Background()); !done || err != nil {
+		t.Fatal(done, err)
+	}
+	events, _, files, _ := w.left()
+	same(t, "events", events, nil)
+	same(t, "files", files, []string{AttachmentKey("refused-old", 1)})
 }
 
 func TestTheFirstClearingWaitsToBeAllowed(t *testing.T) {
 	w := newClearingWorld(t)
-	w.message("old", 9, "10-0")
+	w.message("old", 9, true)
 	c := w.clearing()
 	if done, err := c.once(context.Background()); done || err != nil {
 		t.Fatal(done, err)
@@ -253,7 +255,7 @@ func TestTheFirstClearingWaitsToBeAllowed(t *testing.T) {
 func TestANewInstallationClearsByItself(t *testing.T) {
 	w := newClearingWorld(t)
 	c := w.clearing()
-	w.message("old", 9, "10-0")
+	w.message("old", 9, true)
 	if done, err := c.once(context.Background()); !done || err != nil {
 		t.Fatal(done, err)
 	}
@@ -262,11 +264,11 @@ func TestANewInstallationClearsByItself(t *testing.T) {
 	}
 }
 
-func TestWhileTheQueueIsAwayNothingGoes(t *testing.T) {
+func TestWhileTheStoreIsAwayNothingGoes(t *testing.T) {
 	w := newClearingWorld(t)
-	w.message("old", 9, "10-0")
+	w.message("old", 9, true)
 	w.allow()
-	w.queue.away = errors.New("away")
+	w.store.away = errors.New("away")
 	if done, err := w.clearing().once(context.Background()); done || err == nil {
 		t.Fatal(done, err)
 	}
@@ -277,16 +279,16 @@ func TestWhileTheQueueIsAwayNothingGoes(t *testing.T) {
 
 func TestWhatArrivesWhileTheJournalIsShortenedStays(t *testing.T) {
 	w := newClearingWorld(t)
-	w.message("old", 9, "")
+	w.message("old", 9, false)
 	_, ends, _, err := w.journal.Lines()
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.message("meanwhile", 0, "")
+	w.message("meanwhile", 0, false)
 	if err := w.journal.Without(map[int]bool{0: true}, ends); err != nil {
 		t.Fatal(err)
 	}
-	w.message("after", 0, "")
+	w.message("after", 0, false)
 	again, _ := OpenJournal(w.journal.path, 0)
 	w.journal = again
 	events, _, _, _ := w.left()
@@ -295,7 +297,7 @@ func TestWhatArrivesWhileTheJournalIsShortenedStays(t *testing.T) {
 
 func TestAJournalThatHoldsInMemoryIsNotShortened(t *testing.T) {
 	w := newClearingWorld(t)
-	w.message("old", 9, "10-0")
+	w.message("old", 9, true)
 	_, ends, _, _ := w.journal.Lines()
 	w.journal.held = append(w.journal.held, json.RawMessage(`{}`))
 	if err := w.journal.Without(map[int]bool{0: true}, ends); err == nil {
@@ -322,7 +324,7 @@ func TestACopyThatDoesNotBecomeTheJournalLeavesNothing(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			defer func() { syncFile, freeOn = sync, free }()
 			w := newClearingWorld(t)
-			w.message("old", 9, "10-0")
+			w.message("old", 9, true)
 			w.allow()
 			before, _ := os.ReadFile(w.journal.path)
 			breaks(w)
@@ -401,12 +403,18 @@ func TestAFileThatComesAgainStays(t *testing.T) {
 	same(t, "files", files, []string{"again", "too-new-to-go"})
 }
 
-// followedQueue takes everything, and has finished with everything.
-type followedQueue struct{ clearingQueue }
+type clearingActionStore struct {
+	clearingStore
+}
 
-func (q *followedQueue) EnsureGroup(context.Context) error { return nil }
-func (q *followedQueue) Enqueue(_ context.Context, _ []byte, _, eventID string) (string, string, error) {
-	return "10-0", eventID, nil
+func (s *clearingActionStore) Reserve(context.Context, string, string, string, *int, string, json.RawMessage, string) (ReserveOutcome, *ActionRow, error) {
+	return ReserveExecute, nil, nil
+}
+func (s *clearingActionStore) MarkStarted(context.Context, string, *int64) (bool, error) {
+	return true, nil
+}
+func (s *clearingActionStore) Finish(context.Context, string, string, string, []string, *int64, string, string) error {
+	return nil
 }
 
 func TestTheBridgeClearsWhileItRuns(t *testing.T) {
@@ -414,10 +422,14 @@ func TestTheBridgeClearsWhileItRuns(t *testing.T) {
 	firstLook = time.Millisecond
 	defer func() { firstLook = was }()
 	w := newClearingWorld(t)
-	w.message("old", 9, "10-0")
+	w.message("old", 9, true)
 	w.allow()
-	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1, Journal: w.journal,
-		Queue: &followedQueue{clearingQueue{given: "50-0"}}, Custody: w.custody, Metrics: NewMetrics()})
+	s := NewSink(SinkConfig{
+		AccountKey: "acct", Key: testKey, KeyVersion: 1, Journal: w.journal,
+		Queue:   &fakeQueue{},
+		Actions: &clearingActionStore{clearingStore{unfinished: map[string]bool{}}},
+		Custody: w.custody, Metrics: NewMetrics(),
+	})
 	ctx, stop := context.WithCancel(context.Background())
 	if err := s.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -431,5 +443,89 @@ func TestTheBridgeClearsWhileItRuns(t *testing.T) {
 	<-s.done
 	if events, _, files, _ := w.left(); len(events)+len(files) != 0 {
 		t.Fatal(events, files)
+	}
+}
+
+type hookedClearingStore struct {
+	onCall func()
+}
+
+func (s *hookedClearingStore) UnfinishedSources(context.Context) (map[string]bool, error) {
+	if s.onCall != nil {
+		s.onCall()
+	}
+	return map[string]bool{}, nil
+}
+
+func TestClearingFailsClosedOnUnreadableSpoolLegacyMarksAndReadOrder(t *testing.T) {
+	// 1. Unreadable spool aborts clearing without deleting anything.
+	w := newClearingWorld(t)
+	w.message("old-1", 9, true)
+	w.setAsideErr = errors.New("spool unreadable")
+	w.allow()
+	if done, err := w.clearing().once(context.Background()); done || err == nil {
+		t.Fatalf("expected error on unreadable spool, got done=%v err=%v", done, err)
+	}
+	events, _, files, _ := w.left()
+	same(t, "events after spool error", events, []string{"old-1"})
+	same(t, "files after spool error", files, []string{AttachmentKey("old-1", 1)})
+
+	// 2. Legacy Redis stream_id mark never counts as handed over, and journal is read before
+	// UnfinishedSources so an arrival handed over concurrently stays protected.
+	w2 := newClearingWorld(t)
+	envLegacy := &Envelope{EventID: "legacy-1", SourceKey: "source legacy-1", ReceivedMS: w2.ago(9).UnixMilli()}
+	w2.add(map[string]any{"type": recEvent, "envelope": envLegacy})
+	w2.add(map[string]any{"type": recEnqueued, "event_id": "legacy-1", "stream_id": "1700000000000-0"})
+	w2.file(AttachmentKey("legacy-1", 1), 9)
+
+	envRaced := &Envelope{EventID: "raced-1", SourceKey: "source raced-1", ReceivedMS: w2.ago(9).UnixMilli()}
+	w2.add(map[string]any{"type": recEvent, "envelope": envRaced})
+	w2.file(AttachmentKey("raced-1", 1), 9)
+	w2.allow()
+
+	hookStore := &hookedClearingStore{
+		onCall: func() {
+			w2.add(map[string]any{"type": recEnqueued, "event_id": "raced-1", "stream_id": "intake"})
+		},
+	}
+	cl := newClearing(w2.journal, hookStore, w2.custody, nil)
+	cl.now = func() time.Time { return w2.now }
+	if done, err := cl.once(context.Background()); err != nil || !done {
+		t.Fatalf("clearing failed: done=%v err=%v", done, err)
+	}
+	events, _, files, _ = w2.left()
+	same(t, "events kept", events, []string{"legacy-1", "raced-1"})
+	same(t, "files kept", files, []string{AttachmentKey("legacy-1", 1), AttachmentKey("raced-1", 1)})
+}
+
+func TestClearingDoesNotStartWithoutIntakeOrAccountKey(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		queue      Enqueuer
+		accountKey string
+	}{
+		{"no intake", nil, "acct"},
+		{"blank account key", &fakeQueue{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newClearingWorld(t)
+			w.message("old", 9, true)
+			w.allow()
+			s := NewSink(SinkConfig{
+				AccountKey: tc.accountKey, Key: testKey, KeyVersion: 1, Journal: w.journal,
+				Queue:   tc.queue,
+				Actions: &clearingActionStore{clearingStore{unfinished: map[string]bool{}}},
+				Custody: w.custody, Metrics: NewMetrics(),
+			})
+			ctx, stop := context.WithCancel(context.Background())
+			if err := s.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stop()
+			<-s.done
+			if s.clearing != nil {
+				t.Fatalf("clearing started when %s", tc.name)
+			}
+		})
 	}
 }

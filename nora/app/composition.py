@@ -160,7 +160,7 @@ class Dependencies:
     computer_queue_runner: Any = None
     browser_manager: Any = None
     browser_sweep_seconds: float = 30.0
-    # Only scoped computers need this lifecycle. Stop admission and release Redis and the journal
+    # Only scoped computers need this lifecycle. Stop admission and release the journal
     # lock before SQL and audit teardown in both production and evals.
     computer_lifecycle: Any = None
     # The timed probe of computerd (`nora.infra.computer.probe`): `None`

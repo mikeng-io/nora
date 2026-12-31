@@ -15,12 +15,9 @@ from pathlib import Path
 NATIVE_CREDENTIALS = {
     "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_API_TOKEN", "NORA_OPERATOR_TOKEN", "POSTGRES_PASSWORD",
     "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD",
-    "NORA_REDIS_PRODUCER_PASSWORD", "NORA_REDIS_CONSUMER_PASSWORD",
-    "NORA_REDIS_INSPECTOR_PASSWORD",
     "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "DISCORD_BOT_TOKEN",
     "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET",
     "NORA_OTP_SECRET", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
-    "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
     "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD", "NORA_ACCESS_READER_DB_PASSWORD",
     "ORY_KRATOS_SECRET_DEFAULT", "ORY_KRATOS_SECRET_COOKIE",
@@ -35,7 +32,7 @@ NATIVE_CREDENTIALS = {
     f"{platform}_BRIDGE_{name}"
     for platform in ("SIGNAL", "DISCORD", "WHATSAPP", "INSTAGRAM", "TELEGRAM")
     for name in ("CREDENTIAL", "RECOGNISER", "PROJECTION_CREDENTIAL", "PROJECTION_RECOGNISER",
-                 "OPERATOR_RECOGNISER")
+                 "INTAKE_CREDENTIAL", "INTAKE_RECOGNISER", "OPERATOR_RECOGNISER")
 }
 
 
@@ -101,17 +98,9 @@ def _asks_controllers(config: dict) -> bool:
 
 
 def service_references(config: dict) -> dict[str, set[str]]:
-    """Resolve credential references, including scoped defaults, per reader."""
+    """Resolve credential references per reader."""
     presence = config.get("presence", {})
     login_fields = {"client_credential_env", "username_env", "password_env", "auth_token_env"}
-    # `computer.scoped.redis_url_env` ships a deployment-owned default
-    # (`NORA_COMPUTER_REDIS_URL`): an operator enabling scoped mode need not
-    # write the field, so `references` cannot see it. Resolve it here or the
-    # overlay delivers nothing for the name the image natively reads.
-    scoped_redis = (
-        config.get("computer", {}).get("scoped", {}).get("redis_url_env")
-        or "NORA_COMPUTER_REDIS_URL"
-    )
     gcp_env = _google_cloud_env_name(config)
     gcp_creds = {gcp_env} if gcp_env else set()
     controllers = _controller_credential(config)
@@ -121,9 +110,7 @@ def service_references(config: dict) -> dict[str, set[str]]:
                  - {controllers})
         | ({controllers} if _asks_controllers(config) else set())
         | references({k: v for k, v in presence.items() if k not in login_fields})
-        | gcp_creds
-        | ({scoped_redis} if config.get("computer", {}).get("scoped", {}).get(
-            "enabled", False) else set()),
+        | gcp_creds,
         "presence": references({k: config[k] for k in ("store", "obs") if k in config})
         | references({k: v for k, v in presence.items()
                       if k in login_fields | {"directory_key_env"}}),
@@ -199,19 +186,25 @@ def live_call_overlay(overlay: dict, nora: str, config: dict, values: dict[str, 
 
 
 def validate_bridge_credentials(model: dict, settings: dict) -> None:
-    """Each bridge in use has its two pairs, or their names are printed: without one it stays
-    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none, and
-    only a written `mode = "direct"` says that a bridge which is there is not in use."""
+    """Verify each enabled bridge has its outbound, projection, and intake credential pairs and
+    `private_host = "0.0.0.0"` when containerized bridges target `http://nora:...`."""
     def said(service: str, name: str) -> str:
         return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
 
+    explicit_intake = {
+        svc.get('platform_account'): svc.get('recogniser_env') or ''
+        for svc in ((settings.get('api') or {}).get('services') or {}).values()
+        if 'intake' in (svc.get('contracts') or ()) and svc.get('platform_account')
+    }
     missing = []
+    needs_private_door = False
     for platform, config in (settings.get('platforms') or {}).items():
         bridge = f'{platform}-bridge'
         environment = model['services'].get(bridge, {}).get('environment') or {}
         if ('NORA_BRIDGE_RECOGNISER' not in environment
                 or not config.get('enabled', platform == 'signal')
-                or config.get('mode') == 'direct'):
+                or config.get('mode') == 'direct'
+                or (platform == 'telegram' and config.get('webhook'))):
             continue
         for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
             name = f'{platform.upper()}_BRIDGE_{kind}'
@@ -219,6 +212,19 @@ def validate_bridge_credentials(model: dict, settings: dict) -> None:
             missing += [] if said(caller, shown) else [shown]
             missing += [] if said(bridge, f'NORA_BRIDGE_{kind}RECOGNISER') else [
                 f'{name}RECOGNISER']
+        if 'NORA_BRIDGE_INTAKE_CREDENTIAL' in environment:
+            intake_cred = f'{platform.upper()}_BRIDGE_INTAKE_CREDENTIAL'
+            missing += [] if said(bridge, 'NORA_BRIDGE_INTAKE_CREDENTIAL') else [intake_cred]
+            account = f"{platform}:{config.get('account_key', 'default')}"
+            rec_env = (explicit_intake.get(account)
+                       or config.get('intake_recogniser_env')
+                       or f'{platform.upper()}_BRIDGE_INTAKE_RECOGNISER')
+            missing += [] if said('nora', rec_env) else [rec_env]
+            if '://nora:' in said(bridge, 'NORA_BRIDGE_INTAKE_URL'):
+                needs_private_door = True
+    api_host = (settings.get('api') or {}).get('private_host', '127.0.0.1')
+    if needs_private_door and api_host != '0.0.0.0':  # noqa: S104 — required for container bridges
+        missing.append('[api] private_host = "0.0.0.0"')
     if missing:
         print(f'BRIDGES: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
         raise ValueError('a bridge in use lacks a credential')

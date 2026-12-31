@@ -91,9 +91,17 @@ func run(args []string, instead *standIn) int {
 	// Without one nothing is received, so the bridge may wait without the key. "default" is a key
 	// like any other: it is what Nora reads where her settings name none.
 	accountKey := envStr("NORA_BRIDGE_ACCOUNT_KEY", "")
+	intakeURL := envStr("NORA_BRIDGE_INTAKE_URL", "")
+	intakeCred := envStr("NORA_BRIDGE_INTAKE_CREDENTIAL", "")
+	hasCred := store.HasCredential()
 	noAccountKey := accountKey == ""
-	if noAccountKey && store.HasCredential() {
+	noIntake := intakeURL == "" || intakeCred == ""
+	if noAccountKey && hasCred {
 		slog.Error("NORA_BRIDGE_ACCOUNT_KEY is not set and a credential is here; refusing to start")
+		return 2
+	}
+	if noIntake && hasCred {
+		slog.Error("NORA_BRIDGE_INTAKE_URL and NORA_BRIDGE_INTAKE_CREDENTIAL are required with a credential; refusing to start")
 		return 2
 	}
 	self, _ := store.LoadSelf()
@@ -117,7 +125,9 @@ func run(args []string, instead *standIn) int {
 		"timeline_configured", docs.Timeline != "")
 	d, err := durableFromEnv(
 		envStr("NORA_BRIDGE_JOURNAL", ""),
-		envStr("NORA_REDIS_URL", ""),
+		intakeURL,
+		intakeCred,
+		hasCred,
 		envStr("DATABASE_URL", ""),
 		envStr("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"),
 		accountKey,
@@ -207,8 +217,8 @@ func run(args []string, instead *standIn) int {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// No account key: given a credential now it ends, and its next start says why.
-			if !noAccountKey {
+			// Missing account key or intake: given a credential now it ends, and its next start says why.
+			if !noAccountKey && !noIntake {
 				gw.Supervise(ctx, libLog)
 				return
 			}

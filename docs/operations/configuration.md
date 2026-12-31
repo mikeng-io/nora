@@ -291,8 +291,7 @@ In the user name, the password, the database name and the parameters, write `@` 
 drivers of the WhatsApp and Instagram bridges read as its end. Nora refuses an address she cannot read, without repeating any of it.
 
 **What stays open with `keep_connections = false`.** The public door's change
-stream listens on one connection. A platform that hands events over through
-Redis has one reader, which holds a lock on one connection. The WhatsApp bridge
+stream listens on one connection. The WhatsApp bridge
 closes an idle connection after 10 s. The Instagram bridge keeps one for
 30 minutes unless its own address also says `&pool_max_conn_idle_time=10s`.
 
@@ -1127,7 +1126,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
 | each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
 | NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
-| NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
+| `<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL`, `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER` | credentials: one pair per enabled bridged platform printed by `nora auth service` | the bridge holds the credential to post events to Nora's private door `POST /v1/intake/operations`; Nora holds the recogniser | a bridge event arrives in `bridge_event` |
 | TELEGRAM_WEBHOOK_SECRET | credentials | `nora work-door` with `[platforms.telegram] webhook`, and Telegram, which sends it with each call | a call without it is answered 401 |
 | TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | its `system/health` part `sign-in` is ok |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
@@ -1166,9 +1165,11 @@ To connect, verify or disconnect a single platform on a release host, see
 Each `[platforms.<p>]` section carries `mode`, `account_key`, `base_url` and
 `enabled`. `mode = "bridge"` selects the durable deployment shape — the
 standalone `<p>-bridge` process owns the platform session, inbound arrives
-over Redis Streams (`nq:in:<platform>:<account_key>`), and the app consumes
-through `[bridges]` (`redis_url_env`, `lease_seconds`). Any
-platform with `mode = "bridge"` needs the Redis env resolved at boot.
+over Nora's private door (`POST /v1/intake/operations`) into PostgreSQL, and
+the app runs work through `[bridges]` (`lease_seconds`). Any platform with
+`mode = "bridge"` needs its `intake_recogniser_env` resolved at boot (or an
+explicit `[api.services]` intake entry for that account), and containerized
+bridges targeting `http://nora:9110` need `[api] private_host = "0.0.0.0"`.
 `mode = "direct"`, which only Signal and Discord have, keeps the in-process
 adapter. Never run a direct adapter and a bridge on the same account — that is
 two sessions on one registration. WhatsApp and Instagram have only the bridge,
@@ -1193,9 +1194,7 @@ credential: it lives in `.env`, never in `secret.toml`.
 `bridge-projection` volume every bridge mounts read-only. It has no
 `depends_on` on the app: it keeps publishing while Nora is stopped.
 It finds a platform's bridge at `<PLATFORM>_BRIDGE_BASE_URL`, then
-`NORA_BRIDGE_BASE_URL`, then the configured `base_url`. Redis runs with scoped ACLs (default user off), AOF everysec and
-`noeviction` on the named `redis-data` volume; the three role passwords are
-credentials delivered through `secret.toml`/`.env`.
+`NORA_BRIDGE_BASE_URL`, then the configured `base_url`.
 
 ## Host migration and installed files
 

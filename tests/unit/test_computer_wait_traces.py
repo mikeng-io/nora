@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
 
 from nora.app.computer_queue import ComputerAdmission
-from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+from nora.testing import FakeComputerTaskStore
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 SCOPE = "ab" * 32
@@ -30,7 +30,7 @@ async def test_waiting_for_the_computer_records_no_poll() -> None:
         return now[0]
 
     admission = ComputerAdmission(
-        tasks=store, redis=FakeStreamRedis(), clock=ticking, poll_seconds=0.001)
+        tasks=store, clock=ticking, poll_seconds=0.001)
     await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     held = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={},
                                   wait_seconds=0.05)

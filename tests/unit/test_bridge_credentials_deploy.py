@@ -68,13 +68,17 @@ def test_the_operator_setting_of_every_other_bridge_is_a_credential_too(platform
 
 _PAIRS = {f"{platform}_BRIDGE_{caller}{half}"
           for platform in ("SIGNAL", "DISCORD", "WHATSAPP", "INSTAGRAM")
-          for caller in ("", "PROJECTION_") for half in ("CREDENTIAL", "RECOGNISER")}
+          for caller in ("", "PROJECTION_", "INTAKE_") for half in ("CREDENTIAL", "RECOGNISER")}
 
 
 def _resolved(told: set[str]) -> dict:
     """The services as Compose resolves them where only these settings are there."""
     return {"services": {name: {"environment": {
-        key: re.sub(r"\$\{(\w+)[^}]*\}", lambda m: "x" if m[1] in told else "", value)
+        key: re.sub(
+            r"\$\{(\w+)(?::-([^}]*))?[^}]*\}",
+            lambda m: "x" if m[1] in told else (m[2] or ""),
+            value,
+        )
         for key, _, value in (line.partition("=") for line in _SERVICES[name]["environment"])}}
         for name in ("nora", "bridge-projection", "signal-bridge", "discord-bridge",
                      "whatsapp-bridge", "instagram-bridge", "voice-sidecar", "voice-wake")}}
@@ -82,9 +86,12 @@ def _resolved(told: set[str]) -> dict:
 
 @pytest.mark.parametrize("lacking", sorted(_PAIRS))
 def test_the_wrapper_names_what_a_bridge_in_use_lacks(lacking, capsys):
-    settings = {"platforms": {"signal": {"account": "", "mode": "bridge"}, **{
-        name: {"enabled": True, "mode": "bridge"} for name in ("discord", "whatsapp")},
-        "instagram": {"enabled": True}}}
+    settings = {
+        "api": {"private_host": "0.0.0.0"},
+        "platforms": {"signal": {"account": "", "mode": "bridge"}, **{
+            name: {"enabled": True, "mode": "bridge"} for name in ("discord", "whatsapp")},
+            "instagram": {"enabled": True}},
+    }
     validate_bridge_credentials(_resolved(_PAIRS), settings)
     with pytest.raises(ValueError, match="lacks a credential"):
         validate_bridge_credentials(_resolved(_PAIRS - {lacking}), settings)
@@ -92,9 +99,18 @@ def test_the_wrapper_names_what_a_bridge_in_use_lacks(lacking, capsys):
         f"BRIDGES: not set, so nothing was replaced: {lacking}\n")
 
 
+def test_the_wrapper_refuses_loopback_private_host_when_container_bridges_hand_over(capsys):
+    signal = {name for name in _PAIRS if name.startswith("SIGNAL")}
+    settings = {"platforms": {"signal": {"mode": "bridge"}}}
+    with pytest.raises(ValueError, match="lacks a credential"):
+        validate_bridge_credentials(_resolved(signal), settings)
+    assert '[api] private_host = "0.0.0.0"' in capsys.readouterr().out
+
+
 def test_the_wrapper_asks_nothing_for_a_bridge_not_in_use_or_of_an_older_release():
     signal = {name for name in _PAIRS if name.startswith("SIGNAL")}
-    off = {"platforms": {"signal": {"mode": "bridge"}, "discord": {"enabled": False}}}
+    off = {"api": {"private_host": "0.0.0.0"},
+           "platforms": {"signal": {"mode": "bridge"}, "discord": {"enabled": False}}}
     validate_bridge_credentials(_resolved(signal), off)
     older = {"services": {"signal-bridge": {"environment": {"NORA_BRIDGE_API_TOKEN": "x"}}}}
     validate_bridge_credentials(older, off)
@@ -107,7 +123,10 @@ def test_the_wrapper_asks_nothing_for_a_bridge_where_nora_holds_the_connection_h
 
 def test_the_wrapper_asks_for_the_credential_the_settings_name(capsys):
     signal = {name for name in _PAIRS if name.startswith("SIGNAL")}
-    settings = {"platforms": {"signal": {"mode": "bridge", "credential_env": "ITS_NAME"}}}
+    settings = {
+        "api": {"private_host": "0.0.0.0"},
+        "platforms": {"signal": {"mode": "bridge", "credential_env": "ITS_NAME"}},
+    }
     with pytest.raises(ValueError, match="lacks a credential"):
         validate_bridge_credentials(_resolved(signal), settings)
     assert "replaced: ITS_NAME\n" in capsys.readouterr().out

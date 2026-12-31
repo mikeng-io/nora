@@ -116,9 +116,7 @@ async def test_bridge_action_ledger_honors_case_transport_and_outcome(
     stubs.environment = env
     engine = create_sql_engine(clean_pg_url)
     store = SqlBridgeStore(engine)
-    runtime = SimpleNamespace(store=store, readers=[
-        SimpleNamespace(_platform=platform, _account_key="default"),
-    ])
+    runtime = SimpleNamespace(store=store, accounts={platform: "default"})
     stubs.wire_actions(runtime, lambda: 1, world.actions)
     try:
         async with engine.begin() as conn:
@@ -165,9 +163,7 @@ async def test_signal_attachment_custody_round_trips_the_production_upload(clean
     stubs.environment = env
     engine = create_sql_engine(clean_pg_url)
     store = SqlBridgeStore(engine)
-    runtime = SimpleNamespace(store=store, readers=[
-        SimpleNamespace(_platform="signal", _account_key="default"),
-    ])
+    runtime = SimpleNamespace(store=store, accounts={"signal": "default"})
     stubs.wire_actions(runtime, lambda: 1, {})
     try:
         async with engine.begin() as conn:

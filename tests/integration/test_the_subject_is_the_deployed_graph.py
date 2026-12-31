@@ -1,4 +1,4 @@
-"""Real HTTP/Redis protocols at the case-owned evaluation boundary."""
+"""Real HTTP protocols at the case-owned evaluation boundary."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ import aiohttp
 import httpx
 import httpx2
 import pytest
-import redis.asyncio as redis
 from aiohttp import web
 
 from nora.app.composition import Dependencies
@@ -352,30 +351,6 @@ async def test_an_overlapping_case_refuses_without_removing_the_first_guard():
 
 
 @pytest.mark.asyncio
-async def test_bridge_redis_is_a_private_unix_service_and_is_removed_on_exit():
-    environment = IsolatedServices(database_url="sqlite:///generated", applications={}, redis=True)
-    async with environment:
-        client = redis.from_url(environment.redis_url)
-        try:
-            assert await client.ping()
-            await client.set("generated-key", "generated-value")
-            assert await client.get("generated-key") == b"generated-value"
-        finally:
-            await client.aclose()
-        # The owned spawn preceded the guard; the guard is still up beside it.
-        assert environment.guarded
-        with pytest.raises(PermissionError, match="not isolated"):
-            await asyncio.create_subprocess_exec(sys.executable, "-c", "pass")
-        assert [row["operation"] for row in environment.denied] == ["subprocess"]
-        process = environment._process
-        directory = environment._directory.name
-    from pathlib import Path
-
-    assert process.returncode is not None
-    assert not Path(directory).exists()  # noqa: ASYNC240 -- local teardown readback
-
-
-@pytest.mark.asyncio
 async def test_cancellation_closes_the_case_before_restoring_network_access():
     entered, stopped = asyncio.Event(), asyncio.Event()
     environment = IsolatedServices(database_url="sqlite:///generated",
@@ -459,7 +434,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
     for provider in declared.providers:
         applications[f"providers.{provider}.base_url"] = _model_app(requests)
     environment = IsolatedServices(database_url=clean_pg_url,
-                                    applications=applications, redis=True)
+                                    applications=applications)
     async with environment:
         subject = await obtain(replace(spec, environment=environment))
         assert isinstance(subject.deps, Dependencies)

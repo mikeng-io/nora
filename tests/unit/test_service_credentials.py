@@ -282,3 +282,54 @@ def test_nora_auth_service_prints_a_credential_once_and_logs_neither(
     assert "<PLATFORM>_BRIDGE_RECOGNISER" in out.err, "where a bridge's own goes"
     logged = " ".join(record.getMessage() for record in caplog.records)
     assert credential[1] not in logged and recogniser[1] not in logged
+
+
+def test_bridged_platforms_auto_register_their_intake_service_and_refuse_missing_or_shared(
+    example_config_path: Path,
+) -> None:
+    sig_cred, sig_rec = issue_service_credential()
+    wa_cred, wa_rec = issue_service_credential()
+    text = example_config_path.read_text(encoding="utf-8")
+    text = text.replace('mode = "direct"', 'mode = "bridge"', 1)
+    text = re.sub(
+        r"(\[platforms\.whatsapp\]\n)(?:[^\[]*)",
+        '\\1enabled = true\nmode = "bridge"\n'
+        'base_url = "http://whatsapp-bridge:18092"\naccount_key = "wa-acct"\n\n',
+        text,
+        count=1,
+    )
+    example_config_path.write_text(text, encoding="utf-8")
+    cfg = load(example_config_path, require_secrets=False)
+    cfg._credentials = {
+        "SIGNAL_BRIDGE_INTAKE_RECOGNISER": sig_rec,
+        "WHATSAPP_BRIDGE_INTAKE_RECOGNISER": wa_rec,
+    }
+    directory = service_directory(cfg)
+    sig_caller = directory.identify(f"Bearer {sig_cred}")
+    wa_caller = directory.identify(f"Bearer {wa_cred}")
+    assert sig_caller is not None and sig_caller.service is not None
+    assert sig_caller.service.kinds == frozenset({"intake.event"})
+    assert sig_caller.service.sources == frozenset({"signal"})
+    assert wa_caller is not None and wa_caller.service is not None
+    assert wa_caller.service.platform_account == "whatsapp:wa-acct"
+    # Shared recogniser between two bridged platforms is refused.
+    cfg._credentials = {
+        "SIGNAL_BRIDGE_INTAKE_RECOGNISER": sig_rec,
+        "WHATSAPP_BRIDGE_INTAKE_RECOGNISER": sig_rec,
+    }
+    with pytest.raises(ValueError, match="share one credential"):
+        service_directory(cfg)
+    # Malformed recogniser is refused.
+    cfg._credentials = {
+        "SIGNAL_BRIDGE_INTAKE_RECOGNISER": sig_rec,
+        "WHATSAPP_BRIDGE_INTAKE_RECOGNISER": "not-a-recogniser",
+    }
+    with pytest.raises(ValueError, match="64 lowercase hex"):
+        service_directory(cfg)
+    # Missing recogniser is caught before startup by `unknown_intake_bridges`.
+    from nora.app.bridge_endpoints import unknown_intake_bridges
+
+    cfg._credentials = {"SIGNAL_BRIDGE_INTAKE_RECOGNISER": sig_rec}
+    assert unknown_intake_bridges(cfg, ("signal", "whatsapp")) == [
+        "WHATSAPP_BRIDGE_INTAKE_RECOGNISER",
+    ]

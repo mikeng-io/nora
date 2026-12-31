@@ -252,7 +252,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
             spawn=background.spawn, owed=SqlOwedReadings(world.engine))
         if custody and media else None)
     runner = WorkRunner(
-        store=bridge, redis=None, ingest=ingest, engagement=engagement,
+        store=bridge, ingest=ingest, engagement=engagement,
         slots=engagement._slots,
         adapters={sink.platform: platform or sink, PORTAL: PortalSurface(
             hold_files=portal_custody(world.engine, blobs=custody and custody.blobs),

@@ -17,7 +17,6 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from .envelope import canonical_digest
 from .intake import IntakeProducer
 from .journal import Journal, JournalError
-from .queue import StreamProducer
 from .service import JournalPublisher
 
 log = logging.getLogger("nora.platform.bridge.clearing")
@@ -38,28 +37,6 @@ BEGUN = "clearing-begun"
 Captured = tuple[int, Mapping[str, Any]]
 #: Of captured lines (place, envelope), the places of those Nora has finished with.
 Finished = Callable[[Sequence[Captured]], Awaitable[Collection[int]]]
-
-
-def _place(entry: str) -> tuple[int, int]:
-    at, _, nth = entry.partition("-")
-    return int(at), int(nth or 0)
-
-
-def is_finished(entry: str | None, given: str, waiting: Collection[str]) -> bool:
-    """Whether Nora has finished with a queue entry: it was given to her, and she keeps it no
-    longer as waiting. One the queue does not know is not."""
-    return entry is not None and _place(entry) <= _place(given) and entry not in waiting
-
-
-def finished_by_queue(producer: StreamProducer) -> Finished:
-    async def finished(lines: Sequence[Captured]) -> Collection[int]:
-        reached = await producer.reached()
-        if reached is None:
-            return ()
-        entries = await producer.entries_of([str(env["source_key"]) for _, env in lines])
-        return {place for (place, _), entry in zip(lines, entries, strict=True)
-                if is_finished(entry, *reached)}
-    return finished
 
 
 def finished_by_intake(publisher: JournalPublisher, store: SqlBridgeStore) -> Finished:
@@ -224,13 +201,10 @@ class Clearing:
 
 def clearing_of(
     *, journal: Journal, journal_path: Path, publisher: JournalPublisher,
-    producer: StreamProducer | IntakeProducer, store: SqlBridgeStore,
+    producer: IntakeProducer, store: SqlBridgeStore,
     folders: Sequence[Path] = (),
 ) -> Clearing:
     """The clearing of a Python bridge. Make it before the bridge captures anything."""
-    if not isinstance(producer, IntakeProducer):
-        return Clearing(journal=journal, journal_path=journal_path, publisher=publisher,
-                        finished=finished_by_queue(producer), folders=folders)
     spool = producer.spool
     return Clearing(
         journal=journal, journal_path=journal_path, publisher=publisher,

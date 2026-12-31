@@ -459,14 +459,8 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
 
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
 
-    # Delivery paths. The base Compose env list carries the native image
-    # mappings; `scripts.secret_delivery.projection` generates the overlay
-    # that delivers configured aliases — the path `computer.scoped.
-    # redis_url_env` is documented to take (nora/config.py: "projected
-    # through the existing secret_delivery mechanism"). A name declared for
-    # the overlay must land in its reader's overlay environment; every other
-    # name is still held to the base list.
-    projection_delivered = {"computer.scoped.redis_url_env", "google_cloud.credentials_env"} | {
+    # Base Compose carries native mappings; `secret_delivery.projection` delivers overlay aliases.
+    projection_delivered = {"google_cloud.credentials_env"} | {
         name for name in found if name.startswith("live_call.")}
     from scripts.secret_delivery import live_call_credentials, projection
     delivery_config = tomllib.loads((ROOT / "config.example.toml").read_text())
@@ -520,7 +514,10 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
         for key, name in sorted(found.items())
         for service in readers(key)
         if name not in passed(service) and key not in work_door_only
-        and not (key == "platforms.telegram.credential_env" and name in with_telegram)
+        and not (
+            key in ("platforms.telegram.credential_env", "platforms.telegram.intake_recogniser_env")
+            and name in with_telegram
+        )
         and not (
             key in projection_delivered and name in overlay_env.get(service, set())
         )

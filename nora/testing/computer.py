@@ -540,6 +540,21 @@ class FakeComputerTaskStore:
     async def enqueue(self, task: ComputerTask) -> ComputerTask:
         return self._save(task)
 
+    async def enqueue_and_try_claim(
+        self, task: ComputerTask, *, now: datetime, queue_if_busy: bool = True,
+    ) -> tuple[ComputerTask, bool]:
+        async with self._scope_locks.setdefault(task.scope, asyncio.Lock()):
+            busy = any(
+                t.scope == task.scope and t.status in ("queued", "running")
+                for t in self.rows.values())
+            if not busy:
+                claimed = self._save(replace(
+                    task, status="running", started_at=now, updated_at=now))
+                return claimed, True
+            if not queue_if_busy:
+                return task, False
+            return self._save(task), False
+
     async def get(self, task_id: UUID) -> ComputerTask | None:
         return self.rows.get(task_id)
 
@@ -591,10 +606,6 @@ class FakeComputerTaskStore:
             task, cancel_requested_at=task.cancel_requested_at or now,
             updated_at=now))
 
-    async def unannounced(self, *, limit: int) -> list[ComputerTask]:
-        return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
-                if t.status == "queued"][:limit]
-
     async def interrupted(self, *, older_than: datetime, limit: int) -> list[ComputerTask]:
         return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
                 if t.status == "running"
@@ -609,7 +620,7 @@ class FakeComputerTaskStore:
                            finished_at=now, updated_at=now))
 
     async def open_for_scope(self, scope: str, *, limit: int) -> list[ComputerTask]:
-        return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
+        return [t for t in sorted(self.rows.values(), key=lambda t: (t.created_at, str(t.id)))
                 if t.scope == scope and t.status in ("queued", "running")][:limit]
 
     async def open_in_rooms(

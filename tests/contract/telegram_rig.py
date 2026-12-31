@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import redis.asyncio as aioredis
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -22,6 +21,7 @@ from nora.domain.models import ConversationTarget
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.serving import bridge_services
 from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
@@ -60,11 +60,11 @@ async def telegram_adapter(
         TelegramBridgeConfig(
             account_key="tg-contract", services=bridge_services(RECOGNISER), bot_token=TOKEN,
             api_base=api_url,
-            port=0, redis_url="redis://127.0.0.1:1", database_url=database_url,
+            port=0, database_url=database_url,
             journal_path=tmp_path / "telegram.jsonl", projection_dir=tmp_path,
-            correlation_key=b"generated-correlation-key", key_version=1),
+            correlation_key=b"generated-correlation-key", key_version=1,
+            intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
         api=BotApi(TOKEN, base_url=api_url),
-        redis_client=aioredis.from_url("redis://127.0.0.1:1"),  # actions never touch Redis
         store=SqlBridgeStore(engine))
     bridge_url = str((await aiohttp_server(bridge.routes())).make_url("")).rstrip("/")
     async with engine.begin() as conn:
@@ -79,5 +79,4 @@ async def telegram_adapter(
     finally:
         await root.close()
         await bridge.close()
-        await bridge.redis.aclose()
         await engine.dispose()

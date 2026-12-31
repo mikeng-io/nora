@@ -312,81 +312,12 @@
     "title": "PartState",
     "type": "string"
    },
-   "QueueInbound": {
-    "description": "The stream not yet taken into the store. Unmeasured values are null, never zero.",
-    "properties": {
-     "pending": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Pending"
-     },
-     "pending_oldest_seconds": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Pending Oldest Seconds"
-     },
-     "state": {
-      "enum": [
-       "ok",
-       "unavailable"
-      ],
-      "title": "State",
-      "type": "string"
-     },
-     "waiting": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Waiting"
-     },
-     "waiting_oldest_seconds": {
-      "anyOf": [
-       {
-        "type": "number"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Waiting Oldest Seconds"
-     }
-    },
-    "required": [
-     "state"
-    ],
-    "title": "QueueInbound",
-    "type": "object"
-   },
    "QueueItem": {
-    "description": "One platform's queue, in two sections measured apart.",
+    "description": "One platform's durable work queue.",
     "properties": {
      "id": {
       "title": "Id",
       "type": "string"
-     },
-     "inbound": {
-      "$ref": "#/components/schemas/QueueInbound"
      },
      "work": {
       "$ref": "#/components/schemas/QueueWork"
@@ -394,14 +325,13 @@
     },
     "required": [
      "id",
-     "inbound",
      "work"
     ],
     "title": "QueueItem",
     "type": "object"
    },
    "QueueWork": {
-    "description": "The durable obligations taken from the stream. Unmeasured values are null, never empty.",
+    "description": "The durable obligations recorded in Postgres. Unmeasured values are null, never empty.",
     "properties": {
      "deferred": {
       "anyOf": [
@@ -3230,7 +3160,7 @@
       "operator": []
      }
     ],
-    "summary": "List each platform's queue, with what came in and what is being worked on.",
+    "summary": "List each bridged platform's durable work queue.",
     "tags": [
      "system"
     ],

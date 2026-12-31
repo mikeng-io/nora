@@ -1,6 +1,6 @@
 """What a span may carry when it leaves the process. A library's says which call it was, how long
 it took and how it ended, never a value that was in it. Nora's own spans lose only what an error
-of the database, Redis or an HTTP client quotes, and those of the model calls pass unchanged. That
+of the database or an HTTP client quotes, and those of the model calls pass unchanged. That
 is for the operator's own collector: `strangers_call` takes the words out of every event."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ _OURS = "nora"
 _DATABASE_ERRORS = ("sqlalchemy.exc.", "asyncpg.exceptions.")
 #: Their text quotes a whole address, credentials included, or a key.
 _ADDRESS_ERRORS = (
-    "aiohttp.client_exceptions.", "aiohttp.http_exceptions.", "redis.exceptions.", "httpx.",
+    "aiohttp.client_exceptions.", "aiohttp.http_exceptions.", "httpx.",
     "httpx2.", "urllib3.exceptions.", "botocore.exceptions.",
 )
 

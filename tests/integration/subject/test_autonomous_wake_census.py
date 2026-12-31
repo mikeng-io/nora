@@ -98,7 +98,7 @@ class _Driver(JourneyDriver):
         """The send's own settled admission: `done`, declined engagement
         — the generated turn records rather than fabricating a reply."""
         ordinal = int(event_id.rsplit("-", 1)[1])
-        incoming = replace(envelope(SimpleNamespace(_account_key="generated"), "g1",
+        incoming = replace(envelope("generated", "g1",
                                     1200 + ordinal, body=body), event_id=event_id)
         event = {"id": event_id, "state": "done", "platform": "signal",
                  "conversation_id": "g1",

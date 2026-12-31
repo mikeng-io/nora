@@ -15,7 +15,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
@@ -36,7 +35,6 @@ from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import BridgeActionRecords
 from nora.platform.bridge.projection import projected_room_unit
-from nora.platform.bridge.queue import StreamProducer, stream_name
 from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
@@ -75,7 +73,6 @@ ACCOUNT_KEY = (
     if BOT_TOKEN
     else os.environ.get("NORA_BRIDGE_ACCOUNT_KEY", "")
 )
-STREAM = stream_name(PLATFORM, ACCOUNT_KEY)
 # Nora may ask for the player and for speech here too, and the audio controllers report to them.
 SERVICES = services_from_env(
     os.environ,
@@ -86,7 +83,7 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL_PATH = Path(os.environ["NORA_BRIDGE_JOURNAL"])
 JOURNAL = Journal(JOURNAL_PATH)
-INTAKE = IntakeSettings.from_env(os.environ)  # None: the queue; both or neither: no start
+INTAKE = IntakeSettings.from_env(os.environ) if BOT_TOKEN else None
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
     Path(os.environ["NORA_BRIDGE_ATTACH_DIR"])
@@ -190,18 +187,11 @@ async def main() -> None:
     hub, manager = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
-    producer: StreamProducer | IntakeProducer = (
-        INTAKE.producer(JOURNAL_PATH) if INTAKE is not None
-        else StreamProducer(aioredis.from_url(os.environ["NORA_REDIS_URL"]), STREAM))
+    if INTAKE is None:
+        raise SystemExit("NORA_BRIDGE_INTAKE_CREDENTIAL is required")
+    producer: IntakeProducer = INTAKE.producer(JOURNAL_PATH)
     metrics = Metrics()
-    # The shared durable halves (nora.platform.bridge.service) — the same
-    # collaborators Signal runs: the ONE journal→stream publisher (capture
-    # never enqueues directly; the head blocks on a Redis failure and
-    # retries without a restart, so a recovered outage can never let a new
-    # event outrun an older journaled one), the capture sink that appends
-    # and wakes it, and the ledger-fenced action service whose executor is
-    # the REAL Discord REST path — SDK send/react/edit/typing semantics
-    # stay behind `DiscordRestActionService`, never reimplemented.
+    # Shared durable halves: journal→intake publisher, capture sink, and ledger-fenced actions.
     publisher = JournalPublisher(
         journal=JOURNAL, producer=producer, metrics=metrics)
     clearing = clearing_of(
@@ -245,6 +235,7 @@ async def main() -> None:
         await end_serving(runner, records)
         with contextlib.suppress(TimeoutError):  # Discord may leave its goodbye unanswered
             await asyncio.wait_for(bridge.close(), timeout=3)
+        await producer.close()
         await engine.dispose()
 
 

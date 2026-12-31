@@ -21,7 +21,6 @@ from opentelemetry.instrumentation.httpx import (
     HTTPX2ClientInstrumentor,
     HTTPXClientInstrumentor,
 )
-from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.instrumentation.urllib import URLLibInstrumentor
 from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
 from opentelemetry.sdk.resources import Resource
@@ -125,7 +124,7 @@ def start_tracing(
     settings: TracingSettings, *, service_name: str, service_version: str, environment: str,
     credentials: Mapping[str, str], strangers_call: bool = False,
 ) -> None:
-    """Trace this process and every Postgres, Redis and aiohttp call it makes, if the settings say
+    """Trace this process and every Postgres and aiohttp call it makes, if the settings say
     so. `strangers_call` is for a process anyone may call. A fault costs the traces, never the
     process."""
     # First, and with tracing off too: an answer can name the trace its request is in.
@@ -171,7 +170,6 @@ def _instrument_the_libraries(provider: TracerProvider) -> None:
     """Raise when a library's version is refused: it would else be left untraced in silence."""
     # SQLAlchemy's own instrumentor refuses SQLAlchemy 2.1, so Postgres is traced at its driver.
     AsyncPGInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
-    RedisInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
     # Only aiohttp marks a call as going to Nora's own service, so these send no trace context.
     for other in (HTTPXClientInstrumentor, HTTPX2ClientInstrumentor, URLLibInstrumentor,
                   URLLib3Instrumentor):

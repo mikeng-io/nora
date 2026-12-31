@@ -233,8 +233,19 @@ func (p *Part) healthParts() []healthPart {
 		}
 		return healthPart{ID: id, State: outcomeUnavailable, Reason: &reason}
 	}
+	handOver := healthPart{ID: "hand-over", State: "ok"}
+	if p.HandOver != nil {
+		ho := p.HandOver()
+		handOver.SetAside = ho.SetAside
+		handOver.SetAsideOldestSeconds = ho.SetAsideOldestSeconds
+		if ho.IntakeRefused != "" {
+			reason := ho.IntakeRefused
+			handOver.State = "degraded"
+			handOver.Reason = &reason
+		}
+	}
 	return []healthPart{
-		part("capture", capture), part("hand-over", ""), part("session", session), part("sign-in", signIn),
+		part("capture", capture), handOver, part("session", session), part("sign-in", signIn),
 	}
 }
 

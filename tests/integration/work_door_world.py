@@ -1,5 +1,5 @@
 """Nora as `nora work-door` composes her, over real Postgres: Telegram behind a stand-in bridge
-that keeps what she sends, no other platform and no Redis address. Generated placeholders."""
+that keeps what she sends and no other platform. Generated placeholders."""
 
 from __future__ import annotations
 

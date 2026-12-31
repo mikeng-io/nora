@@ -207,7 +207,7 @@ test('a room WhatsApp does not know is nothing found; a WhatsApp that fails is u
 });
 
 test('a short drop is not what a person must mend, and a lost sign-in or a broken journal is', () => {
-  const well = { signedIn: true, connected: true, broken: false, unknown: null, stale: false, queue: true };
+  const well = { signedIn: true, connected: true, broken: false, unknown: null, stale: false, handOver: {} };
   const said = (more) => healthParts({ ...well, ...more }).filter(({ state }) => state !== 'ok').map(({ id, reason }) => `${id}: ${reason}`);
   assert.deepEqual(said({}), []);
   for (const more of [{}, { unknown: 'list_unreadable' }, { stale: true }]) {
@@ -216,12 +216,21 @@ test('a short drop is not what a person must mend, and a lost sign-in or a broke
   assert.deepEqual(said({ signedIn: false, connected: false }), ['session: signed_out', 'sign-in: signed_out']);
   assert.deepEqual(said({ connected: false, broken: true }), ['session: reconnecting', 'capture: journal_broken']);
   assert.deepEqual(said({ unknown: 'list_unreadable' }), ['capture: list_unreadable']);
-  assert.deepEqual(said({ stale: true, queue: false }), ['capture: list_stale', 'hand-over: queue_unreachable']);
+  assert.deepEqual(
+    said({ stale: true, handOver: { intake_refused: 'not_signed_in', set_aside: 2, set_aside_oldest_seconds: 12.5 } }),
+    ['capture: list_stale', 'hand-over: not_signed_in'],
+  );
+  const handOverPart = healthParts({
+    ...well, handOver: { intake_refused: 'not_signed_in', set_aside: 2, set_aside_oldest_seconds: 12.5 },
+  }).find(({ id }) => id === 'hand-over');
+  assert.equal(handOverPart.state, 'degraded');
+  assert.equal(handOverPart.set_aside, 2);
+  assert.equal(handOverPart.set_aside_oldest_seconds, 12.5);
 });
 
 test('one that was never linked says it is not set up, and no fault besides', () => {
   const said = healthParts({ setUp: false, signedIn: false, connected: false, broken: false,
-    unknown: 'list_unreadable', stale: true, queue: true });
+    unknown: 'list_unreadable', stale: true, handOver: {} });
   assert.deepEqual(said.map(({ state, reason }) => [state, reason]), [['unavailable', 'not_set_up'],
     ['unavailable', 'not_set_up'], ['ok', null], ['ok', null]]);
 });

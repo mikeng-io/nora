@@ -1,4 +1,4 @@
-"""Two agents beside the first on one PostgreSQL, one Redis and one object store, each server as
+"""Two agents beside the first on one PostgreSQL and one object store, each server as
 `docker-compose.yml` starts it: what one agent holds opens for its own logins and for nobody
 else's, and deleting one takes nothing of another
 (docs/adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md)."""
@@ -17,8 +17,8 @@ import yaml
 from testcontainers.core.container import DockerContainer
 
 from scripts.ci_images import image_for_ci
-from scripts.instance import model, queue
-from scripts.instance.docker import StepError, docker
+from scripts.instance import model
+from scripts.instance.docker import StepError
 from scripts.instance.objects import Objects
 from scripts.instance.postgres import (
     NORA_CONNECTIONS,
@@ -29,12 +29,10 @@ from scripts.instance.postgres import (
     owner,
     reader,
 )
-from scripts.instance.queue import ROLES, Queue
 from scripts.instance.record import Agent, Installation, RefusedError
 from tests.conftest import PG_IMAGE, RUSTFS_IMAGE
 
 COMPOSE = Path(__file__).resolve().parents[2] / "docker-compose.yml"
-REDIS_ENV = {f"NORA_REDIS_{role.upper()}_PASSWORD": f"of-the-first-{role}" for role in ROLES}
 
 
 def _agent(home: Installation, name: str, number: int = 0) -> Agent:
@@ -58,15 +56,9 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Installation]:
     root = tmp_path_factory.mktemp("host")
     made = Installation(root=root, project=f"apart{secrets.token_hex(4)}", compose=COMPOSE,
                         control=root / "control")
-    redis = yaml.safe_load(COMPOSE.read_text())["services"]["redis"]
-    # As Compose reads it once `.env` has the line.
-    start = re.sub(rf"\$\{{{queue.SWITCH}:\+(.*?;) \}} &&\}}", r"\1 } &&", redis["entrypoint"][-1])
-    assert start != redis["entrypoint"][-1]
     servers = [
         _server(made, "db", PG_IMAGE, ("/var/lib/postgresql", "size=1g"), {
             "POSTGRES_USER": "nora", "POSTGRES_DB": "nora", "POSTGRES_PASSWORD": "of-the-server"}),
-        _server(made, "redis", redis["image"], ("/run/acl", "size=1m"), REDIS_ENV,
-                entrypoint=["sh", "-c", start.replace("$$", "$")]),
         _server(made, "rustfs", RUSTFS_IMAGE, ("/data", "uid=10001,gid=10001"), {
             "RUSTFS_ROOT_USER": "rootuser", "RUSTFS_ROOT_PASSWORD": "rootpass1"}),
     ]
@@ -74,11 +66,6 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Installation]:
         for one in servers:
             one.start()
         _until(lambda: Postgres(made).run("SELECT 1", database="nora"))
-        assert not Queue(made).shared()
-        Queue(made).make_keeper()
-        docker("restart", Queue(made).container, step="restart Redis")
-        _until(lambda: Queue(made).shared() and Queue(made).opens(
-            "nq-inspector", REDIS_ENV["NORA_REDIS_INSPECTOR_PASSWORD"], "nq:probe"))
         _until(lambda: Objects(made).there("nora-media") in (True, False))
         yield made
     finally:
@@ -338,63 +325,6 @@ def test_deleting_one_takes_what_its_record_names_and_carries_its_name(home, pai
     assert {"nora_main", "nora_tim_two_owner", "monitor"} <= set(left.split())
     assert postgres.opens(owner(pair["tim-two"][0]), pair["tim-two"][1]["nora_tim_two_owner"],
                           "nora_tim_two")
-
-
-# --- Redis ---
-
-
-def _allow(home: Installation, agent: Agent) -> dict[str, str]:
-    passwords = {role: new_password() for role in ROLES}
-    start = yaml.safe_load(COMPOSE.read_text())["services"]["redis"]["entrypoint"][-1]
-    Queue(home).allow(agent, passwords, start)
-    return passwords
-
-
-def test_an_agents_users_reach_the_keys_of_its_own_queue_and_no_other(home, pair):
-    shared = Queue(home)
-    users = {"nq": {role: REDIS_ENV[f"NORA_REDIS_{role.upper()}_PASSWORD"] for role in ROLES},
-             **{agent.queue: _allow(home, agent) for agent, _ in pair.values()}}
-    for mine, passwords in users.items():
-        reached = {(role, theirs) for role, password in passwords.items() for theirs in users
-                   if shared.opens(f"{mine}-{role}", password, f"{theirs}:probe")}
-        assert reached == {("producer", mine), ("inspector", mine)}, mine  # a consumer has no GET
-
-
-def test_forgetting_one_queue_leaves_every_other_and_shuts_its_users_out(home, pair):
-    shared = Queue(home)
-    [gone, kept] = [_agent(home, "gone", 2), pair["tim"][0]]
-    passwords, _ = _allow(home, gone), _allow(home, kept)
-
-    def put(prefix: str, user: str, password: str) -> None:
-        docker("exec", "-e", "REDISCLI_AUTH", shared.container, "redis-cli", "--user", user,
-               "--no-auth-warning", "SET", f"{prefix}:src:x", "1", step="write",
-               env={"REDISCLI_AUTH": password})
-
-    put("nq", "nq-producer", REDIS_ENV["NORA_REDIS_PRODUCER_PASSWORD"])
-    put(gone.queue, f"{gone.queue}-producer", passwords["producer"])
-    assert shared.count(gone) == 1
-    shared.forget(gone)
-    (gone.folder / "instance.json").unlink()
-    assert shared.count(gone) == 0
-    assert not shared.opens(f"{gone.queue}-producer", passwords["producer"], f"{gone.queue}:src:x")
-    said = docker("exec", "-e", "REDISCLI_AUTH", shared.container, "redis-cli", "--user",
-                  "nq-producer", "--no-auth-warning", "GET", "nq:src:x", step="read",
-                  env={"REDISCLI_AUTH": REDIS_ENV["NORA_REDIS_PRODUCER_PASSWORD"]})
-    assert said.strip() == "1"
-
-
-def test_users_that_redis_refuses_are_gone_at_once_and_it_starts_again_with_the_rest(home, pair):
-    shared, tim, bad = Queue(home), pair["tim"][0], _agent(home, "bad", 3)
-    passwords = _allow(home, tim)
-    try:
-        with pytest.raises(StepError, match="did not take"):
-            shared._load(bad, "user nq-bad-producer on +nosuchcommand\n")
-        docker("restart", shared.container, step="restart Redis")
-        _until(shared.shared)
-        assert shared.opens(f"{tim.queue}-producer", passwords["producer"], f"{tim.queue}:probe")
-        assert "bad" not in docker("exec", shared.container, "ls", "/data/agents", step="look")
-    finally:
-        (bad.folder / "instance.json").unlink()
 
 
 # --- the object store ---

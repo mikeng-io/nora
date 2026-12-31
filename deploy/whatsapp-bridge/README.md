@@ -4,7 +4,7 @@ This Node process alone holds Nora's WhatsApp session, through Baileys. How What
 Nora is in [its design](../../docs/design/platform/whatsapp.md); pairing and failures are in the
 [runbook](../../docs/operations/runbook.md#4b-whatsapp-whatsapp-bridge).
 
-What people write is journaled, then put in the Redis stream `nq:in:whatsapp:<account key>`. What
+What people write is journaled, then posted to Nora's private door at `POST /v1/intake/operations`. What
 Nora sends and reads goes through the bridge's own part of [her API](../../docs/design/api/README.md):
 
 | address | is |
@@ -25,7 +25,8 @@ it pairs. Compose sets all of these. Without one that is required the bridge doe
 | variable | is |
 |---|---|
 | `NORA_BRIDGE_JOURNAL` | required: the journal's file |
-| `NORA_REDIS_URL` | required: the queue |
+| `NORA_BRIDGE_INTAKE_URL` | required: Nora's private door base URL (`http://nora:9110`) |
+| `NORA_BRIDGE_INTAKE_CREDENTIAL` | required: service credential Nora recognises for `intake.event` |
 | `NORA_BRIDGE_CORRELATION_KEY`, `NORA_BRIDGE_CORRELATION_KEY_VERSION` | the first required: the hex key event ids are made with |
 | `NORA_BRIDGE_ACCOUNT_KEY` | `account_key` of `[platforms.whatsapp]`. Required once a session is here: empty is then refused |
 | `NORA_BRIDGE_RECOGNISER` | what recognises Nora's credential, as `nora auth service` prints it. Without it the bridge captures and is not ready; with one that is malformed it does not start |

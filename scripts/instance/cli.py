@@ -21,7 +21,6 @@ from . import files, model, neighbours, prepare
 from .docker import StepError, docker, inspect, named, server
 from .objects import Objects
 from .postgres import Postgres
-from .queue import Queue
 from .record import (
     FOLDER,
     LABEL,
@@ -98,7 +97,7 @@ def prepare_first(home: Installation, args: argparse.Namespace) -> int:
         if not (left := prepare.missing(home)):
             print("Everything is ready for another agent.")
             return 0
-        print(f"Still to do: {'; '.join(left)}. PostgreSQL, Redis or what is named here may "
+        print(f"Still to do: {'; '.join(left)}. PostgreSQL or what is named here may "
               "start anew for it.", flush=True)
     else:
         prepare.refuse(home, release)
@@ -179,7 +178,7 @@ def build(agent: Agent, release: Release, called: str) -> None:
     kept = files.make_secrets(agent, release.image)
     files.make_folders(agent, release.image)
     files.write_settings(agent, files.make_master_key(agent, release.image), called)
-    print("Making its databases, its part of the queue and its bucket", flush=True)
+    print("Making its databases and its bucket", flush=True)
     postgres = Postgres(agent.home)
     postgres.make(agent, files.login_passwords(kept, agent))
     Objects(agent.home).make_for(agent, kept["NORA_FILES_PASSWORD"])
@@ -207,7 +206,7 @@ def try_the_others(agent: Agent) -> None:
     other agent's part with this one's own logins. One that opens stops the command before
     anybody gets a link."""
     home, kept = agent.home, files.secrets_of(agent)
-    postgres, objects, queue = Postgres(home), Objects(home), Queue(home)
+    postgres, objects = Postgres(home), Objects(home)
     postgres.refuse_guests()
     others = [one for one in home.agents() if one.name != agent.name]
     databases = {"nora", "postgres", *(one.database for one in others)}
@@ -220,11 +219,6 @@ def try_the_others(agent: Agent) -> None:
         if objects.there(bucket) and objects.opens(
                 kept["NORA_FILES_USER"], kept["NORA_FILES_PASSWORD"], bucket):
             opened.append(f"its user opens the bucket {bucket}")
-    for prefix in ["nq", *(one.queue for one in others)]:
-        for role in ("consumer", "producer", "inspector"):
-            if queue.opens(f"{agent.queue}-{role}", kept[f"NORA_REDIS_{role.upper()}_PASSWORD"],
-                           f"{prefix}:probe"):
-                opened.append(f"its {role} opens {prefix}: in the queue")
     if opened:
         raise StepError(f"{agent.name} is not closed off, so nobody gets a link: "
                         f"{'; '.join(opened)}")
@@ -385,14 +379,12 @@ def delete(home: Installation, args: argparse.Namespace) -> int:
     agent = home.agent(args.name)
     if agent.step == "up" and state(agent) != "stopped":
         raise RefusedError(f"{agent.name} runs: `nora instance stop {agent.name}` first")
-    postgres, objects, queue = Postgres(home), Objects(home), Queue(home)
+    postgres, objects = Postgres(home), Objects(home)
     print(f"This deletes all that {agent.name} holds, for good. Nothing of it is backed up here:")
     for name, size in postgres.sizes(agent).items():
         print(f"  database {name}, {size}")
     if f"bucket {agent.bucket}" in agent.made:
         print(f"  bucket {agent.bucket} with {objects.count(agent.bucket)} files")
-    if f"queue {agent.queue}" in agent.made:
-        print(f"  {queue.count(agent)} keys in Redis")
     print(f"  the folder {agent.folder} with its settings, its sessions at chat platforms and its "
           "master key")
     if args.confirm != agent.name:
@@ -402,7 +394,6 @@ def delete(home: Installation, args: argparse.Namespace) -> int:
             raise RefusedError("nothing was deleted")
     stop(agent)
     postgres.drop(agent)
-    queue.forget(agent)
     objects.forget(agent)
     for name in named("volume", f"label={LABEL}={agent.project}"):
         docker("volume", "rm", name, step="delete a volume")

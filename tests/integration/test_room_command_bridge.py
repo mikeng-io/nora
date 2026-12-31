@@ -18,7 +18,7 @@ from tests.integration.test_bridge_queue import bridge as bridge
 
 
 async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
-        bridge, redis_client, harness_factory):
+        bridge, harness_factory):
     """Exactly-once on the real seam: the worker's `finally` is the ONE
     release for the slot it `try_acquire`d. A stage release on top of it
     pops a second queued turn and runs two follow-ups overlapped — the
@@ -53,12 +53,11 @@ async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
         # Two queued tags arrive back to back — the debounce window would
         # shed the second; this test is about the slot, not the limiter.
         debounce=0)
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("!!!member register", 1014,
                     mentions=frozenset({"+00000000009"}))
-    await _register_event(store, redis_client, stream, env)
-    runner = _runner(store, redis_client, harness,
-                     room_command=management.is_command)
+    await _register_event(store, env)
+    runner = _runner(store, harness, room_command=management.is_command)
     await runner._execute(await store.claim_next(owner="w-test", lease_seconds=60))
     turn = await _claim_kind(store, "turn")
     assert turn is not None and turn.payload["occasion"] == "room_command"

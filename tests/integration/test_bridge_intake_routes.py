@@ -56,7 +56,7 @@ def _load(relative: str) -> ModuleType:
 
 
 SIGNAL = _load("deploy/signal-bridge/wrapper.py")
-_ROUTES = {"NORA_REDIS_URL", "NORA_BRIDGE_INTAKE_URL", "NORA_BRIDGE_INTAKE_CREDENTIAL"}
+_ROUTES = {"NORA_BRIDGE_INTAKE_URL", "NORA_BRIDGE_INTAKE_CREDENTIAL"}
 
 
 def _env(tmp_path: Path, **route: str) -> dict[str, str]:
@@ -69,10 +69,10 @@ def _env(tmp_path: Path, **route: str) -> dict[str, str]:
     }
 
 
-def _settings_read_by(bridge: str, env: dict[str, str], monkeypatch) -> IntakeSettings | None:
+def _settings_read_by(bridge: str, env: dict[str, str], monkeypatch) -> IntakeSettings:
     """What the bridge's own entry reads from this environment when it starts."""
     if bridge == "telegram":
-        intake: IntakeSettings | None = _load(
+        intake: IntakeSettings = _load(
             "deploy/telegram-bridge/entry.py").config_from_env(env).intake
         return intake
     for name in _ROUTES:
@@ -85,25 +85,23 @@ def _settings_read_by(bridge: str, env: dict[str, str], monkeypatch) -> IntakeSe
 
 
 @pytest.mark.parametrize("bridge", BRIDGES)
-def test_each_bridge_hands_over_by_the_route_its_settings_name(bridge, tmp_path, monkeypatch):
-    queue = _settings_read_by(bridge, _env(tmp_path, NORA_REDIS_URL="redis://r"), monkeypatch)
+def test_each_bridge_reads_its_intake_settings(bridge, tmp_path, monkeypatch):
     intake = _settings_read_by(bridge, _env(
         tmp_path, NORA_BRIDGE_INTAKE_URL="http://nora.invalid",
         NORA_BRIDGE_INTAKE_CREDENTIAL="generated"), monkeypatch)
-    assert queue is None
     assert intake == IntakeSettings("http://nora.invalid", "generated")
 
 
 @pytest.mark.parametrize("bridge", BRIDGES)
 @pytest.mark.parametrize("route", [
     {},
-    {"NORA_REDIS_URL": "redis://r", "NORA_BRIDGE_INTAKE_URL": "http://nora.invalid",
-     "NORA_BRIDGE_INTAKE_CREDENTIAL": "generated"},
-], ids=["neither", "both"])
-def test_each_bridge_set_to_both_routes_or_neither_refuses_to_start(
+    {"NORA_BRIDGE_INTAKE_URL": "http://nora.invalid"},
+    {"NORA_BRIDGE_INTAKE_CREDENTIAL": "generated"},
+], ids=["neither", "url only", "credential only"])
+def test_each_bridge_missing_intake_settings_refuses_to_start(
     bridge, route, tmp_path, monkeypatch,
 ):
-    with pytest.raises(SystemExit, match="exactly one"):
+    with pytest.raises(SystemExit):
         _settings_read_by(bridge, _env(tmp_path, **route), monkeypatch)
 
 
@@ -136,10 +134,10 @@ def _envelope(platform: str, n: int) -> Envelope:
             sender_id="300", sender_name=None, timestamp=n, body=f"line {n}", raw={})))
 
 
-def _telegram_config(tmp_path: Path, intake: IntakeSettings | None) -> TelegramBridgeConfig:
+def _telegram_config(tmp_path: Path, intake: IntakeSettings) -> TelegramBridgeConfig:
     return TelegramBridgeConfig(
         account_key=ACCOUNT, services=Services(), bot_token=TOKEN,
-        api_base="http://telegram.invalid", port=0, redis_url="", database_url="",
+        api_base="http://telegram.invalid", port=0, database_url="",
         journal_path=tmp_path / "telegram.jsonl", projection_dir=tmp_path / "proj",
         correlation_key=b"generated-key", key_version=1, intake=intake)
 
@@ -176,14 +174,14 @@ def _build(bridge: str, intake: IntakeSettings, tmp_path: Path, store: SqlBridge
     if bridge == "signal":
         cfg = SIGNAL.BridgeConfig(
             account_key=ACCOUNT, services=Services(), signal_http="http://signal.invalid",
-            signal_account="+00000000001", port=0, redis_url="", database_url="",
+            signal_account="+00000000001", port=0, database_url="",
             journal_path=tmp_path / "journal.log", attach_dir=tmp_path / "attach",
             projection_dir=tmp_path / "proj", correlation_key=b"generated-key",
             key_version=1, intake=intake)
-        signal = SIGNAL.Bridge(cfg, store=store, redis_client=None)
+        signal = SIGNAL.Bridge(cfg, store=store)
         return signal._sink, signal.replay_journal, signal.producer, signal.stop_replay
     telegram = TelegramBridge(_telegram_config(tmp_path, intake), api=BotApi(TOKEN),
-                              redis_client=None, store=store)
+                              store=store)
     return telegram._sink, telegram.publish, telegram.producer, telegram.close
 
 
@@ -219,7 +217,7 @@ async def test_telegram_confirms_only_journaled_updates_and_captures_while_nora_
     api = str((await aiohttp_server(fake.app())).make_url("")).rstrip("/")
     held = IntakeSettings(door.url, issue_service_credential()[0])
     bridge = TelegramBridge(_telegram_config(tmp_path, held), api=BotApi(TOKEN, base_url=api),
-                            redis_client=None, store=door.store)
+                            store=door.store)
     user = {"id": SENDER, "is_bot": False, "first_name": "Ash"}
     last = 0
     for n in (1, 2):

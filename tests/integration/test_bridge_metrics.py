@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-import redis.asyncio as aioredis
 from aiohttp.test_utils import TestClient, TestServer
 from prometheus_client.parser import text_string_to_metric_families
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -13,7 +12,6 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal
-from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import JournalCaptureSink, JournalPublisher
 from nora.platform.discord.bridge_app import DiscordBridge
 from nora.subject.platform_bridge import StandInBridge
@@ -30,22 +28,21 @@ async def producer(platform, tmp_path, monkeypatch, *, metrics):
         "NORA_BRIDGE_ATTACH_DIR": str(tmp_path / "attachments"),
         "NORA_BRIDGE_PROJECTION_DIR": str(tmp_path / "projection"),
         "SIGNAL_ACCOUNT": "generated-signal-account",
-        "NORA_REDIS_URL": "redis://127.0.0.1:9/0",
+        "NORA_BRIDGE_INTAKE_URL": "http://127.0.0.1:9",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL": "generated-intake-cred",
         "DATABASE_URL": "postgresql+asyncpg://127.0.0.1:9/generated",
     }
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     cfg = wrapper.BridgeConfig.from_env()
-    redis = aioredis.from_url(cfg.redis_url)
     engine = create_async_engine(cfg.database_url)
     if platform == "signal":
-        bridge = wrapper.Bridge(
-            cfg, store=SqlBridgeStore(engine), redis_client=redis, metrics=metrics)
+        bridge = wrapper.Bridge(cfg, store=SqlBridgeStore(engine), metrics=metrics)
         sink = bridge._sink
     else:
         journal = Journal(cfg.journal_path)
         publisher = JournalPublisher(
-            journal=journal, producer=StreamProducer(redis, cfg.stream), metrics=metrics)
+            journal=journal, producer=cfg.intake.producer(cfg.journal_path), metrics=metrics)
         sink = JournalCaptureSink(journal=journal, publisher=publisher, metrics=metrics)
         bridge = DiscordBridge(
             services=Services(), account_key=cfg.account_key,
@@ -59,7 +56,6 @@ async def producer(platform, tmp_path, monkeypatch, *, metrics):
     finally:
         await client.close()
         await engine.dispose()
-        await redis.aclose()
 
 
 def captured_count(text, platform):

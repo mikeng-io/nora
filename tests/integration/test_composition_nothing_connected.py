@@ -45,7 +45,7 @@ async def test_a_platform_on_record_as_up_is_signed_out_when_its_bridge_waits(
     bridge = await aiohttp_server(
         not_set_up_part("telegram", services=bridge_services(recogniser)))
     monkeypatch.setenv("TELEGRAM_BRIDGE_CREDENTIAL", credential)
-    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
+    monkeypatch.setenv("TELEGRAM_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
     on = override_config(cfg, {
         "platforms.signal.enabled": False, "platforms.telegram.enabled": True,
         "platforms.telegram.base_url": str(bridge.make_url("")).rstrip("/")})
