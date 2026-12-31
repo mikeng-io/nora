@@ -142,10 +142,10 @@ class _FakeRefresher:
         return self._ok
 
 
-async def _record(store, *, person, ts, address=None):
+async def _record(store, *, person, ts, address=None, is_driving=None):
     await store.record_fix(fix=PresenceFix(
         circle_id=CIRCLE_ID, person_id=person, ts=ts, lat=22.44, lng=114.02,
-        wire_state=WireState.LIVE, recorded_at=ts, address=address,
+        wire_state=WireState.LIVE, recorded_at=ts, address=address, is_driving=is_driving,
     ))
 
 
@@ -192,6 +192,19 @@ async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
     assert out["status"] == "ok"
     assert out["age_seconds"] == 0                        # the LIVE fix, not the 20-min-old one
     assert "address" not in out
+
+
+@pytest.mark.parametrize(("age_ms", "driving", "asks"), [
+    (2 * 60_000, False, False), (4 * 60_000, False, True), (2 * 60_000, True, True)])
+async def test_the_phone_is_asked_unless_somebody_still_was_seen_minutes_ago(
+    persons, store, age_ms, driving, asks):
+    """An unanswered ping costs the whole wait, so a fix this young answers by itself."""
+    await _record(store, person="miles_novak", ts=NOW - age_ms, is_driving=driving)
+    refresher = _FakeRefresher(ok=False)
+    w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
+    out = await w.locate("Miles", now_ms=NOW)
+    assert refresher.calls == (["miles_novak"] if asks else [])
+    assert (out["status"], out["age_seconds"]) == ("ok", age_ms // 1000)
 
 
 async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(persons, store):

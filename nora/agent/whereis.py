@@ -82,12 +82,21 @@ _SPEED_FLOOR_KMH = 3.0
 # Life360 reports even stationary phones about every 30 minutes. After 45 minutes report only a last
 # known position.
 STALE_AFTER_MS = 45 * 60_000
+
+# A phone that does not answer a ping costs the whole wait. Somebody who is not driving is still
+# about where a fix this young says, and the answer gives its age.
+_FRESH_MS = 3 * 60_000
 _TZ = ZoneInfo("Asia/Hong_Kong")
 
 
 def recorded_iso(ts_ms: int) -> str:
     """Render RFC 3339 in household time so the model need not convert epoch milliseconds."""
     return datetime.fromtimestamp(ts_ms / 1000, tz=_TZ).isoformat(timespec="seconds")
+
+
+def _fresh(fix: PresenceFix | None, now: int) -> bool:
+    """Whether a stored fix answers without asking the phone."""
+    return fix is not None and not fix.is_driving and 0 <= now - fix.ts <= _FRESH_MS
 
 
 def movement_view(
@@ -259,6 +268,16 @@ class Whereis:
     def _bound(self, now: int) -> dict[str, int]:
         return {"as_of_ms": now} if self._as_of else {}
 
+    async def _latest(self, ref: PersonRef, now: int) -> PresenceFix | None:
+        try:
+            return await self._presence.latest_fix(
+                circle_id=self._circle.circle_id, person_id=ref.person_id, **self._bound(now),
+            )
+        except Exception:
+            # A failed read cannot establish an empty position.
+            log.exception("whereis read failed for %s", ref.person_id)
+            return None
+
     async def locate(self, person: str, *, now_ms: int | None = None) -> dict[str, Any]:
         """Return a recorded position with age or an explicit reason it cannot be disclosed. Contain
         reader failures."""
@@ -300,17 +319,11 @@ class Whereis:
             return self._unlocated(ref)  # as of somebody without any position
         # Refresh only after disclosure and subject checks so an unauthorized query cannot trigger a
         # ping. Read the store afterward to include any new fix.
+        fix = await self._latest(ref, now)
         refreshed = False
-        if self._refresher is not None:
+        if self._refresher is not None and not _fresh(fix, now):
             refreshed = await self._refresher.refresh(person_id=ref.person_id)
-        try:
-            fix = await self._presence.latest_fix(
-                circle_id=self._circle.circle_id, person_id=ref.person_id, **self._bound(now),
-            )
-        except Exception:
-            # A failed read cannot establish an empty position.
-            log.exception("whereis read failed for %s", ref.person_id)
-            fix = None
+            fix = await self._latest(ref, now) or fix
         if fix is None:
             return self._unlocated(ref)
         note_whereabouts(ref.person_id)
