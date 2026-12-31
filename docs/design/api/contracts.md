@@ -190,6 +190,10 @@ holds each one's shape.
   *Links* are the link requests still open between an account of the caller's and
   another: each holder sees both accounts as they are [shown](../identity/linking.md#in-the-portal),
   what the link would do, who has approved and until when. Nobody else is told there is one.
+- *Register* makes an identity of its own of one account that a room's member list shows, for whoever
+  manages members in that room. An account that is not on that list reads as none, also where Nora knows it from elsewhere.
+- *Suspend* is the [operator's at the host](../identity/access.md#scoped-authority) alone, on the private door: no
+  statement gives it to anybody, and the public door does not know the kind.
 - *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
   *retract* takes back what somebody wrote of it, a management action included. Once an
   allow was taken back, the answer names each asked action that something still allows, and

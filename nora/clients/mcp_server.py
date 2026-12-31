@@ -10,19 +10,28 @@ import json
 import os
 import sys
 import threading
-import urllib.parse
+import webbrowser
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from typing import Any, BinaryIO, TextIO, TypeGuard
 
 from .contract import MCP_CALLER
-from .engine import INVALID_ADDRESS, Answer, CallError, Engine, new_operation_id
+from .engine import (
+    INVALID_ADDRESS,
+    Answer,
+    CallError,
+    Engine,
+    TokenSource,
+    new_operation_id,
+)
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_WRONG_USE
-from .mcp_tools import Tool, tools_of
+from .issuer import origin_of
+from .mcp_login import CLIENT_NAME, MCP_SIGN_INS, SavedGrant, no_sign_in, run_mcp_login
+from .mcp_tools import Tool, granted_contract, tools_of
 from .output import printable
 from .strict_json import parse_json
-from .transport import validated_origin
+from .transport import may_be_called
 
 TOKEN_ENV = "NORA_MCP_TOKEN"  # noqa: S105 — the name of a variable, not a credential
 _OPERATOR_TOKEN_ENV = "NORA_OPERATOR_TOKEN"  # noqa: S105 — as above
@@ -34,7 +43,6 @@ MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 _CALLS_AT_ONCE = 4
 #: Calls that may wait for one of those to end; a client that sends more is told so.
 MAX_WAITING_CALLS = 64
-_THIS_DEVICE = frozenset({"127.0.0.1", "localhost", "::1"})
 _PARSE_ERROR, _INVALID_REQUEST, _NO_METHOD, _INVALID_PARAMS, _FAILED = (
     -32700, -32600, -32601, -32602, -32603)
 _INSTRUCTIONS = (
@@ -51,13 +59,6 @@ class _ProtocolError(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code, self.message = code, message
-
-
-def may_be_called(url: str) -> bool:
-    """Whether a grant may be sent to `url`: over TLS, or to this very device."""
-    if (origin := validated_origin(url)) is None:
-        return False
-    return origin[0] == "https" or urllib.parse.urlsplit(url).hostname in _THIS_DEVICE
 
 
 class _Calls:
@@ -186,12 +187,7 @@ class McpServer:
                 "instructions": _INSTRUCTIONS}
 
     def _tools(self, *, again: bool = False) -> dict[str, Tool]:
-        contract = self._engine.contract(again=again)
-        if contract.tells_of_others:
-            # Such a credential reads what an outside model may not, and the door would let it.
-            raise CallError("denied", "the credential is no MCP grant: Nora opens more to it than "
-                                      "an MCP client may reach; connect with an MCP grant")
-        return tools_of(contract)
+        return tools_of(granted_contract(self._engine, again=again))
 
     def _list(self, _params: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -267,48 +263,105 @@ def _error(identity: Any, code: int, message: str) -> dict[str, Any]:
 
 
 def run_mcp(
-    *, url: str, token_env: str = TOKEN_ENV, environ: Mapping[str, str] | None = None,
-    stdin: BinaryIO | None = None, stdout: BinaryIO | None = None, stderr: TextIO | None = None,
+    *, url: str | None = None, instance: str | None = None, token_env: str | None = None,
+    environ: Mapping[str, str] | None = None, stdin: BinaryIO | None = None,
+    stdout: BinaryIO | None = None, stderr: TextIO | None = None,
 ) -> int:
-    """Serve MCP on standard input and output until the client closes it. The grant is read from
-    the variable `token_env` names, and standard output holds messages of the protocol alone."""
+    """Serve MCP on standard input and output until the client closes it, for the server `url` or
+    the one whose MCP sign-in is kept as `instance`. The grant is the token in the variable
+    `token_env` names, else, where none is named, `NORA_MCP_TOKEN`'s or the kept sign-in's."""
     err = sys.stderr if stderr is None else stderr
     variables = os.environ if environ is None else environ
+    if instance is not None:
+        url = MCP_SIGN_INS.by_name().get(instance)
+        if url is None:
+            err.write(f"wrong use: no MCP sign-in is kept as {instance!r}\n")
+            return EXIT_WRONG_USE
+    if url is None:
+        err.write("wrong use: pass --url or --instance\n")
+        return EXIT_WRONG_USE
     if not may_be_called(url):
         err.write(f"wrong use: {INVALID_ADDRESS}; it must be https, or http on this device\n")
         return EXIT_WRONG_USE
-    token = variables.get(token_env, "").strip()
-    if token_env == _OPERATOR_TOKEN_ENV or (
-            token and token == variables.get(_OPERATOR_TOKEN_ENV, "").strip()):
+    operator = variables.get(_OPERATOR_TOKEN_ENV, "").strip()
+    token: str | TokenSource = variables.get(token_env or TOKEN_ENV, "").strip()
+    if token_env == _OPERATOR_TOKEN_ENV or (token and token == operator):
         err.write("wrong use: the operator credential is never given to an outside model; "
                   "connect with a person's MCP grant\n")
         return EXIT_WRONG_USE
-    if not token:  # the name is not repeated: a credential may have been given in its place
-        err.write("not signed in: the variable that --token-env names is unset or empty "
-                  f"(default {TOKEN_ENV}); put the MCP grant's token in it\n")
+    held = "the grant this process was given"
+    if not token and token_env is not None:
+        # The name is not repeated: a credential may have been given in its place.
+        err.write("not signed in: the variable that --token-env names is unset or empty; put the "
+                  "MCP grant's token in it, or leave --token-env out to use the kept sign-in\n")
         return EXIT_NOT_SIGNED_IN
+    if not token:
+        record, why = MCP_SIGN_INS.load(origin_of(url) or url)
+        if record is None:
+            err.write(f"not signed in: {why or no_sign_in(url)}, or put a grant's token in "
+                      f"{TOKEN_ENV}\n")
+            return EXIT_NOT_SIGNED_IN
+        token, held = SavedGrant(url, never=operator), "this device's MCP sign-in"
     source = sys.stdin.buffer if stdin is None else stdin
     sink = sys.stdout.buffer if stdout is None else stdout
     engine = Engine(base_url=url, token=token, caller=MCP_CALLER)
-    err.write(f"serving MCP for {url} with the grant this process was given\n")
+    err.write(f"serving MCP for {url} with {held}\n")
     with contextlib.redirect_stdout(err):  # whatever is printed must not reach the protocol
         McpServer(engine, notices=err).serve(source, sink)
     return EXIT_OK
+
+
+def mcp_command(args: argparse.Namespace) -> int:
+    """`nora mcp`, `nora mcp login` and `nora mcp logout`, from their parsed arguments."""
+    if args.mcp_command and (args.url or args.instance or args.token_env):
+        sys.stderr.write(f"wrong use: options go after 'nora mcp {args.mcp_command}', which takes "
+                         "neither --url nor --token-env\n")
+        return EXIT_WRONG_USE
+    if args.mcp_command == "login":
+        return run_mcp_login(
+            server=args.server, instance=args.keep_as, name=args.name, kinds=args.kinds,
+            open_browser=webbrowser.open if args.browser else None)
+    if args.mcp_command == "logout":
+        return MCP_SIGN_INS.end(args.server)
+    return run_mcp(url=args.url, instance=args.instance, token_env=args.token_env)
 
 
 def add_mcp_subcommand(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser, *, mcp: Callable[[argparse.Namespace], Any],
 ) -> None:
-    """Register `nora mcp --url https://<server>`."""
+    """Register `nora mcp --url https://<server>`, `nora mcp login` and `nora mcp logout`."""
     command = subparsers.add_parser(
         "mcp", parents=[parent], allow_abbrev=False,  # `--token` is no short word for another
         help="serve what a person's MCP grant opens in a Nora as MCP tools, on standard input "
              "and output")
-    command.add_argument("--url", required=True,
-                         help="the Nora's public address, for example https://nora.example")
+    where = command.add_mutually_exclusive_group()
+    where.add_argument("--url", default=None,
+                       help="the Nora's public address, for example https://nora.example")
+    where.add_argument("--instance", default=None,
+                       help="the MCP sign-in to use, by the name `nora mcp login` kept it under")
     command.add_argument(
-        "--token-env", default=TOKEN_ENV, metavar="NAME",
-        help="the environment variable that holds the grant's token (default %(default)s); the "
-             "token itself is never taken as an argument")
+        "--token-env", default=None, metavar="NAME",
+        help=f"the environment variable that holds the grant's token (default {TOKEN_ENV}, and "
+             "without it the kept MCP sign-in); the token itself is never taken as an argument")
     command.set_defaults(func=mcp)
+    steps = command.add_subparsers(dest="mcp_command", metavar="{login,logout}")
+    login = steps.add_parser(
+        "login", parents=[parent], allow_abbrev=False,
+        help="let outside models call a Nora for you, approved in this device's browser")
+    login.add_argument("server", help="the Nora's address, for example https://nora.example")
+    # A name of its own, or this default would overwrite an --instance given before `login`.
+    login.add_argument("--instance", default=None, dest="keep_as", metavar="INSTANCE",
+                       help="the name to keep this sign-in under (default: the server's host)")
+    login.add_argument("--name", default=CLIENT_NAME,
+                       help="the client's name as you will see it in Nora (default %(default)s)")
+    login.add_argument(
+        "--kind", action="append", default=[], dest="kinds", metavar="CONTRACT.KIND",
+        help="an operation kind to ask for, such as files.archive; may be repeated (default: "
+             "none, so that the grant reads alone)")
+    login.add_argument("--no-browser", action="store_false", dest="browser",
+                       help="only write the address to open, and open no browser")
+    logout = steps.add_parser(
+        "logout", parents=[parent], allow_abbrev=False,
+        help="end this device's MCP sign-in at a Nora")
+    logout.add_argument("server", help="the Nora's address")

@@ -455,9 +455,19 @@ class RegistrationService:
     async def _suspend(self, op: Operation) -> Outcome:
         """One write: every door asks the record, whatever the sign-in service still calls valid."""
         person = await self._bindings.canonical_person(op.target.person_id or "")
-        return denied("unknown-person") if person is None else (
-            await self._bindings.set_lifecycle(
-                person_id=person, lifecycle=PersonLifecycle.SUSPENDED))
+        if person is None:
+            return denied("unknown-person")
+        record = replace(
+            _journaled(op, ()), state=OperationJournalState.COMPLETE,
+            outcome=OutcomeStatus.COMPLETE.value)
+
+        async def suspended() -> Outcome:
+            recorded = await self._bindings.record_operation(record)
+            return recorded if recorded.status is not OutcomeStatus.COMPLETE else (
+                await self._bindings.set_lifecycle(
+                    person_id=person, lifecycle=PersonLifecycle.SUSPENDED))
+
+        return await in_one_change(self._bindings, suspended)
 
     async def _reinstate(self, op: Operation) -> Outcome:
         """Not before the sessions from then are ended, for they would be valid again."""

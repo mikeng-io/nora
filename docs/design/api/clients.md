@@ -67,6 +67,7 @@ small set of host commands for when she is stopped or must not be needed.
 | `nora get {collection} [id]` | a one-shot read (page, item or contract query) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](callers.md#client-sign-in) at one Nora, for this device |
+| `nora mcp`, `nora mcp login {server}`, `nora mcp logout` | the [MCP server](#mcp) on standard input and output, and the person's [MCP grant](#mcp) for it on this device |
 | `nora init`, `up`, `down`, `status`, `logs`, `platform`, `upgrade`, `doctor` | offline host commands that run her with Docker Compose: making an installation with its inside secrets, starting and stopping it, choosing its chat platforms, taking up a release and finding what is wrong (`host_cli/`) |
 | `nora instance`, `setup`, `config`, `auth`, `db` | offline host commands on what she holds at the host: adding an [instance](../system/README.md#instances), her set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations (`app/`) |
 
@@ -105,6 +106,16 @@ offline host command.
 - **Connected by an MCP grant.** Approved in the browser with OAuth authorization code and PKCE
   and [fresh proof](../web/sign-in.md#fresh-proof), bound to that person, that client, this Nora,
   the `mcp` [client class](callers.md#client-sign-in) and the operation kinds allowed.
+- **Kept apart from the command line's sign-in.** `nora mcp login` takes the browser's answer on
+  this device alone and keeps the grant in a store of its own (`clients/mcp_login.py`), readable by
+  that user only. The MCP server uses that grant, or one its environment gives it, and nothing
+  else: the command line's sign-in and the operator credential are refused, never a fallback. So
+  no outside model reads what only a person's own terminal may.
+- **Renewed by the MCP server, and only as an MCP grant.** It renews the kept grant when it runs out
+  or is refused, one process at a time, and uses a token only once Nora's own contract document has
+  shown that it is an MCP grant. A grant that cannot be renewed calls nothing, and the model is told
+  so. `nora mcp logout` removes the registration at the issuer before forgetting it, and keeps it if
+  asking again could end it.
 - **Fail-closed on writes and per-kind opt-in.** Each operation kind declares whether an MCP
   client may be granted it; silence means no, enforced both at approval and at the door. An MCP
   grant that names no kinds is read-only, and it can never submit a kind that needs fresh proof.
