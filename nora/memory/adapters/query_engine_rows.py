@@ -30,6 +30,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
 )
 from nora.infra.sql.social_item_writes import current_place
+from nora.memory.adapters.first_hand import SPOKEN, lineage_of_words, with_words
 from nora.memory.adapters.query_engine_held import (
     Held,
     _held_version,
@@ -507,7 +508,8 @@ def _live_rows(
         lateral = held_join(source, _id_key(c.id), event_ceiling, f"held_{source}")
         source_table, held = table.outerjoin(lateral, sa.true()), lateral.c.image
     image = (
-        content_image(source, table, unit, event_ceiling, Held(row=held)) if content
+        with_words(table, content_image(source, table, unit, event_ceiling, Held(row=held)))
+        if content
         else _live_image(source, table, clock=event_ceiling, held=held)
     )
     revoked = table_row_revoked(source, table, unit, replay=event_ceiling is not None)
@@ -540,10 +542,11 @@ def _live_rows(
 def live_fields(source: str, table: sa.Table, clock: Any = None) -> dict[str, Any]:
     """What a row's limits, kind, state and times are read from, by name; `clock` (NULL live)
     marks touched exchanges and open spans."""
-    fields = {name: table.c[name] for name in (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
-              if name in table.c}
+    fields: dict[str, Any] = {name: table.c[name] for name in (
+        *_PLANES, *_EXTRA_SCOPE.get(source, ())) if name in table.c}
     if source == "entity":
         fields["possible_successor"] = _entity_has_successor(table)
+    fields |= {"lineage": lineage_of_words(table)} if source in SPOKEN else {}
     if source == "graph_exchange":
         fields["aggregate_unavailable"] = sa.func.nora_exchange_revoked(
             table.c.unit, sa.func.to_jsonb(table.c.members))

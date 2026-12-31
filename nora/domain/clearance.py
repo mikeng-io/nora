@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.acquaintances import Before, closed_to
-from nora.domain.graph_registration import MADE_OF_SOURCES, SAID_THERE
+from nora.domain.graph_registration import MAY_BE_WORDS
 from nora.domain.lineage import (
     ACQUAINTANCE,
     FACE,
@@ -138,12 +138,11 @@ class Clearance:
         self, entries: tuple[LineageEntry, ...], origin: str | None, source: str,
     ) -> bool:
         """Whether each source is known to be words said in a group of the unit, or is from here."""
-        words, open_ = source in SAID_THERE, self.told | self.here
-        if not self.told or origin not in (open_ if words else open_ | {None}) or not (
-                words or (entries and (source in MADE_OF_SOURCES or not source))):
-            return False
-        return all(e.kind == MESSAGE and e.origin in open_ and (
-            words or e.subject == SAID or e.origin in self.here) for e in entries)
+        open_ = self.told | self.here
+        return bool(self.told and entries) and source in MAY_BE_WORDS and (
+            origin is None or origin in open_) and all(
+            e.kind == MESSAGE and e.origin in open_
+            and (e.subject == SAID or e.origin in self.here) for e in entries)
 
     def _entry(self, entry: LineageEntry, origin: str | None) -> bool:
         if entry.kind == PRESENCE:

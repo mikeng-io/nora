@@ -15,7 +15,7 @@ from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.clearance import Clearance
-from nora.domain.graph_registration import MADE_OF_SOURCES, source_lineage
+from nora.domain.graph_registration import MAY_BE_WORDS, source_lineage
 from nora.domain.lineage import (
     ACQUAINTANCE,
     KINDS,
@@ -49,13 +49,13 @@ OFFICE, DESK, AWAY = "office", "desk", "away"
 PEOPLE = {OFFICE: {ANNA, BEN, CARL}, DESK: {ANNA, BEN}, AWAY: {ANNA, BEN, CARL, DORA}}
 HERE, D, W, A = f"signal:{OFFICE}", f"signal:{DESK}", f"signal:{AWAY}", f"{PORTAL}:{ANNA}"
 EVERYBODY = LiveRoom(frozenset({ANNA, BEN, CARL}))
-SAID = {"origin": D, "source": "messages"}
 
 
 def _from(*entries: LineageEntry) -> list[Any]:
     return Lineage.of({ROW: entries}).to_json()
 
 
+SAID = {"origin": D, "lineage": _from(said(D)), "source": "messages"}
 AGREED = {"origin": D, "lineage": _from(said(D))}
 #: A plan for the office made from what was agreed at the desk.
 PLAN = {"origin": HERE, "lineage": _from(said(HERE), said(D)), "source": "intention"}
@@ -96,7 +96,7 @@ def _open(given: Clearance, *, origin: str | None = None, lineage: Any = None,
 
 
 @pytest.mark.parametrize("known", [
-    SAID, AGREED, PLAN, {"origin": D, "lineage": _from(message(D)), "source": "graph_exchange"},
+    SAID, AGREED, PLAN, {"origin": D, "lineage": _from(said(D)), "source": "graph_exchange"},
     {"lineage": _from(said(D), said(HERE))}, {"lineage": _from(said(D)), "source": ""},
 ], ids=["a line", "a note", "a plan for the office", "a talk", "a note from both rooms",
         "a message on its way"])
@@ -141,12 +141,14 @@ async def test_a_guest_in_the_room_it_came_from_closes_nothing_elsewhere():
 
 
 @pytest.mark.parametrize("known", [
-    {"origin": A, "source": "messages"}, {"origin": A, "lineage": _from(message(A))},
+    {"origin": A, "lineage": _from(said(A)), "source": "messages"},
+    {"origin": A, "lineage": _from(message(A))},
     {"origin": A, "lineage": _from(unresolved(A))},
     {"lineage": _from(said(D), said(A))}, {"lineage": _from(said(D), unresolved(A))},
-    {"origin": D, "lineage": _from(said(D), unresolved(None))},
+    {"origin": D, "lineage": _from(said(D), unresolved(None))}, {**AGREED, "origin": A},
 ], ids=["a line", "a note", "what it is from is not known", "a conclusion from it and the desk",
-        "the same, not known", "a source that says no room"])
+        "the same, not known", "a source that says no room",
+        "a note kept there from the desk alone"])
 async def test_a_private_chat_stays_sealed_with_what_was_concluded_from_it(known):
     for key, live in ((OFFICE, EVERYBODY), (CARL, LiveRoom(frozenset({CARL})))):
         assert not _open(await _in(key, live), **known), key
@@ -169,16 +171,16 @@ def _sources() -> list[str]:
 async def test_only_words_are_told_so_that_a_new_kind_of_source_starts_closed():
     given, sources = await _in(OFFICE), _sources()
     assert {"document_revision", "media_item", "compute_jobs", "message_reaction"} <= set(sources)
-    opened = {source for source in sources if _open(given, origin=D, source=source)}
-    assert opened == {"messages", "graph_exchange"}
+    # No source is words by its name alone: a line may be Nora's, or carry a picture.
+    assert not [source for source in sources if _open(given, origin=D, source=source)]
     made = {source for source in sources if _open(given, **AGREED, source=source)}
-    assert made == opened | MADE_OF_SOURCES  # A document or a file made of words is none itself.
+    assert made == MAY_BE_WORDS - {""}  # A document or a file made of words is none itself.
     for source in sources:  # What Nora writes from it, also where that was made from words itself.
         for lineage in (Lineage(), Lineage.of({ROW: [message(D)]}), Lineage.of({ROW: [said(D)]})):
             drawn = source_lineage(source, origin=D, lineage=lineage, unit_pass=True)
             told = _open(given, origin=D, lineage=drawn.to_json())
-            assert told is (source in opened or (
-                source in MADE_OF_SOURCES and lineage == Lineage.of({ROW: [said(D)]}))), source
+            assert told is (
+                source in MAY_BE_WORDS and lineage == Lineage.of({ROW: [said(D)]})), source
 
 
 @pytest.mark.parametrize("kind", sorted(KINDS | {UNRESOLVED, "a kind nobody has written"}))

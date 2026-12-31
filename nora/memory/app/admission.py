@@ -16,8 +16,7 @@ from nora.agent.egress import (
 )
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
-from nora.domain.graph_registration import SAID_THERE
-from nora.domain.lineage import PORTAL, split_room
+from nora.domain.lineage import PORTAL, SAID, split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -445,7 +444,8 @@ class AdmissionService:
                 text.exposure == "external" and any(one.permits(
                     row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
                     source=text.table or text.kind, record=text.id) for one in readers))]
-            if told or not {text.table for text in texts} <= SAID_THERE:
+            if told or any(source.subject != SAID for text in texts
+                           for source in row_lineage(text, unit_pass=True).entries()):
                 row = bare  # It is not known to rest on words alone.
             if told:  # An intention may still be delivered.
                 row = (replace(row, exposure="internal") if row.kind == "intention"

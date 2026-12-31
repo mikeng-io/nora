@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from nora.domain.graph_registration import EXPOSURE_ORDER
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.lineage import ROW, Lineage, message, said
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -281,8 +281,11 @@ async def _row(world, id_):
             if row := (await conn.execute(sa.select(table).where(table.c.id == id_))).one_or_none():
                 about = set(await conn.scalars(sa.select(EDGE.c.dst_id).where(
                     EDGE.c.src_id == id_, EDGE.c.type == "about", EDGE.c.state == "live")))
+                limits = {*Lineage.from_json(row.lineage).entries()}
+                # What is not known to be words is told to fewer than what is.
+                limits |= {said(one.origin) for one in limits if one == message(one.origin)}
                 return (about | {f"{UNIT}:identity:{one}" for one in row.identities},
-                        {*Lineage.from_json(row.lineage).entries()} | {
+                        limits | {
                             *EXPOSURE_ORDER[:EXPOSURE_ORDER.index(row.exposure) + 1]},
                         row.origin_room)
 
@@ -392,11 +395,11 @@ async def test_a_plan_keeps_its_end_however_it_is_revised(world, chat, owed_to):
         "a deadline": ({"deadline": "2099-12-24T18:00+08:00"}, "12-24"),
     }
     ends = {}
-    for name, (said, _) in dates.items():
+    for name, (given, _) in dates.items():
         with reflecting(SAID):
             opened = await one(world, "graph_commit", plan(owed_to=owed_to, citations=[SAID]))
         again = {key: value for key, value in plan(owed_to=owed_to, citations=[SAID]).items()
-                 if key != "review_time"} | said | {"op": "revise", "base": opened["id"]}
+                 if key != "review_time"} | given | {"op": "revise", "base": opened["id"]}
         if chat:
             with reflecting(SAID, opened["id"], context=CHAT) as active:
                 [entry] = (await _chat_tool(world)([again]))["operations"]

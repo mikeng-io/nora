@@ -55,8 +55,8 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     only when all of its sources are.
 
     A unit may be set to **tell across its rooms**, such as a workplace; none is unless somebody sets it.
-    There Nora may also tell all of the unit what is known to rest on words said in its groups and on nothing
-    else. Nobody can look it up for that. A guest closes the room where she would tell it, not the one it came from.
+    There Nora may also tell all of the unit what is known to rest on what people wrote in its groups and on
+    nothing else. Nobody can look it up for that. A guest closes the room where she would tell it, not the one it came from.
 
 ## What may cross, and only when somebody asks
 

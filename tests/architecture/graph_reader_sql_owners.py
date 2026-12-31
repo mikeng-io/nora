@@ -34,6 +34,8 @@ ENGINE_SQL_OWNERS = (
     # Which first-hand rows a note repeats, of those its pass was shown: their ids alone leave the
     # read, no word, and only to narrow who may read the note.
     | {("nora.memory.adapters.first_hand", "repeated")}
+    # Whether people wrote all lines of a talk: part of the engine's own reads, a yes or no alone.
+    | {("nora.memory.adapters.first_hand", "lineage_of_words")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
        ("nora.memory.adapters.subject_claims", "_links")}

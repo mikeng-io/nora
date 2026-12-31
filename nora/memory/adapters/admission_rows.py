@@ -32,6 +32,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
+from nora.memory.adapters.first_hand import SPOKEN, lineage_of_words
 from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
@@ -311,6 +312,8 @@ def _select(table: sa.Table, id_column: str, until: datetime | None) -> sa.Selec
             (lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
             else_=lineage,
         )
+    if table.name in SPOKEN:
+        lineage = lineage_of_words(table)
     needed = [
         table.c[id_column].label("id"), lineage.label("lineage"),
         *(table.c[name] for name in _PLANES if name != "lineage"),

@@ -4,9 +4,11 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.lineage import split_room
+from nora.domain.lineage import SAID, split_room
+from nora.domain.media import LABELS
 from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGES
@@ -20,6 +22,8 @@ CODED = frozenset(EDGE.c.keys()) | frozenset((  # noqa: SIM905
     "holds_while_form drop_when_form delivery_mode ending source_ref_kind source_ref_value tools "
     "circle place zone created_by recurrence identity_id platform room graph_id path act_id "
     "family about field op").split())
+#: A line, and a talk of several lines.
+SPOKEN = frozenset({"messages", "graph_exchange"})
 _READ = """(SELECT string_agg(concat_ws(' ', o.title, o.description, CASE WHEN o.media_type
     LIKE 'audio/%' OR o.title || o.description = '' THEN o.content END), ' ')
     FROM media_objects o WHERE o.sha256 IN (SELECT {}))"""
@@ -84,3 +88,31 @@ async def repeated(
                 sa.literal(f"%{word}%", literal_execute=True)) for word in asked)))):
         known.update(asked.intersection(words_of(body)))
     return frozenset(key for key in near if tells(says, shown[key] - known))
+
+
+def lineage_of_words(table: sa.Table) -> sa.ColumnElement[Any]:
+    """The lineage of a line or a talk, which names it as words only where people wrote all of it:
+    Nora's own lines may repeat anything, and what was read from a file or heard was not said."""
+    def wrote(m: Any) -> sa.ColumnElement[bool]:
+        return sa.and_(
+            m.is_nora == 0, m.conversation_type == "group",
+            *(sa.func.coalesce(c, "[]").in_(("[]", "null", "")) for c in (
+                m.media_json, m.external_files_json)),
+            sa.not_(sa.func.coalesce(m.raw_json, "").op("~")(r'"voice"\s*:\s*true')),
+            sa.not_(sa.func.coalesce(m.body, "").op("~")(rf"\[({'|'.join(sorted(LABELS))})[] :]")))
+    lineage, entry = table.c.lineage, sa.func.jsonb_build_array
+    words = wrote(table.c) if table.name == "messages" else None
+    if words is None:
+        m = MESSAGES.alias("written").c
+        words = sa.select(sa.func.count()).where(
+            m.unit == table.c.unit, m.graph_id == sa.any_(table.c.members), wrote(m),
+        ).scalar_subquery() == sa.func.cardinality(table.c.members)
+    no_limit = lineage == sa.cast(sa.literal("{}"), JSONB)
+    return sa.case(
+        (words & no_limit, entry(entry("message", SAID, table.c.origin_room))), else_=lineage)
+
+
+def with_words(table: sa.Table, image: Any) -> Any:
+    """A whole row as it is read, with `lineage_of_words` in place of the stored one."""
+    return image if table.name not in SPOKEN else image.op("||")(sa.func.jsonb_build_object(
+        "lineage", lineage_of_words(table), type_=JSONB))

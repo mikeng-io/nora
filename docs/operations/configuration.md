@@ -157,9 +157,9 @@ the same.
 unit's key made readable: `board-games` is "Board games". The name decides nothing, and
 Nora's own words keep to the key.
 
-`tells_across_rooms = true` in a unit's table lets Nora tell everybody in that unit what is said in any
-of its group rooms, also people who are not in the room; it suits a workplace. It is off unless set, and
-reloads live. A guest in a room closes it there. Everything but words stays as without it, and so does what
+`tells_across_rooms = true` in a unit's table lets Nora tell everybody in that unit what people wrote in any
+of its group rooms, also those who are not in the room; it suits a workplace. It is off unless set, and
+reloads live. A guest in a room closes it there. Everything else stays as without it, also a message with a picture, recording or file, and so does what
 the web app shows ([principle 10](../design/principles.md#who-may-know-what)).
 
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
