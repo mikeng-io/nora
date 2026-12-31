@@ -15,7 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app import turn_access
+from nora.app import quiet_look, turn_access
 from nora.app.bridge_obligations import enqueue_downstream
 from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import (
@@ -81,9 +81,8 @@ _COMPREHEND_KINDS = frozenset({
 })
 _SPEAK_KINDS = frozenset({"turn"})
 
-#: (kinds, the portal's rows alone or without them, workers): two of each — one suspended turn
-#: can occupy at most one speak worker, and one slow ingest at most one comprehend worker. Portal
-#: turns, which anyone signed in can queue, have a worker of their own and never take another's.
+#: (kinds, the portal's rows alone or without them, workers): a suspended turn or slow ingest takes
+#: one of two. Portal turns, and looks (`quiet_look.lanes`), have their own and take no other's.
 _LANES: tuple[tuple[frozenset[str], bool | None, int], ...] = (
     (_COMPREHEND_KINDS, None, 2),
     (_SPEAK_KINDS, False, 2),
@@ -181,8 +180,8 @@ class WorkRunner:
                  observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
                  live_platforms: Callable[[], frozenset[str]] | None = None,
-                 portal: Any = None, nudges: LoopNudges | None = None) -> None:
-        self._nudges = nudges or LoopNudges()
+                 portal: Any = None, nudges: LoopNudges | None = None, looks: Any = None) -> None:
+        self._nudges, self._looks = nudges or LoopNudges(), looks  # `QuietLooks`, when on
         self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._ingest = ingest
@@ -213,7 +212,8 @@ class WorkRunner:
 
     async def run(self) -> None:
         lanes = [asyncio.ensure_future(self._claim_loop(kinds, portal))
-                 for kinds, portal, workers in _LANES for _ in range(workers)]
+                 for kinds, portal, workers in (*_LANES, *quiet_look.lanes(self._looks))
+                 for _ in range(workers)]
         try:
             await asyncio.gather(*lanes)
         except BaseException:
@@ -376,11 +376,14 @@ class WorkRunner:
     async def _dispatch(self, work: Any, key: tuple[str, str]) -> None:
         if work.kind == "ingest":
             await self._run_ingest(work)
+        elif work.kind == "quiet_look":
+            await quiet_look.run(self, work, key)
         elif work.kind == "turn":
             if work.platform == PORTAL and not await self._portal.ready(self, work):
                 return
             hold = await self._slots.try_acquire(key)
             if hold is None:
+                quiet_look.make_way(self._looks, key)
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
             try:
@@ -396,8 +399,7 @@ class WorkRunner:
         elif work.kind == "receipt":
             await self._run_receipt(work)
         else:
-            await self._finish(work, "failed_retained",
-                               {"reason": f"unhandled kind {work.kind}"})
+            await self._finish(work, "failed_retained", {"reason": f"unhandled kind {work.kind}"})
 
     async def _held_turn(self, work: Any, key: tuple[str, str]) -> None:
         """A turn's steps under the room's hold; a portal turn first reads the files sent to it."""
@@ -612,7 +614,7 @@ class WorkRunner:
                     conn, store=self._store, work=work, envelope=envelope,
                     message=result_message, decision=decision, row_id=row_id,
                     room_command=self._room_command,
-                    downstream=downstream)
+                    downstream=downstream, looks=self._looks)
                 # The bridge already emits one queued receipt per canonical event at enqueue.
                 ok = await self._store.finish_work(
                     conn, work.id, generation=work.generation,
@@ -859,9 +861,7 @@ class WorkRunner:
         again = turn_access.owed_again(work)
         if turn_access.has_acted(work, prior):
             await turn_access.end_mark(self, work)
-            await self._finish(
-                work, "uncertain",
-                {"reason": "prior attempt started an action"})
+            await self._finish(work, "uncertain", {"reason": "prior attempt started an action"})
             return
         # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
         persisted = (work.result or {}).get("admission") or (

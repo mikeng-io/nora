@@ -40,6 +40,9 @@ class RoomHold:
         self._valid_until = 0.0
         self._task: asyncio.Task[Any] | None = None
         self.ended = self.lost = self.spoke = False
+        #: Asked before a thing is written down and again before it leaves, where what runs here
+        #: may speak only while it is so.
+        self.still: Callable[[], Awaitable[bool]] | None = None
 
     async def take(self, replaces: str | None) -> bool:
         if self._holds is None:
@@ -69,7 +72,8 @@ class RoomHold:
         return ok
 
     async def confirm(self) -> bool:
-        if await self._renew():
+        still = self.alive() and (self.still is None or await self.still())
+        if still and await self._renew():
             return True
         self.lose()
         return False

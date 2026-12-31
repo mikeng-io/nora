@@ -197,10 +197,11 @@ class Process:
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
              access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
              graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
-             cards: Any = None, platform: Any = None, has_model: bool = True) -> Process:
+             cards: Any = None, platform: Any = None, has_model: bool = True,
+             looks: Any = None) -> Process:
     """One Nora process over the world's database. `graph` and `graph_tools` are what its pass and
     its registry use of the graph, and `cards` what grounds a card. The group is on `platform`, or
-    on a sink."""
+    on a sink. `looks`: what opens a look at the group when it goes quiet."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -261,7 +262,8 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
             record_step=bridge.record_step)},
         metrics=metrics,
         allowlist=world.policy, access=access,
-        live_platforms=lambda: frozenset({PORTAL}),
+        live_platforms=lambda: frozenset({PORTAL, *((sink.platform,) if looks else ())}),
+        looks=looks,
         portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts,
                            lines=SqlTranscriptHistory(world.engine), has_model=has_model))
     return Process(runner, model, sink, metrics, store, background)

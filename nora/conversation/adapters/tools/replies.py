@@ -25,7 +25,7 @@ from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
-from nora.memory import ACTED_INSTEAD, STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED, active_act_authority
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -348,7 +348,8 @@ def _make_message_send(deps):
                     _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
                     return result
                 note_text = cleaned
-        result = await dispatch(
+        alone = note_text and text is media is reaction is caption is None and _is_look()
+        result = {"status": "ok", "note": "Nothing was sent."} if alone else await dispatch(
             text, room, reply_to, media, reaction, caption, heads_up, record)
         if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
             result = {"status": HELD, "note": note}
@@ -397,6 +398,13 @@ def _make_message_send(deps):
 
     carded = with_cards(deps, message_send, act)
     return message_send if carded is None else carded
+
+
+def _is_look() -> bool:
+    """Whether a room that went quiet opened the pass: nobody is owed an answer."""
+    authority = active_act_authority()
+    context = authority.pass_context if authority is not None else None
+    return context is not None and context.look
 
 
 _HELD_NOTES = {

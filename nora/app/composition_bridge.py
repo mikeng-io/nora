@@ -8,6 +8,8 @@ from typing import Any
 from nora.agent import no_model
 from nora.app.bridge_queue import BridgeRuntime, WorkRunner
 from nora.app.portal_turns import PortalTurns
+from nora.app.quiet_look import QuietLooks
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -63,6 +65,8 @@ async def runtime(
         room_command=room_command,
         onboarding=onboarding,
         nudges=nudges_of(engine),
+        looks=(QuietLooks(engine, record_store, allowlist, cfg.engagement.queue.quiet_seconds)
+               if cfg.engagement.queue.look_when_quiet else None),
     )
     bridge_runtime = BridgeRuntime(
         store=bridge_store,
@@ -77,5 +81,6 @@ async def runtime(
         # Zero-series for the counters the runtime increments — the REAL
         # work-kind and action-op tuples, so `increase()` over a series the
         # first event creates does not lose it.
-        prime_queue_metrics(metrics, bridged, work_kinds=sorted(WORK_KINDS))
+        prime_queue_metrics(metrics, bridged, work_kinds=sorted(
+            WORK_KINDS if bridge_runtime.runner._looks else WORK_KINDS - {QUIET_LOOK}))
     return RuntimeWiring(bridge_runtime=bridge_runtime)

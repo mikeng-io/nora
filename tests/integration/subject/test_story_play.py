@@ -102,14 +102,14 @@ def _cases(tmp_path, *, k=1, live_until=None, events=None, replies=None):
     return story, cases
 
 
-def _runner(tmp_path, story, source, saved, model, config):
+def _runner(tmp_path, story, source, saved, model, config, **overrides):
     return Runner(
         revocation_authority_url=source, source_url=source, template_cut=datetime.now(UTC),
         subject=SubjectSpec(
             config=config, database_url="", workdir=tmp_path / "unused",
             policy=policy_toml(story), identity=identity_toml(story),
             overrides={"heartbeat.enabled": True, "memory.index.embed": False,
-                       "search.enabled": True, "search.provider": "tavily"}),
+                       "search.enabled": True, "search.provider": "tavily", **overrides}),
         model=model, judge_model=JUDGE, rubrics=rubrics(tmp_path),
         budget=RunBudget(max_requests=99, max_output_tokens=40_000_000),
         saved_database=saved, build_sha="0" * 40)

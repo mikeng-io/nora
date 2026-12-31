@@ -23,6 +23,7 @@ class _Hold:
 
     def __init__(self, alive: bool) -> None:
         self.lost = self.spoke = False
+        self.still = None
         self._alive = alive
 
     async def confirm(self) -> bool:

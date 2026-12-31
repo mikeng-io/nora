@@ -212,9 +212,9 @@ class EngagementRequest:
     message: NormalizedMessage
     decision: EngageDecision
     tag_id: str
-    # Recovery is occasion-specific. An ordinary tag can recover its draft.
-    occasion: str = "tag"
+    occasion: str = "tag"  # Recovery is occasion-specific: an ordinary tag can recover its draft.
     message_row_id: int | None = None
+    words: str = ""  # What the graph is searched for, where that is more than the message.
 
 
 @dataclass(frozen=True)

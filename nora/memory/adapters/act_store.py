@@ -180,6 +180,8 @@ class SqlActStore:
                 if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                     return False
             at = self._registration.semantic_now()
+            context = act.authority.pass_context  # what a look did not say is no failure to repair
+            unsaid = bool(context and context.look and outcome.result == NEVER_LEFT)
             settled_deed = (
                 await _settled_deed_id(conn, parent["unit"], parent["pass"])
                 if (
@@ -193,7 +195,7 @@ class SqlActStore:
                 conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
                 asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
-                failed=outcome.verdict == "failed" and settled_deed is None,
+                failed=outcome.verdict == "failed" and settled_deed is None and not unsaid,
             )
             planes.update({column: parent[column] for column in _PROVENANCE})
             await conn.execute(sa.insert(OUTCOME).values(
@@ -287,7 +289,7 @@ class SqlActStore:
                     pending.unit == context.unit, pending.pass_id == context.pass_id,
                 ))
             await publish_pass(conn, context.unit, context.pass_id, context.occasion == "proactive",
-                               now)
+                               now, look=context.look)
 
     @staticmethod
     async def read_pass_items(
@@ -599,6 +601,7 @@ async def _restore_lost_marker(
 
 async def publish_pass(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+    *, look: bool = False,
 ) -> None:
     """A failed append must not roll back a settled reply or replay the delivery."""
     try:
@@ -610,7 +613,10 @@ async def publish_pass(
             result = await write_deed(conn, unit, pass_id, proactive, now, items)
             if result is not None:
                 deed_id, folded = result
-                if folded.occasion != "wake":
+                # What people said in a room that went quiet waits for reflection already, so a look
+                # that said nothing to it adds nothing.
+                in_vain = look and folded.outcome != "answered"
+                if folded.occasion != "wake" and not in_vain:
                     stimulus = GraphStimulus(
                         unit, "leftovers", deed_id, now, "engagement",
                         room=folded.origin_room,
