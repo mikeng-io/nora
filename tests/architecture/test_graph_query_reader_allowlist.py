@@ -186,7 +186,7 @@ def _base_pins(ref: str, path: Path = _PINS) -> str:
     revision = _resolve_commit(ref)
     output = subprocess.run(  # noqa: S603 — the ref was resolved above.
         ["git", "show", f"{revision}:{path.relative_to(_ROOT)}"],
-        cwd=_ROOT, capture_output=True, text=True, timeout=10,
+        cwd=_ROOT, capture_output=True, text=True, timeout=30,
     )
     if output.returncode == 0:
         return output.stdout
@@ -303,7 +303,7 @@ def _reviewed_metadata_corrections() -> Counter[Site]:
     """Allow the one-time removal of unsupported excuses from the reviewed tree."""
     raw = subprocess.run(  # noqa: S603 — the revision and path are fixed.
         ["git", "show", f"{_METADATA_REVIEW}:{_PINS.relative_to(_ROOT)}"],
-        cwd=_ROOT, check=True, capture_output=True, text=True, timeout=10,
+        cwd=_ROOT, check=True, capture_output=True, text=True, timeout=30,
     ).stdout
     return Counter({
         site: entry["count"]
