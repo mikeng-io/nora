@@ -176,8 +176,8 @@ class Holding(BaseModel):
         "happened. Null for an item or an aggregate."))
     before: HoldingBefore | None = Field(None, description=(
         "What a situation or an intention said before its last revision. Given only with words, "
-        "and only where the reader may see that version too and nobody ever disputed it; never "
-        "for a fact, a trait or a guess."))
+        "and only where the reader may see that version too and nothing it came from was taken "
+        "back, edited or disputed; never for a fact, a trait or a guess."))
 
 
 @open_to_mcp("unit", "thread")

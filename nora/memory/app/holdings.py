@@ -564,7 +564,7 @@ async def _about(
 async def _before(
     read: MemberRead, rows: tuple[GraphRow, ...],
 ) -> dict[str, GraphRow]:
-    """The version each row replaced, where the viewer may see it and nobody ever disputed it."""
+    """The version each row replaced, where the viewer may see it and all it came from stands."""
     asked = {row.replaces: row.graph_id for row in rows if row.replaces and says_what_it_was(row)}
     if not asked:
         return {}
@@ -572,10 +572,10 @@ async def _before(
     if opened.status == "unavailable" and not opened.rows_withheld:
         raise Unsettled
     were = tuple(row for row in opened.values if gave_way(row))
-    disputed = await read.disputed(tuple(row.graph_id for row in were if row.kind == "claim"))
-    if disputed.status != "ok":
+    fallen = await read.taken_back(tuple(row.graph_id for row in were))
+    if fallen.status != "ok":
         raise Unsettled
-    return {asked[row.graph_id]: row for row in were if row.graph_id not in disputed.values}
+    return {asked[row.graph_id]: row for row in were if row.graph_id not in fallen.values}
 
 
 async def _notes(

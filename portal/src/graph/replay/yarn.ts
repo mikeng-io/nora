@@ -286,6 +286,8 @@ export function yarnOn(canvas: HTMLCanvasElement) {
   };
 
   return {
+    /** Once it is off the page the surface goes back at once with all that is on the chip: a browser has only a few, and takes the oldest away, which is the graph's own. */
+    close() { if (!canvas.isConnected) gl.getExtension("WEBGL_lose_context")?.loseContext(); },
     hold(next: Film, colours: Inks) {
       film = next;
       inks = { ...colours, petal: linear(colours.petal), copper: wool(colours.copper), indigo: wool(colours.indigo), warm: linear(colours.warm), bright: linear(colours.bright), cool: linear(colours.cool), lamp: (id) => linear(colours.lamp(id)) };

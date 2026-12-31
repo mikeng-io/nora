@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.clearance import Clearance
 from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
-from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_time_schema import (
     HOLDING_ITEM_TABLES,
@@ -471,16 +471,6 @@ def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list
         count += len(by_source.get(queue[0], ()))
         piece.append(queue.pop(0))
     return piece
-
-
-async def disputed_ids(
-    conn: AsyncConnection, unit: str, claims: tuple[str, ...],
-) -> tuple[str, ...]:
-    """Those of `claims` that a dispute was ever raised about, whoever raised it."""
-    if not claims:
-        return ()
-    return tuple(await conn.scalars(sa.select(DISPUTE.c.claim_id).distinct().where(
-        DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(claims))))
 
 
 async def note_ids(

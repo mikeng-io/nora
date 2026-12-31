@@ -20,7 +20,7 @@ export type Placed = Sewn & { x: number; z: number };
 /** The words of one belief, those it had before where they were others, and how many seconds it takes to read what is said below them. */
 export type Worded = { now: Sewn; was: Sewn | null; reads: number };
 type Told<K> = { kind: K; knot: Knot; at: P3; from: number; to: number; chapter: number };
-export type Label = Told<"said"> | Told<"belief"> | Told<"note"> | (Told<"plan"> & { /** Whether it is the day it was for before she moved it. */ moved?: boolean }) | { kind: "who"; id: string; z: number; from: number; to: number } | { kind: "day"; ms: number; at: P3; from: number; to: number };
+export type Label = Told<"said"> | Told<"belief"> | Told<"note"> | (Told<"plan"> & { /** The matter it leads to. */ aim: Knot; over: boolean; /** Whether it is the day it was for before she moved it. */ moved?: boolean }) | { kind: "who"; id: string; z: number; from: number; to: number } | { kind: "day"; ms: number; at: P3; from: number; to: number };
 /** A moment it can be stopped at, and where it goes on from there. */
 export type Stop = { from: number; at: number; knot: Knot | null; says: "belief" | "plan" | "end" };
 export type Shot = {
@@ -54,7 +54,7 @@ export function filmOf(g: Graph, chapters: Chapter[], sewn: Worded[], { shape, d
   const x = (t: number) => (t - g.present) * days, now = g.zero + g.present * DAY;
   // Whoever looks is nearest. In a large group those who are heard come before the others.
   const heardOf = new Set(chapters.flatMap((c) => c.said.map((k) => k.row.by)));
-  const named = g.lanes.filter((l) => l.by && l.by !== NORA && g.people.has(l.by)), kept = new Set([named[0], ...named.filter((l) => heardOf.has(l.by)), ...named].slice(0, MOST_LANES + 1).filter((l, i, all) => l && all.indexOf(l) === i).slice(0, MOST_LANES));
+  const named = g.lanes.filter((l) => l.by && l.by !== NORA && g.people.has(l.by)), kept = new Set([...new Set([...named.slice(0, 1), ...named.filter((l) => heardOf.has(l.by)), ...named])].slice(0, MOST_LANES));
   const lanes = named.filter((l) => kept.has(l)).map(({ by }, i) => ({ by: by!, z: NEAR - i * LANE }));
   const laneOf = (id: string | null) => lanes.find((l) => l.by === id)?.z ?? NEAR - lanes.length * LANE;
   const back = Math.min(-22, ...chapters.flatMap((c) => c.said.map((k) => x(k.t)))) - 12;
@@ -105,7 +105,7 @@ export function filmOf(g: Graph, chapters: Chapter[], sewn: Worded[], { shape, d
   /* Her own thread, matter by matter. */
   const hers: Hers[] = [], words: Placed[] = [], lit: Yarn[] = [], labels: Label[] = [], stops: Stop[] = [];
   const grow: number[][][] = [], fronts: number[][] = [], glows: number[] = [], nights: number[][] = [], needles: { from: number; to: number; at: (t: number) => P3 }[] = [], shown: number[][] = [], cools: number[] = [], backs: number[] = [];
-  const cam: number[][] = [], hangs: { knot: Knot; at: P3; chapter: number }[] = [];
+  const cam: number[][] = [], hangs: { knot: Knot; aim: Knot; over: boolean; at: P3; chapter: number }[] = [];
   const far = slim ? 1.5 : 1;
   /** The eye stands off from what it looks at, `side` to the left, `up` and `out`. */
   const shoot = (t: number, look: P3, [side, up, out]: P3, blur: number) => cam.push([t, look[0] + side * far, look[1] + up * far, look[2] + out * far, ...look, blur]);
@@ -214,8 +214,8 @@ export function filmOf(g: Graph, chapters: Chapter[], sewn: Worded[], { shape, d
         backs.push(LASTS);
         const fly = track(back_);
         needles.push({ from: t, to: leaves + 0.35, at: (when) => placeOn(old_, fly(when)[0]!) });
-        shown.push([there_, was!]);
-        labels.push({ kind: "plan", knot: comes, moved: true, at: [px, 0.3, dz], from: there_, to: leaves + 0.3, chapter: n });
+        shown.push([there_, was! - g.present]);
+        labels.push({ kind: "plan", knot: comes, aim: c.aim, over: false, moved: true, at: [px, 0.3, dz], from: there_, to: leaves + 0.3, chapter: n });
         t = leaves + 0.35;
       }
       const { way: reach, lands } = arch([middle[0], middle[1]], [dx, dz], 0.62, RADIUS, isOver), flies = 1.05 + 0.18 * Math.sqrt(Math.abs(dx - middle[0])), down = t + flies, closed = down + 0.7, holds = closed + 1.2 * pace;
@@ -230,8 +230,8 @@ export function filmOf(g: Graph, chapters: Chapter[], sewn: Worded[], { shape, d
       backs.push(holds);
       needles.push({ from: t, to: holds, at: (when) => placeOn(reach, fly(when)[0]!) });
       shown.push([down, comesOn - g.present], [holds, comesOn - g.present]);
-      labels.push({ kind: "plan", knot: comes, at: [dx, 0.3, dz], from: down + 0.1, to: holds + 0.5, chapter: n });
-      hangs.push({ knot: comes, at: [dx, 0.3, dz], chapter: n });
+      labels.push({ kind: "plan", knot: comes, aim: c.aim, over: isOver, at: [dx, 0.3, dz], from: down + 0.1, to: holds + 0.5, chapter: n });
+      hangs.push({ knot: comes, aim: c.aim, over: isOver, at: [dx, 0.3, dz], chapter: n });
       stops.push({ from: rest + 0.01, at: holds, knot: comes, says: "plan" });
       t = holds;
     }

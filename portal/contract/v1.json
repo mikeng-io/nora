@@ -2924,7 +2924,7 @@
        }
       ],
       "default": null,
-      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and nobody ever disputed it; never for a fact, a trait or a guess."
+      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and nothing it came from was taken back, edited or disputed; never for a fact, a trait or a guess."
      },
      "by": {
       "anyOf": [
@@ -3379,7 +3379,7 @@
        }
       ],
       "default": null,
-      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and nobody ever disputed it; never for a fact, a trait or a guess."
+      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and nothing it came from was taken back, edited or disputed; never for a fact, a trait or a guess."
      },
      "by": {
       "anyOf": [

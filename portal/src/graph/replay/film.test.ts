@@ -119,6 +119,24 @@ describe("the film of them", () => {
     let was = film.at(0);
     for (let t = 1 / 30; t < film.ends; t += 1 / 30) { const shot = film.at(t); expect((Math.hypot(...shot.eye.map((v, i) => v - was.eye[i]!)) * 30) / shot.eye[1]).toBeLessThan(9); was = shot; }
   });
+  test("a page that was left open for two days tells the same days", async () => {
+    const days = async (open: number) => {
+      const rows = matter("trip", [["ann", 9 - open], ["ben", 8 - open]], 6 - open).map((r) => (r.id === "trip-step" ? { ...r, due_at: hours(30 + open), before: { title: null, summary: null, text: "", due_at: hours(78 + open), written_at: hours(open - 7) } } : r));
+      const g = { ...(await woven(rows)), present: open / 24 }, chapters = chaptersOf(g), film = filmOf(g, chapters, [sewn], { shape: 1.75, dark: false });
+      return Array.from({ length: Math.floor(film.ends * 4) }, (_, i) => film.at(i / 4).day);
+    };
+    const [now, later] = [await days(0), await days(48)];
+    expect(Math.max(...now)).toBeCloseTo(78 / 24);
+    expect(later).toHaveLength(now.length);
+    later.forEach((day, i) => expect(day).toBeCloseTo(now[i]!));
+  });
+  test("in a large group whoever looks and those who are heard have a lane, and the others fill the rest", async () => {
+    const all = "abcdefgh".split("").map((id) => ({ id, name: id })), said = all.map((p, i) => row(`said-${p.id}`, "item", "message", 9 + i / 10, { by: p.id, people: [p] }));
+    const g = await graphOf([...said, row("belief", "claim", "fact", 6, { confidence: "high", state: "current", lines: line("cites", "said-f", "said-g", "said-h") })]), chapters = chaptersOf(g);
+    const lanes = filmOf(g, chapters, [sewn], { shape: 1.75, dark: false }).labels.flatMap((l) => (l.kind === "who" && l.from < 1 ? [l.id] : []));
+    expect(lanes).toHaveLength(6);
+    expect(lanes).toEqual(expect.arrayContaining(["f", "g", "h"]));
+  });
   test("the same rows are the same film", async () => {
     const [a, b] = [await make(), await make()];
     expect(JSON.stringify([a.film.yarn, a.film.hers, a.film.at(9)])).toBe(JSON.stringify([b.film.yarn, b.film.hers, b.film.at(9)]));

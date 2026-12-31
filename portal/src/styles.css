@@ -2202,6 +2202,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .greplay > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .7s var(--in); }
 .greplay[data-there] > canvas { opacity: 1; }
 .greplay > div:not(.greel) > * { position: absolute; left: 0; top: 0; margin: 0; visibility: hidden; will-change: transform; pointer-events: none; }
+.gwait { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 24px; text-align: center; text-wrap: balance; color: #C3CFF5; }
 .gsaid { display: flex; align-items: flex-end; gap: 8px; width: max-content; max-width: min(340px, 78vw); color: #1A2134; }
 .gbubble { padding: 9px 14px 10px; border-radius: 18px 18px 18px 5px; background: #FEFDFA; font-size: 16px; line-height: 1.35; box-shadow: 0 6px 24px #080A184C; }
 .gbubble > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }

@@ -27,7 +27,6 @@ from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
-    disputed_ids,
     holding_lines,
     message_facts,
     message_media,
@@ -50,6 +49,7 @@ from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, 
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
+from nora.memory.adapters.query_engine_taken_back import taken_back_ids
 from nora.memory.adapters.query_engine_told import told_rows
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.adapters.room_sightings import RoomSightings
@@ -566,13 +566,14 @@ class _MemberSession(SqlGraphRead):
         """The live claims about each of `targets` the member may see, newest first."""
         return await note_ids(self, targets)
 
-    async def disputed(self, claims: tuple[str, ...]) -> GraphReadResult[str]:
-        """Those of `claims`, all of them admitted, that anybody ever disputed."""
+    async def taken_back(self, versions: tuple[str, ...]) -> GraphReadResult[str]:
+        """Those of `versions`, all of them admitted, that came from something somebody took
+        back, changed or disputed since."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         try:
             async with asyncio.timeout_at(self._deadline):
-                found = await disputed_ids(self._conn, self._unit, claims)
+                found = await taken_back_ids(self._conn, self._unit, versions)
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", found)
@@ -690,8 +691,8 @@ class SqlMemberRead:
     ) -> GraphReadResult[tuple[str, str]]:
         return await self._session.holding_notes(targets)
 
-    async def disputed(self, claims: tuple[str, ...]) -> GraphReadResult[str]:
-        return await self._session.disputed(claims)
+    async def taken_back(self, versions: tuple[str, ...]) -> GraphReadResult[str]:
+        return await self._session.taken_back(versions)
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()

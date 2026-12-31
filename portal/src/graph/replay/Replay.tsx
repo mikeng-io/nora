@@ -36,9 +36,9 @@ function colours(el: HTMLElement, dark: boolean) {
 }
 
 export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => void; close: () => void }) {
-  const graph = held.graph.use(), came = held.came.use(), dark = useDark();
+  const graph = held.graph.use(), came = held.came.use(), trouble = held.trouble.use(), dark = useDark();
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), when = useRef<HTMLParagraphElement>(null), over = useRef<HTMLDivElement>(null);
-  const [there, setThere] = useState(false), [shape, setShape] = useState(0), [lettered, setLettered] = useState(0);
+  const [there, setThere] = useState(false), [shape, setShape] = useState(0), [lettered, setLettered] = useState("");
   const words = useRowWords(), names = useNames();
 
   useEffect(() => {
@@ -48,20 +48,26 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
     return () => { left = true; };
   }, [held]);
   // Which words there are is known once they came.
-  const chapters = useMemo(() => (there ? chaptersOf(graph) : []), [there, graph, came]);
+  const told = useRef<Told | null>(null);
+  // What plays goes on as it was chosen for as long as it stands, whatever else comes meanwhile.
+  const chapters = useMemo(() => (!there ? [] : told.current && stands(told.current, graph) ? told.current.chapters : chaptersOf(graph)), [there, graph, came]);
   useEffect(() => held.say(knotsOf(chapters)), [held, chapters]);
   // An address that is opened when there is no news leads to the graph itself.
   useEffect(() => { if (there && !chapters.length) close(); }, [there, chapters, close]);
   const read = chapters.length > 0 && knotsOf(chapters).every((k) => k.read);
-  // The same matters in the same words are the same film, whatever else is read meanwhile.
-  const same = read ? knotsOf(chapters).map((k) => k.row.id + wordsOf(k) + (noteOf(k) ?? "") + (wasCalled(k) ?? "") + (k.row.before?.due_at ?? "")).join("\n") : "";
+  // The same matters in the same words are the same film.
+  const same = read ? [...knotsOf(chapters).map((k) => k.row.id + says(k)), ...chapters.map((c) => `${c.aim.row.id} ${c.comes?.knot.row.id} ${c.comes?.over}`)].join("\n") : "";
   useEffect(() => {
     if (!same) return;
     let left = false;
-    void letters(chapters.flatMap((c) => [wordsOf(c.belief), wasCalled(c.belief) ?? ""]), getComputedStyle(box.current!).getPropertyValue("--display")).then(() => { if (!left) setLettered((n) => n + 1); });
+    void letters(chapters.flatMap((c) => [wordsOf(c.belief), wasCalled(c.belief) ?? ""]), getComputedStyle(box.current!).getPropertyValue("--display")).then(() => { if (!left) setLettered(same); });
     return () => { left = true; };
   }, [same]);
-  const film = useMemo(() => (same && lettered && shape ? make(graph, chapters, getComputedStyle(box.current!).getPropertyValue("--display"), shape, dark) : null), [same, lettered, shape, dark]);
+  const film = useMemo(() => {
+    if (!same || lettered !== same || !shape) return null;
+    told.current = { chapters, lines: new Map(knotsOf(chapters).map((k) => [k.row.id, says(k)])) };
+    return make(graph, chapters, getComputedStyle(box.current!).getPropertyValue("--display"), shape, dark);
+  }, [same, lettered, shape, dark]);
 
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(() => !still()), [ended, setEnded] = useState(false);
   const run = useRef({ t: 0, playing, seek: null as number | null });
@@ -81,12 +87,15 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
 
   const drawing = useRef<Drawing | null>(null);
   useEffect(() => {
-    drawing.current = yarnOn(canvas.current!);
-    // Where it cannot be drawn there is nothing to play.
+    const on = canvas.current!, lost = () => close();
+    // A device that refuses a part of it is told of, and leads back like one that cannot draw at all.
+    try { drawing.current = yarnOn(on); } catch (e) { reportError(e); }
+    // Where it cannot be drawn there is nothing to play, nor once the browser takes the surface away.
     if (!drawing.current) close();
+    on.addEventListener("webglcontextlost", lost);
     const sized = new ResizeObserver(([e]) => setShape(Math.round((e!.contentRect.width / Math.max(1, e!.contentRect.height)) * 8) / 8));
     sized.observe(box.current!);
-    return () => sized.disconnect();
+    return () => { sized.disconnect(); on.removeEventListener("webglcontextlost", lost); drawing.current?.close(); drawing.current = null; };
   }, []);
 
   useEffect(() => {
@@ -98,6 +107,9 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
     const felt = watch((level) => { less = level; });
     const paint = (now: number) => {
       frame = requestAnimationFrame(paint);
+      const { clientWidth: w = 0, clientHeight: h = 0 } = box.current ?? {};
+      // While the page is folded away there is nothing to draw on, and one more frame may come once it is gone.
+      if (!w || !h) return;
       const gap = last ? now - last : 16, r = run.current;
       last = now;
       if (document.hidden) return;
@@ -111,7 +123,7 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
       if (i !== shown) setAt((shown = i));
       if (over_ !== r.t >= film.ends) setEnded((over_ = r.t >= film.ends));
 
-      const { clientWidth: w, clientHeight: h } = box.current!, ratio = Math.min(devicePixelRatio, 2, DOTS / w) * [1, 0.7, 0.5][less]!;
+      const ratio = Math.min(devicePixelRatio, 2, DOTS / w) * [1, 0.7, 0.5][less]!;
       brush.fit(Math.round(w * ratio), Math.round(h * ratio));
       const shot = film.at(r.t), see = seen(shot.eye, shot.look, w / h);
       brush.draw(shot, see, breath, less > 0);
@@ -144,7 +156,7 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
         el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
       });
     };
-    run.current.seek = still_ ? film.stops[0]!.at : run.current.t;
+    run.current.seek = still_ ? film.stops[Math.min(at, film.stops.length - 1)]!.at : run.current.t;
     frame = requestAnimationFrame(paint);
     return () => cancelAnimationFrame(frame);
   }, [film]);
@@ -172,14 +184,15 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
       <canvas ref={canvas} aria-hidden="true" />
       <div ref={over}>
         {film?.labels.map((l, i) => (
-          l.kind === "said" ? <p key={i} className="gsaid"><Avatar person={l.knot.row.people.find((p) => p.id === l.knot.row.by)!} /><span className="gbubble">{seenIn(l.knot) ? <Copy picture={seenIn(l.knot)!} name={wordsOf(l.knot)} /> : <span><Words k={l.knot} /></span>}</span></p>
+          l.kind === "said" ? <p key={i} className="gsaid"><Avatar person={speaker(l.knot)} /><span className="gbubble">{seenIn(l.knot) ? <Copy picture={seenIn(l.knot)!} name={wordsOf(l.knot)} /> : <span><Words k={l.knot} /></span>}</span></p>
             : l.kind === "belief" ? <p key={i} className="gheld">{words.what(l.knot.row)}</p>
               : l.kind === "note" ? <p key={i} className="gtold">{noteBefore(l.knot, noteOf(l.knot)) && <s>{noteBefore(l.knot, noteOf(l.knot))}</s>}<span>{noteOf(l.knot)}</span></p>
-              : l.kind === "plan" ? <button key={i} className="ghangs" data-over={chapters[l.chapter]!.comes!.over || undefined} onClick={() => open(chapters[l.chapter]!.aim)}><b>{wordsOf(l.knot)}</b>{l.moved ? <s>{clock(l.knot.row.before!.due_at!)}</s> : <span>{whenOf(l.knot)}</span>}</button>
+              : l.kind === "plan" ? <button key={i} className="ghangs" data-over={l.over || undefined} onClick={() => open(l.aim)}><b>{wordsOf(l.knot)}</b>{l.moved ? <s>{clock(l.knot.row.before!.due_at!)}</s> : <span>{whenOf(l.knot)}</span>}</button>
                 : l.kind === "who" ? <p key={i} className="gof">{names([graph.people.get(l.id)!])}</p>
                   : <p key={i} className="gof gday">{weekday().format(l.ms)}</p>
         ))}
       </div>
+      {!film && trouble > 0 && <p className="gwait" role="status">{t("graph.trouble")}</p>}
       <p className="gat mono" ref={when} aria-hidden="true" />
       <p className="sr" aria-live="polite">{said}</p>
       <div className="greel">
@@ -199,6 +212,13 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
   );
 }
 
+/** What is told, and what each row of it said when the film was made. */
+type Told = { chapters: Chapter[]; lines: Map<string, string> };
+const says = (k: Knot) => [wordsOf(k), noteOf(k), wasCalled(k), k.row.before?.due_at].join("\n");
+/** Whether every row of it is still there and says the same, as far as that is read. */
+const stands = ({ lines }: Told, graph: Graph) => [...lines].every(([id, line]) => { const k = graph.of(id); return !!k && (!k.read || says(k) === line); });
+/** Who said it; somebody who can no longer be named is still somebody. */
+const speaker = ({ row }: Knot) => row.people.find((p) => p.id === row.by) ?? { id: row.by!, name: null };
 /** The picture that somebody sent without a word. */
 const seenIn = (k: Knot) => (quoted(k) ? null : k.row.attached.find((a) => a.picture)?.picture ?? null);
 /** What a belief says beyond its name, and what it said there before, where that was something else. */
