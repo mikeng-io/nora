@@ -45,7 +45,8 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   there. No other process may write in the journal at all. The main process takes from the row what is wanted, and whose account it is from the service alone.
 - **The main process is trusted with every credential.** It opens them all, and by adding one, putting it in use and removing
   the other it can also put a value of its own in the place of any. Its rights do not prevent that: they only make what
-  is added a candidate first and leave a line for each step. It adds one because it serves the private door, where the
+  is added a candidate first and refuse a change to a sealed value where it stands. The line in the record for each
+  step is written by Nora's code, and no right forces it. It adds one because it serves the private door, where the
   operator gives it. That stays inside the same boundary: whoever holds the main process already has every value and
   decides which one each process is handed.
 - **Nobody else writes in the operator's name.** What the operator asks at the private door is carried out on the
