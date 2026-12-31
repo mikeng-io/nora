@@ -12,6 +12,8 @@ from pydantic import BaseModel
 
 from nora.domain.media import PICTURE_NOTES
 
+from .picture_comments import holds_comment
+
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 #: What the contract document says on each route, kind, filter and field opened to an MCP client.
@@ -91,8 +93,8 @@ def asks_only_what_is_opened(model: type[BaseModel] | None, names: Iterable[str]
 
 
 async def leaves_nothing_behind(media_type: str, content: Any, mask: Mask) -> bool:
-    """Whether a file may go to an MCP client: a picture without a camera's or an editor's notes,
-    or a short plain text without a coordinate. No video, sound or other file ever does."""
+    """Whether a file may go to an MCP client: a picture without a camera's or an editor's notes
+    and without a comment, or a short plain text without a coordinate. No other file ever does."""
     if media_type in _PLAIN_TEXT:
         if content.size > _TEXT_LOOKED_THROUGH:
             return False
@@ -111,7 +113,8 @@ async def leaves_nothing_behind(media_type: str, content: Any, mask: Mask) -> bo
             if any(mark in before + piece for mark in notes):
                 return False
             before = piece[-_MARK_BYTES:]
-    return True
+    async with aclosing(content.pieces(0, content.size)) as pieces:
+        return not await holds_comment(media_type, pieces)
 
 
 def _names(value: Any) -> Iterator[str]:

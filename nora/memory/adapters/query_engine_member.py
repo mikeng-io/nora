@@ -270,13 +270,17 @@ class _MemberSession(SqlGraphRead):
 
     def _on_page(self, source: str, image: Mapping[str, Any]) -> bool:
         if self._accounts and (source == "graph_deed" or image.get("part") == SKILL_PART):
-            return told_as_account(source, image) and not (
-                self.scope.outside and image.get("exposure") == "location")
+            return self._told_as_account(source, image)
         if self._sightings and source == "claim":
             return told_beside_a_picture(image)
         return on_a_page(source, image, viewer_ids=self.scope.viewer_ids,
                          private=self.scope.clearance.here) and (
                              not self.scope.outside or may_leave(source, image))
+
+    def _told_as_account(self, source: str, image: Mapping[str, Any]) -> bool:
+        # An internal row never leaves, and an account tells what its rows say.
+        return told_as_account(source, image) and (
+            not self.scope.outside or image.get("exposure") == "external")
 
     def _cleared(self, source: str, image: Mapping[str, Any], record: str | None) -> bool:
         clearance, lineage = self.scope.clearance, image.get("lineage")
@@ -443,7 +447,8 @@ class _MemberSession(SqlGraphRead):
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
         """Whether a verdict, deed or answer may count in what the member is told."""
         missed = self._links_missed
-        cleared = told_as_account("graph_deed", image) and self._cleared("graph_deed", image, None)
+        cleared = self._told_as_account("graph_deed", image) and self._cleared(
+            "graph_deed", image, None)
         if self._links_missed > missed:  # A count that is short would not say so.
             raise RetrievalUnavailableError(LINKS_UNREAD)
         return cleared

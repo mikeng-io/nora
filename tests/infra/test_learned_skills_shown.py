@@ -18,6 +18,7 @@ from nora.domain.managed import check_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     FORGET_REQUEST,
+    GRAPH_DEED,
     INTENTION,
     INTENTION_VERDICT,
     REGISTRY,
@@ -322,9 +323,10 @@ async def test_access_that_ended_while_reading_or_cannot_be_told_is_unavailable(
     assert (await told.read(PERSON)).outcome is ReadOutcome.UNAVAILABLE
 
 
-@pytest.mark.parametrize(("room", "viewer", "leaves"), [(ROOM, PERSON, True), (DM, OTHER, False)])
-async def test_a_skill_learned_in_private_is_not_told_to_an_mcp_client(
-    scenario, checker, told, room, viewer, leaves,
+@pytest.mark.parametrize(("room", "viewer", "told_once_external"), [
+    (ROOM, PERSON, True), (DM, OTHER, False)])
+async def test_a_skill_resting_on_an_internal_or_a_private_row_is_not_told_to_an_mcp_client(
+    scenario, checker, told, room, viewer, told_once_external,
 ):
     if room == ROOM:
         citations = await three_deeds(scenario)
@@ -338,4 +340,10 @@ async def test_a_skill_learned_in_private_is_not_told_to_an_mcp_client(
     told.reads = LearnedSkillReads(
         graph=OutsideGraph(told.graph), bindings=told.bindings, viewer_access=told.ask,
         screen=lambda text: None, clock=lambda: LATER)
-    assert await told.names(viewer) == (["rain-report"] if leaves else [])
+    assert await told.names(viewer) == [], "her deeds are internal"
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).values(exposure="external"))
+    assert await told.names(viewer) == [], "what it was learned from still is"
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_DEED).values(exposure="external"))
+    assert await told.names(viewer) == (["rain-report"] if told_once_external else [])

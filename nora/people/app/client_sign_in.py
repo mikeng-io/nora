@@ -57,7 +57,7 @@ _OWN_MACHINE = frozenset({"localhost", "127.0.0.1", "::1"})
 # address takes otherwise than another. No name before the host, no `;`, no wildcard, no fragment.
 _WAY_BACK = re.compile(
     r"https?://(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[::1\])(?::[0-9]{1,5})?"
-    r"(?:/[A-Za-z0-9/._~%+-]*)?(?:\?[A-Za-z0-9/._~%+=&:-]*)?", re.IGNORECASE)
+    r"(?:/[A-Za-z0-9/._~%+-]*)?(?:\?[A-Za-z0-9/._~%+=&:-]*)?", re.ASCII | re.IGNORECASE)
 # How long Hydra lets an access token live where its client says nothing.
 ISSUER_TOKEN_LIFETIME = timedelta(hours=1)
 # The longest a token may live from issue to expiry.

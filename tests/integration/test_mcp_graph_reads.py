@@ -57,6 +57,10 @@ KINDS = ("intake.stop", "intake.dispute")
 INSIDE = {
     "own chat": "Own chat words", "from own chat": "Derived words", "place": "Location words",
     "ended": "Ended words", "bob's chat": "Bobs words"}
+#: And by their ids, which a list of holdings gives without their words.
+WITHHELD = tuple(f'"{one}"' for one in (
+    "intention:own-chat", "intention:derived", "intention:place", "intention:ended",
+    "intention:bobs", "c-own-chat", "c-derived", "c-place", "said-in-private"))
 
 
 async def _intention(graph: SqlCognitiveGraph, key: str, text: str, room: str = GROUP,
@@ -169,6 +173,7 @@ async def test_every_list_of_the_graph_leaves_out_what_may_not_leave(world: Worl
         assert kept in told and own not in told, collection
         for why, words in INSIDE.items():
             assert words not in told, (collection, why)
+        assert not [one for one in WITHHELD if one in told], collection
         assert not [part for part in OF_A_POINT if part in told], collection
     # What was said in private is not among what a claim rests on.
     [claim] = await world.mcp.items(f"/v1/graph/claims?unit={UNIT.id}")

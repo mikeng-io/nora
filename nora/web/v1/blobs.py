@@ -60,6 +60,9 @@ _BLOB_HEADERS = {
 
 #: A download name that cannot break out of the header it is quoted in.
 _SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,160}")
+_ENDING = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,7}\Z")
+#: What stands for the comma or the space between two numbers in a plain name.
+_AS_SPACES = str.maketrans("_-", "  ")
 
 
 class BlobRef(BaseModel):
@@ -97,6 +100,18 @@ class BlobPayload:
             raise ValueError("BlobPayload.attachment needs a filename")
         if self.name is not None and self.filename is None:
             raise ValueError("BlobPayload.name needs a filename beside it")
+
+    def masked(self, mask: Mask) -> BlobPayload:
+        """The same, its name with each coordinate masked, also one whose signs a plain name lacks;
+        the plain name then says only what sort of file it is."""
+        if self.filename is None:
+            return self
+        name = None if self.name is None else mask(self.name)
+        as_read = {self.filename, self.filename.translate(_AS_SPACES)}
+        if name == self.name and all(mask(said) == said for said in as_read):
+            return self
+        ending = _ENDING.search(self.filename)
+        return replace(self, filename="file" + (ending[0] if ending else ""), name=name)
 
     @property
     def disposition(self) -> str:
@@ -438,6 +453,7 @@ def _make_blob_view(
                         payload.media_type, payload.content, mask):
                     read = replace(read, outcome=ReadOutcome.NOTHING_FOUND, payload=None)
             if read.outcome is ReadOutcome.OK and isinstance(payload := read.payload, BlobPayload):
+                payload = payload.masked(mask) if caller.outside else payload
                 content = payload.content
                 ended = functools.partial(record, route.contract.value, "blobs")
                 etag = f'"{content.sha256}"'

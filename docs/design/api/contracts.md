@@ -147,7 +147,8 @@ holds each one's shape.
   `rooms` telling the ids and units the other reads are asked by; in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
   no `interruptions`, and neither the location nor online-activity parts), `installations`
   without other agents, `tools`, and `skills` (authored, plus learned only within the person's
-  clearance, narrowed by the MCP limits);
+  clearance, narrowed by the MCP limits: one that rests on an internal row, as her own deeds are, is
+  not told);
   `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`,
   MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md)),
   of `attachments` the list and not the file, and of `media` what was sent in shared rooms;

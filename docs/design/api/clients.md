@@ -118,16 +118,16 @@ offline host command.
   no coordinate, no personal face reference or picture mark, no original video or unstripped file
   metadata, and no management, setup, queue or credential data, whatever the person themselves
   could see. The [clearance](../principles.md#who-may-know-what) of the person is narrowed before
-  anything is read, so what is left out is neither counted nor hinted at, and what it may not read it
-  cannot change. A file goes out only where Nora has looked through it and nothing in it tells where
-  it is from; one she cannot look through stays.
+  anything is read, so what is left out is neither counted nor hinted at, not by where a page ends
+  either, and what it may not read of the graph it cannot change. A file goes out only where Nora has
+  looked through it and nothing in it tells where it is from; one she cannot look through stays.
 - **Closed unless opened.** Every route, every part of an answer and every operation kind states
   whether an MCP client may use it; anything that says nothing is withheld, so an addition never
   leaks or becomes callable by accident. The public door serves an MCP client a filtered
   `/v1/contract` containing only what is opened to it and named by its grant.
-- **What it does leaves a trace.** Each operation it submits is in the [audit log](../obs/audit-log.md) as its
-  person's own, with the client sign-in it came through, so a grant somebody was tricked into tells what
-  was done by it.
+- **What it does leaves a trace.** Each operation it submits of a kind that is opened to it and
+  granted is in the [audit log](../obs/audit-log.md) as its person's own, with the client sign-in it
+  came through, so a grant somebody was tricked into tells what was done by it.
 - **Nora enforces every limit**, on every answer and file, from the authenticated caller and
   client class behind the token. The MCP server is not trusted to filter answers or enforce scope.
 

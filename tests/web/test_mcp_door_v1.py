@@ -7,11 +7,14 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from hashlib import sha256
+from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pydantic import BaseModel
 
 from nora.agent.egress import mask_coordinates
@@ -46,7 +49,7 @@ from nora.web.v1 import (
     build_door,
     open_to_mcp,
 )
-from nora.web.v1.outside import no_mask
+from nora.web.v1.outside import leaves_nothing_behind, no_mask
 from scripts.api_contract import read_part
 from tests.web.outside_door import OF_A_POINT, WHERE
 from tests.web.test_portal_contract import _every_route
@@ -294,6 +297,7 @@ class Small:
         self.outcome = OperationOutcome.COMPLETE
         self.kind = "do"
         self.file = ("text/plain", b"plain words")
+        self.named: dict[str, Any] = {}
         self.used: list[tuple[str | None, str, OperationOutcome]] = []
 
     def _read(self, payload: Any) -> Read[Any]:
@@ -326,7 +330,8 @@ class Small:
 
     async def blob(self, _caller: Caller, _key: str) -> Read[Any]:
         media_type, data = self.file
-        return self._read(BlobPayload(media_type=media_type, content=Bytes(data)))  # type: ignore[arg-type]
+        return self._read(BlobPayload(
+            media_type=media_type, content=Bytes(data), **self.named))  # type: ignore[arg-type]
 
     def operations(self) -> OperationRoute:
         async def proven(_caller: Caller) -> None:
@@ -451,6 +456,13 @@ async def test_what_a_client_does_is_recorded_however_it_ends(
     assert len(small.used) == 1
 
 
+def _drawn() -> bytes:
+    out = BytesIO()
+    Image.new("RGB", (8, 8), "white").save(out, "JPEG")
+    return out.getvalue()
+
+
+PICTURE = _drawn()
 EXIF = b"\xff\xd8\xff\xe1\x00\x20Exif\x00\x00GPS" + b"\x00" * 40
 
 
@@ -459,7 +471,7 @@ EXIF = b"\xff\xd8\xff\xe1\x00\x20Exif\x00\x00GPS" + b"\x00" * 40
     ("text/plain", WORDS.encode(), False),
     ("text/plain", b"\xff\xfe not words", False),
     ("text/plain", b"a" * (1024 * 1024 + 1), False),
-    ("image/jpeg", b"\xff\xd8\xff\xdb" + b"\x00" * 60, True),
+    ("image/jpeg", PICTURE, True),
     ("image/jpeg", EXIF, False),
     ("video/mp4", b"\x00" * 60, False),
     ("application/pdf", b"%PDF-1.7 " + b"\x00" * 60, False),
@@ -480,3 +492,64 @@ async def test_a_file_leaves_only_where_nothing_in_it_tells_where_it_is_from(
     own = await aiohttp_client(small.door(Caller(CallerKind.PERSON, person_id="alice")))
     async with own.get(path, headers=AUTH) as response:
         assert await response.read() == data
+
+
+def _picture(kind: str, **how: Any) -> bytes:
+    out = BytesIO()
+    frames = [Image.effect_noise((64, 64), 90 + n).convert("P" if kind == "GIF" else "RGB")
+              for n in range(3)]
+    more = {"save_all": True, "append_images": frames[1:]} if kind == "GIF" else {}
+    frames[0].save(out, kind, **more, **how)
+    return out.getvalue()
+
+
+def _words(kind: str) -> PngInfo:
+    said = PngInfo()
+    said.add_text("Comment", "Taken at the pier", zip=kind == "zTXt")
+    if kind == "iTXt":
+        said = PngInfo()
+        said.add_itxt("Comment", "Taken at the pier")
+    return said
+
+
+@pytest.mark.parametrize(("media_type", "data", "leaves"), [
+    ("image/png", _picture("PNG"), True),
+    *(("image/png", _picture("PNG", pnginfo=_words(kind)), False)
+      for kind in ("tEXt", "zTXt", "iTXt")),
+    ("image/jpeg", _picture("JPEG", quality=95), True),
+    ("image/jpeg", _picture("JPEG", progressive=True), True),
+    ("image/jpeg", _picture("JPEG", comment=b"Taken at the pier"), False),
+    ("image/gif", _picture("GIF"), True),
+    ("image/gif", _picture("GIF", comment=b"Taken at the pier"), False),
+    ("image/webp", _picture("WEBP"), True),
+    ("image/gif", _picture("GIF")[:-40], False),
+    ("image/png", _picture("PNG")[:-40], False),
+    ("image/jpeg", b"\xff\xd8\xff\xdb" + b"\x00" * 60, False),
+], ids=["png", "tEXt", "zTXt", "iTXt", "jpeg", "progressive jpeg", "jpeg comment", "gif",
+        "gif comment", "webp", "cut gif", "cut png", "no jpeg"])
+async def test_a_picture_with_words_written_into_it_does_not_leave(
+    media_type: str, data: bytes, leaves: bool,
+) -> None:
+    assert await leaves_nothing_behind(media_type, Bytes(data), mask_coordinates) is leaves
+
+
+@pytest.mark.parametrize(("filename", "name", "told"), [
+    ("a.txt", None, 'attachment; filename="a.txt"'),
+    ("trip.txt", f"{WHERE}.txt",
+     "attachment; filename=\"file.txt\"; filename*=UTF-8''%5Blocation%20withheld%5D.txt"),
+    (f"{WHERE}.txt".replace(", ", "_"), None, 'attachment; filename="file.txt"'),
+    ("2026-12-20_plan.txt", "2026-12-20 plan.txt",
+     "attachment; filename=\"2026-12-20_plan.txt\"; filename*=UTF-8''2026-12-20%20plan.txt"),
+])
+async def test_the_name_a_file_is_sent_under_tells_no_coordinate(
+    aiohttp_client: Any, filename: str, name: str | None, told: str,
+) -> None:
+    small = Small()
+    small.named = {"filename": filename, "name": name, "attachment": True}
+    path = f"/v1/files/blobs/{'0' * 64}"
+    client = await aiohttp_client(small.door(_client()))
+    async with client.get(path, headers=AUTH) as response:
+        assert (response.status, response.headers["Content-Disposition"]) == (200, told)
+    own = await aiohttp_client(small.door(Caller(CallerKind.PERSON, person_id="alice")))
+    async with own.get(path, headers=AUTH) as response:
+        assert filename in response.headers["Content-Disposition"]

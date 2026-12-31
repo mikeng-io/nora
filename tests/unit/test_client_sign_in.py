@@ -149,6 +149,10 @@ def test_a_named_app_is_never_approved_as_a_client() -> None:
     ("https://model.example/back?a=b;c=d", None),
     ("https://model.example/back?a=b&c=%2Fd", "model.example"),
     ("https://model.example/ba ck", None), ("https://model.example/back\n", None),
+    # What a reader takes for a letter, and what lower case makes one of.
+    ("https://di\u017fcord.example/cb", None), ("https://d\u0131scord.example/cb", None),
+    ("https://\u0130nstagram.example/cb", None), ("https://\u212aeep.example/cb", None),
+    ("https://model.example/\u212a", None),
     ("https://model.example/<b>", None), ("https://-model.example/", None),
     ("https://model.example:port/", None),
     ("https://m\u043edel.example/", None),  # a letter that only looks like the one

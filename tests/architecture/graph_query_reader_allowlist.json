@@ -340,7 +340,7 @@
     "symbol": "SqlDrafts.page",
     "fingerprint": "b094bc7126e2fc1a55c9",
     "count": 1,
-    "owner": "ec3c7678e9edee990336",
+    "owner": "bcca8a61c1d3d924ceb0",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Pages a person's own drafts under the same test of each asking message; returns drafts, never a message."
