@@ -38,6 +38,7 @@ from nora.memory.adapters.query_engine_holdings import (
 from nora.memory.adapters.query_engine_ranges import (
     change_askers,
     deed_ids_serving,
+    newer_than,
     newest_room_items,
     open_anchor_ids,
     stop_ids,
@@ -587,13 +588,7 @@ class _MemberSession(SqlGraphRead):
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         shown = {row.graph_id for row, _ in admitted if not row.deleted_source}
-        times = [at for key, at, _ in items[:cap] if key in shown]
-        # Past the cap only what arrived after the oldest item read is counted whole.
-        floor = items[cap - 1][1] if len(items) > cap else None
-        totals = tuple(
-            None if floor is not None and start < floor
-            else sum(at > start for at in times) for start in since
-        )
+        totals = newer_than(items, shown, since, cap)
         if None in totals:
             return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
         return GraphReadResult("ok", totals)
