@@ -280,6 +280,8 @@ def declared_case(
 def configure_live_models(path: Path, upstream: str = MODEL_UPSTREAM) -> None:
     """Use the template's model settings with all describers on the one gateway."""
     text = path.read_text(encoding="utf-8")
-    text = text.replace(MODEL_UPSTREAM, upstream)
+    template = 'base_url = "https://api.openai.com/v1"'
+    assert template in text
+    text = text.replace(template, f'base_url = "{upstream}"')
     path.write_text(text + f'\n[model_routes.eval_judge]\nmodel = "{ROUTED_JUDGE}"\n',
                     encoding="utf-8")

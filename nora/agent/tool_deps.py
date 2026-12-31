@@ -47,7 +47,9 @@ from nora.domain.managed import AccessUnreadError
 from nora.domain.media import HANDLE_CHARS, GifCandidate, MediaObject, born_in_room
 from nora.domain.mobility_place_forecast import place_words
 from nora.domain.models import PersonRef, TranscriptRow
+from nora.domain.rollup import LOCAL_TZ
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
+from nora.infra.sql.mobility import SqlMobilityStore
 
 __all__ = [
     "ComputerDeps",
@@ -195,7 +197,10 @@ class ToolDeps:
         turn, media = self.turn, self.collaborators.media
         object.__setattr__(self, "_been_day_ms", 24 * 60 * 60 * 1000)
         object.__setattr__(self, "_been_max_days", 90)
-        object.__setattr__(self, "_been_tz_name", "Asia/Hong_Kong")
+        # A summons is handed a store that nothing may ask anything of, so only the real one is.
+        store = self.collaborators.location.mobility
+        zone = store.tz_name if isinstance(store, SqlMobilityStore) else LOCAL_TZ
+        object.__setattr__(self, "_been_tz_name", zone)
         object.__setattr__(self, "_been_arms", ("day", "places", "rhythm", "routes"))
         object.__setattr__(self, "_been_everyone", frozenset({"everyone", "大家"}))
         object.__setattr__(self, "_been_anomaly_min_samples", 5)

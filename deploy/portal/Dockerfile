@@ -6,9 +6,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3 /go-pmtiles /usr/local/bin/pmtiles
 WORKDIR /portal
-# Fetched again only when this script changes: the publisher keeps the layer in its cache.
+# The city whose streets and hills the map holds, as west,south,east,north. Empty: the outline of
+# the world alone.
+ARG BASEMAP_BBOX=""
+# Fetched again only when this script or the box changes: the publisher keeps the layer in its cache.
 COPY portal/scripts/basemap.sh scripts/
-RUN scripts/basemap.sh
+RUN scripts/basemap.sh "$BASEMAP_BBOX"
 
 FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS app
 WORKDIR /nora/portal

@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.126](https://github.com/mikeng-io/nora/compare/v8.0.125...v8.0.126) (2026-12-31)
+
+
+### Features
+
+* **cli:** nora init and nora up set her up on a computer of one's own ([4f24e39](https://github.com/mikeng-io/nora/commit/4f24e39676c4b742cd6e57477ce71b115df72b65))
+
+
+### Bug Fixes
+
+* **cli:** going over an instance again drops nothing that nobody asked to drop ([be06dae](https://github.com/mikeng-io/nora/commit/be06dae788f6e8753cfece7a2cbb150814e8b84d))
+* **cli:** nora groups does not ask Signal where Signal is off ([0254fda](https://github.com/mikeng-io/nora/commit/0254fda4833d4e0829a66e9dc4b4ff621b00e42d))
+* **cli:** the host commands are in the map, the act list and out of the stores' names ([6ca692f](https://github.com/mikeng-io/nora/commit/6ca692fe06c837c28025c8ece113d9fbe9e85ccc))
+* **cli:** the import rules name the host commands beside the other packages ([b692f40](https://github.com/mikeng-io/nora/commit/b692f402b0d4b1de8b101060430ebb7e8e6394fa))
+
 ## [8.0.125](https://github.com/mikeng-io/nora/compare/v8.0.124...v8.0.125) (2026-12-31)
 
 
