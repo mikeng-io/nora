@@ -355,7 +355,7 @@ async def test_while_a_failed_turn_waits_the_rooms_next_message_is_answered_and_
     first = await scene.row()
     assert first["state"] == "retryable_failure"
     assert await store.next_due("signal", GROUP) == first["due_at"]
-    waiting = await QueueInspector(None, engine=scene.world.engine).inspect([], platform="signal")
+    waiting = await QueueInspector(engine=scene.world.engine).inspect("signal")
     assert (waiting.deferred, waiting.oldest_due_seconds) == ({"retryable_failure": 1}, 0.0)
 
     await scene.look_again()

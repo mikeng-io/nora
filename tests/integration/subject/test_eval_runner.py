@@ -98,10 +98,10 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
 
     started = [row for row in events if row["kind"] == "stimulus.started"]
     admitted = [row for row in events if row["kind"] == "stimulus.admitted"]
-    claims = [row for row in events if row["kind"] == "span_finished"
-              and row["name"] == "queue.claim"
-              and row["attributes"].get("nora.bridge.event_id") == "eval-0"]
-    assert len(started) == 4 and len(admitted) == 3 and claims
+    attempts = [row for row in events if row["kind"] == "span_finished"
+                and row["name"] == "queue.attempt"
+                and row["attributes"].get("nora.bridge.event_id") == "eval-0"]
+    assert len(started) == 4 and len(admitted) == 3 and attempts
     first, envelope = started[0], admitted[0]["envelope"]
     # The production envelope the journal holds: Miles' resolved account, stamped by the
     # semantic clock from the restore cut, never the wall clock or a generated sender.
