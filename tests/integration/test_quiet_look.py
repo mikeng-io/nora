@@ -8,8 +8,10 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -20,21 +22,30 @@ from nora.agent.guards import Deliverer
 from nora.agent.surface import quiet_look_tools
 from nora.app.bridge_reader import record_intake_event
 from nora.app.quiet_look import QuietLooks
+from nora.domain.documents import RevisionIn
 from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, EditTarget, NormalizedMessage, Touch
 from nora.domain.ports import OutboundQuote
 from nora.domain.room_hold import HoldLost
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
+from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.slots import RoomHold
 from nora.engagement.stages import turn
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, GRAPH_STIMULUS, NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_DEED,
+    GRAPH_STIMULUS,
+    NORA_ACT,
+    NORA_PASS_OUTPUT,
+)
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES, ROOM_HOLD
 from nora.memory.app.act_scope import begin_pass_tool, record_pass_tool
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.policy import Policy
+from nora.testing import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import SinkSender
 from tests.integration.portal_world import (
     GROUP,
@@ -59,7 +70,7 @@ ACCOUNTS = {PERSON: "+00000000002", OTHER: "+00000000003"}
 SECOND = "fixture-group-2"
 
 
-def _policy(world: World, **grants: bool) -> Policy:
+def _policy(world: World, **grants: Any) -> Policy:
     group = replace(world.policy.conversations[0], **{"ambient": True, "proactive": True, **grants})
     second = replace(group, ids=frozenset({SECOND}), primary_id=SECOND)
     return replace(world.policy, conversations=(group, second),
@@ -351,6 +362,15 @@ async def test_a_message_that_arrives_during_the_look_ends_it_and_has_its_own(wo
 
 
 
+async def _attempts(room: Room) -> list[Any]:
+    """What is on record of a try to speak: Nora's lines, her acts and the failures she woke for."""
+    return [
+        *(row for row in await room.items(MESSAGES) if row["is_nora"]),
+        *await room.items(NORA_ACT),
+        *(row for row in await room.items(GRAPH_STIMULUS) if row["kind"] == "failed_act"),
+    ]
+
+
 async def test_a_message_that_is_accepted_and_not_yet_written_counts_as_spoken(world):
     room = _live(world, Looks())
     model = room.nora.model
@@ -363,11 +383,84 @@ async def test_a_message_that_is_accepted_and_not_yet_written_counts_as_spoken(w
     model.said, model.meanwhile = "With Other", somebody_speaks
     (look, _) = await room.goes_quiet()
     assert look["state"] == "intentional_skip" and room.nora.sink.sent == []
+    assert await _attempts(room) == [], "asked before anything is written down as well"
 
     before = model.invocations
     await room.accept("and my other one?")
     looks = await room.goes_quiet()
     assert looks[1]["result"]["disposition"] == "no_quiet_spell" and model.invocations == before
+
+
+def _into_a_call(room: Room) -> dict[str, Any]:
+    """The last message, edited to call Nora."""
+    return {"text": "nora where is my fixture?",
+            "edit_of": EditTarget(message_id=f"m{room.at}", sent_ts=room.at)}
+
+
+async def _is_written(room: Room) -> None:
+    """The intake has done all it has; the turns it opened wait."""
+    while (work := await room.nora.runner._claim_next(frozenset({"ingest"}))) is not None:
+        await room.nora.runner._execute(work)
+
+
+@pytest.mark.parametrize("turn_waits", [False, True], ids=["edit waits", "turn waits"])
+@pytest.mark.parametrize("during", [False, True], ids=["before the look", "during the look"])
+async def test_a_message_edited_into_a_call_is_answered_once_and_not_looked_at(
+    world, turn_waits, during,
+):
+    model = Looks("With Other")
+    room = _live(world, model)
+    runner = room.nora.runner
+
+    async def edited():
+        model.meanwhile = None
+        await room.accept(**_into_a_call(room))
+        if turn_waits:
+            await _is_written(room)
+
+    await room.say("where is my fixture?")
+    if during:
+        model.meanwhile = edited
+    else:
+        await edited()
+    (row,) = await room.rows()
+    await due(world, row["id"])
+    await runner._execute(await runner._claim_next(frozenset({QUIET_LOOK})))
+    (look,) = await room.rows()
+    assert look["state"] == "intentional_skip" and room.nora.sink.sent == []
+    assert model.owed == [False] * during
+    await room.work()
+    assert len(room.nora.sink.sent) == 1 and model.owed[during:] == [True]
+
+
+async def test_a_spell_with_a_message_that_became_a_call_has_no_look(world):
+    model = Looks(prose="")
+    room = _live(world, model)
+    await room.say("where is my fixture?")
+    await room.say(**_into_a_call(room))
+    assert model.owed == [True] and room.nora.sink.sent == [], "she left it unanswered"
+    (look,) = await room.goes_quiet()
+    assert look["result"]["disposition"] == "no_quiet_spell" and model.owed == [True]
+
+
+async def test_an_older_message_that_became_a_call_leaves_the_look_at_a_later_talk(world):
+    model = Looks(prose="")
+    room = _live(world, model)
+    await room.say("where is my fixture?")
+    called = _into_a_call(room)
+    await room.say("a lazy evening", after=QUIET + 1)
+    await room.say(**called)
+    _, look = await room.goes_quiet()
+    assert look["result"]["disposition"] == "silent" and model.owed == [True, False]
+
+
+async def test_an_edit_that_calls_nobody_leaves_the_look(world):
+    room = _live(world, Looks("With Other"))
+    await room.say("where is my fixtur?")
+    await room.say("where is my fixture?", edit_of=EditTarget(
+        message_id=f"m{room.at}", sent_ts=room.at))
+    (look,) = await room.goes_quiet()
+    assert look["result"]["disposition"] == "message_send"
 
 
 async def test_a_look_has_nothing_that_takes_words_of_the_room_outside(world):
@@ -491,6 +584,37 @@ async def test_a_look_answers_nobody_so_nobody_is_asked_about_as_its_asker(world
     assert (await room.goes_quiet())[0]["result"]["disposition"] == "message_send"
 
 
+async def test_what_only_the_last_speaker_may_see_is_not_shown_in_a_look(world):
+    """A room without a list of its people: a document there is open to its maker alone."""
+    world.policy = _policy(world, persons=None)
+    store, asked = FakeDocumentStore(), []
+    await store.create(
+        document_id=uuid4(), platform="signal", conversation_id=GROUP, created_by=PERSON,
+        revision=RevisionIn(title="A surprise for Other", spec={}, text="", sha256="a" * 64,
+                            media=(), written_by="tag:generated"))
+
+    async def jobs(*, person_id, **_):
+        asked.append(person_id)
+
+    async def cleared(*_):
+        return None, None
+
+    model = Looks(prose="")
+    room = _live(world, model)
+    context = room.nora.runner._engagement._context
+    context._documents_reader = DocumentsContextReader(
+        store=store, room_ids=lambda _platform, room: frozenset({room}), metrics=Metrics(),
+        clock=lambda: datetime.now(UTC), readers=FakeDocumentReaders())
+    context._subagents_reader, context._clearance = SimpleNamespace(read=jobs), cleared
+    await room.say("a lazy evening")
+    await room.goes_quiet()
+    await room.say("nora what is new?")
+    look, call = (shown["prompt"] for shown in model.shown)
+    assert "A surprise for Other" in call and "A surprise for Other" not in look
+    assert asked == [None, PERSON]
+    assert f'<message_to_consider sender_id="{PERSON}"' in look, "who said it is told as before"
+
+
 async def test_a_look_that_fails_has_ended(world):
     class Fails(Looks):
         async def invoke(self, **kwargs):
@@ -542,19 +666,22 @@ async def test_the_last_question_before_a_send_is_whether_somebody_spoke(
     await room.say("where is my fixture?")
     (row,) = await room.rows()
     await due(world, row["id"])
+    before = await room.items(GRAPH_STIMULUS)
     await room.nora.runner._execute(await room.nora.runner._claim_next())
     assert spoken and room.nora.sink.sent == []
+    assert await room.items(GRAPH_STIMULUS) == before, "what never left is no failure to repair"
     assert (await turn_row(world, row["id"]))["state"] == "intentional_skip"
 
 
+@pytest.mark.parametrize("answers", [(False,), (True, False)], ids=["first", "last"])
 @pytest.mark.parametrize("act", ["text", "reaction", "poll", "vote"])
-async def test_every_way_to_speak_asks_that_question_and_a_no_stands(world, act):
+async def test_every_way_to_speak_asks_that_question_twice_and_a_no_stands(world, act, answers):
     """The deliverer alone, on a hold that a look has: one place for all four."""
     asked, wire = [], []
 
     async def still():
         asked.append(act)
-        return False
+        return answers[len(asked) - 1]
 
     class Wire(SinkSender):
         async def react(self, **_):
@@ -594,7 +721,9 @@ async def test_every_way_to_speak_asks_that_question_and_a_no_stands(world, act)
 
     with contextlib.suppress(HoldLost, asyncio.CancelledError):
         await hold.run(speak())
-    assert wire == [] and asked == [act]
+    assert wire == [] and asked == [act] * len(answers)
+    if answers == (False,):
+        assert await _attempts(room) == []
 
 
 async def test_a_reaction_on_its_way_is_no_speech(world):

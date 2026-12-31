@@ -28,6 +28,7 @@ from nora.domain.asked_about import (
 from nora.domain.clearance import Clearance
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.identity import sender_handle
 from nora.domain.lineage import PORTAL, RenderRoom
 from nora.domain.managed import room_scope_id
@@ -179,11 +180,13 @@ class TranscriptInjection:
         # Resolved BEFORE the gather because reads in it are keyed on it.
         ref = await self._access.resolve_ref(
             msg.platform, msg.sender_id, scope=self._room_scope(msg))
+        # Who spoke last before a quiet look asked for nothing: it may show what is open to all.
+        asker = None if request.occasion == QUIET_LOOK else ref
 
         reads, quoted, asked_about = await asyncio.gather(asyncio.gather(
             self._recent(msg), self._presence(msg), self._computer(msg),
-            self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
-        ), self._portal_quoted(msg), self._asked_about(msg, ref))
+            self._documents(msg, asker), self._subagents(msg, asker), self._observation_reads(msg),
+        ), self._portal_quoted(msg), self._asked_about(msg, asker))
         transcript, presence, computer, documents, subagents, observations = reads
         if self._as_of is not None:
             transcript = _trigger_once(transcript, msg)
@@ -195,7 +198,7 @@ class TranscriptInjection:
                     transcript, path="tag", chat=(msg.platform, msg.conversation_id)),
             )
 
-        shown = await self._with_abouts(self._shown(transcript, msg), msg, ref)
+        shown = await self._with_abouts(self._shown(transcript, msg), msg, asker)
         events, failed, more = observations
         return TagContext(
             tag_id=request.tag_id, message=msg, tagger=ref, transcript=shown,
@@ -204,7 +207,7 @@ class TranscriptInjection:
             computer=computer, documents=documents, subagents=subagents,
             source_events=events, source_reads_failed=failed, source_events_more=more,
             room_members=await self._room_members(msg), quoted=quoted,
-            asked_about=asked_about,
+            asked_about=asked_about, words=request.words,
         )
 
     async def _room_members(self, msg: NormalizedMessage) -> tuple[PersonRef, ...]:

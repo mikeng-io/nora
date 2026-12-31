@@ -180,6 +180,8 @@ class SqlActStore:
                 if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                     return False
             at = self._registration.semantic_now()
+            context = act.authority.pass_context  # what a look did not say is no failure to repair
+            unsaid = bool(context and context.look and outcome.result == NEVER_LEFT)
             settled_deed = (
                 await _settled_deed_id(conn, parent["unit"], parent["pass"])
                 if (
@@ -193,7 +195,7 @@ class SqlActStore:
                 conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
                 asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
-                failed=outcome.verdict == "failed" and settled_deed is None,
+                failed=outcome.verdict == "failed" and settled_deed is None and not unsaid,
             )
             planes.update({column: parent[column] for column in _PROVENANCE})
             await conn.execute(sa.insert(OUTCOME).values(

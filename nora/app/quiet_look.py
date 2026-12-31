@@ -6,6 +6,7 @@ waits for a look, so it is tried once, by a worker that no call needs."""
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,12 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app import turn_access
 from nora.domain.actions import ActionOwner
-from nora.domain.engagement import QUIET_LOOK, QuietLook
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
 from nora.domain.ports import EngageDecision, RecordStore
 from nora.domain.room_hold import HoldLost
 from nora.engagement.slots import RoomHold
-from nora.infra.sql.quiet_looks import message_on_its_way, messages_with_looks
+from nora.infra.sql.quiet_looks import messages_with_looks, room_goes_on
 from nora.policy import Policy
 
 log = logging.getLogger("nora.app.quiet_look")
@@ -55,7 +56,7 @@ class QuietLooks:
         """The room's lines, newest first; none when the look's message is not the last said."""
         await self._policy.refresh()
         # Asked before the record is read, or a message written in between is in neither.
-        if not self._may_speak(message) or await message_on_its_way(
+        if not self._may_speak(message) or await room_goes_on(
                 self._engine, platform=message.platform, conversation_id=message.conversation_id):
             return []
         recent = await self._records.recent(conversation_id=message.conversation_id, limit=_LINES)
@@ -101,7 +102,7 @@ class QuietLooks:
         hold.still, self.running[room] = still, hold
         try:
             ended = await hold.run(runner._engagement.run_durable(
-                QuietLook(**vars(request), words=words), persisted_admission={"verdict": "RUN_NOW"},
+                replace(request, words=words), persisted_admission={"verdict": "RUN_NOW"},
                 bound_adapter=runner._adapters[work.platform].bind_owner(
                     ActionOwner("work", f"w-{work.id}", work.generation)),
                 event_id=work.event_id, slot_key=room))

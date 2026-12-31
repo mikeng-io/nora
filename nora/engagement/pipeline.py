@@ -29,7 +29,7 @@ from nora.agent.surface import ToolSurface, quiet_look_tools, turn_reach
 from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
-from nora.domain.engagement import QUIET_LOOK, QuietLook
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import LOOK_HEADER, TAG_HEADER
 from nora.domain.lineage import PORTAL
@@ -162,7 +162,7 @@ def _outcome_label(trace: TagTrace | None) -> str:
 
 def _audience(request: EngagementRequest) -> str:
     """Whose turn it is in the metrics: a look answers nobody."""
-    return audience_names.PROACTIVE if isinstance(request, QuietLook) else audience_names.TAG
+    return audience_names.PROACTIVE if request.occasion == QUIET_LOOK else audience_names.TAG
 
 
 def _room_attributes(message: NormalizedMessage) -> dict[str, str]:
@@ -348,7 +348,7 @@ class EngagementPipeline:
         with span(
             "engagement",
             **{TRACE_KIND: "generation", "nora.loop": "engagement",
-               "nora.pass_kind": request.occasion if isinstance(request, QuietLook) else "tag",
+               "nora.pass_kind": request.occasion if request.occasion == QUIET_LOOK else "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
                **_room_attributes(message), "nora.bridge.event_id": event_id},
         ):
@@ -396,7 +396,7 @@ class EngagementPipeline:
                          again: bool = False) -> Indicator | None:
         """Start progress feedback only when reactions are enabled, on a platform that has them."""
         if (not self._reactions or request.message.platform in _WITHOUT_REACTIONS
-                or isinstance(request, QuietLook)):  # nobody waits
+                or request.occasion == QUIET_LOOK):  # nobody waits
             return None
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
@@ -458,7 +458,7 @@ class EngagementPipeline:
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
             else:
-                look = isinstance(request, QuietLook)  # it answers nobody, and runs once
+                look = request.occasion == QUIET_LOOK  # it answers nobody, and runs once
                 again = RunAgain(
                     ReplyAccess.of_sender(None if look else self._access, request.message,
                                           self._metrics, pause=self._pause),
@@ -505,11 +505,9 @@ class EngagementPipeline:
         )
         doctrine = self._doctrine_store.get(applies_to="tag")
         acts = getattr(self._record_store, "delivery_acts", None)
-        look = isinstance(request, QuietLook)
+        look = request.occasion == QUIET_LOOK
         # Whoever spoke last asked for nothing: a look acts in nobody's name.
         caller = None if look else ctx.tagger
-        if isinstance(request, QuietLook):
-            ctx = dataclasses.replace(ctx, words=request.words)
         if acts is not None:
             act_scope.enter_context(acts.pass_scope(
                 dataclasses.replace(ctx, tagger=caller), "proactive" if look else "called",
@@ -690,10 +688,10 @@ class EngagementPipeline:
                 sent_message_ids=state.handle.deliverer.sent_message_ids if state.handle else (),
                 timeout_seconds=10, logger=log, tag_id=request.tag_id, metrics=self._metrics,
                 outcome_metric_label=_outcome_label(trace),
-                extra_fields={"occasion": QUIET_LOOK} if isinstance(request, QuietLook) else None,
+                extra_fields={"occasion": QUIET_LOOK} if request.occasion == QUIET_LOOK else None,
             )
         messages = state.handle.deliverer.delivered_count if state.handle is not None else 0
-        if not isinstance(request, QuietLook):
+        if request.occasion != QUIET_LOOK:
             self._metrics.observe("nora_tag_latency_seconds", total)
             self._metrics.observe("nora_overhead_seconds", max(0.0, total - state.llm_elapsed))
             # One observation per admitted tag, silent turns included as 0.
@@ -737,7 +735,7 @@ class EngagementPipeline:
                 **{"nora.tag_id": request.tag_id, "nora.doctrine_sha256": setup.doctrine.sha256},
             ):
                 ok, llm_elapsed, stop_reason, final_text, trace = await invoke.run(
-                    runner=self._look_runner if isinstance(request, QuietLook) else self._runner,
+                    runner=self._look_runner if request.occasion == QUIET_LOOK else self._runner,
                     doctrine=setup.doctrine, tools=setup.surface.tools,
                     pre_fill=setup.pre_fill, guard=setup.handle.guard,
                     tool_call_log=setup.handle.tool_call_log,
@@ -751,7 +749,7 @@ class EngagementPipeline:
                 # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
             complete = (partial(look_stage.complete, self._decisions)
-                        if isinstance(request, QuietLook) else self._complete_turn)
+                        if request.occasion == QUIET_LOOK else self._complete_turn)
             await complete(
                 request=request, handle=setup.handle, ok=ok, stop_reason=stop_reason,
                 final_text=final_text, trace=trace, disposition=disposition, state=state,
@@ -768,7 +766,7 @@ class EngagementPipeline:
             )
             if self._decisions is not None:
                 await self._decisions.record(
-                    writer="proactive_act" if isinstance(request, QuietLook) else "tag",
+                    writer="proactive_act" if request.occasion == QUIET_LOOK else "tag",
                     platform=msg.platform, conversation_id=msg.conversation_id,
                     verdict="failed", reason="handler_error",
                 )

@@ -159,9 +159,9 @@ pass's input**; everything after the input is the same run.
 
 - A proactive pass digests its intention: is it still wanted, what does the room look like now, and
   what should be done — deliver, act elsewhere, move its trigger with evidence, or stay silent.
-- A quiet look is the called pass with nobody calling: same model, instructions and reading. It answers nobody. It needs the
+- A quiet look is the called pass with nobody calling: same model, instructions and reading. It has no asker, for what it is shown and for what it does. It needs the
   room's ambient and proactive settings, and holds a proactive pass's tools but those that reach outside. A spell of talk, read
-  by its newest 40 lines, has one, and none if Nora was called or spoke in it. Loose words of a look are why it was silent.
+  by its newest 40 lines, has one, and none if Nora was called, also by an edit, or spoke in it. Loose words of a look are why it was silent.
 - Only the engagement loop composes deliveries, through the tag pipeline, the fire path or a live
   call. Deterministic notifications and public publication have their own admitted routes
   ([acts](acts.md)); every delivery passes the common guards, [speech](boundaries.md#egress) included.
@@ -226,7 +226,7 @@ through the graph, and each kind of write has one writer:
   the message earlier or left the leftovers over its bound, they ride the next
   one. The stimulus is urgent only when a proactive pass ended on something
   Nora tried to hold and could not, such as a veto, a timeout or a refused commit. A quiet look
-  that said nothing emits none: what people said waits for reflection already.
+  that said nothing emits none, nor does a send it was held from: what people said waits for reflection already.
 - **The reflection loop re-judges** rather than appending: a wake reads the
   pass's items with the unit's open intentions, including what the pass
   itself committed, and keeps, revises or drops each one they touch.
