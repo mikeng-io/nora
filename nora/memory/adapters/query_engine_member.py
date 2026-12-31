@@ -9,7 +9,7 @@ text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
@@ -167,6 +167,9 @@ class _MemberSession(SqlGraphRead):
         self._sightings = False
         self.room_sightings = RoomSightings(conn, scope.unit, access)
         self.reuse_retrieval_work()
+
+    def _asks_about(self, people: frozenset[str]) -> bool:
+        return bool(people)  # Whose play the member may know is asked of each row.
 
     @contextmanager
     def _telling(self, what: Literal["_accounts", "_sightings"]) -> Iterator[None]:
@@ -595,8 +598,8 @@ class _MemberSession(SqlGraphRead):
 
 
 class SqlMemberRead:
-    """A member read's whole surface: no search, key or page operation reaches it, and its one
-    range is the holdings range, so nothing can call one that asks no clearance."""
+    """A member read's whole surface: no search, key or page operation reaches it, and its ranges
+    are the holdings and what people did online, so nothing can call one that asks no clearance."""
 
     def __init__(self, session: _MemberSession) -> None:
         self._session = session
@@ -607,6 +610,11 @@ class SqlMemberRead:
         self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[GraphRow]:
         return await self._session.open_rows(graph_ids, projection=projection)
+
+    def activity_rows(
+        self, people: frozenset[str], start: datetime, end: datetime,
+    ) -> AsyncIterator[GraphRow]:
+        return self._session.activity_rows(people, start, end)
 
     async def edge_batch(
         self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),

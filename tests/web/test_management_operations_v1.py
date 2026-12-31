@@ -173,7 +173,7 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
         "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
         "approve_link", "refuse_link", "unlink", "await_account", "claim_account", "add_proof",
         "remove_proof", "grant", "retract", "add_unit", "add_room", "add_space", "change_resource",
-        "move_resource", "remove_resource", "restore_resource"]
+        "move_resource", "remove_resource", "restore_resource", "register"]
 
     op_id = str(uuid4())
     resp = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))

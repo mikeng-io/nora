@@ -28,6 +28,7 @@ from nora.infra.sql.schema import BRIDGE_WORK
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.people.wire import file_services
 from nora.persons import Persons
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.rehydrate import message_to_dict
@@ -133,7 +134,8 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
                 registry=AdapterRegistry(adapters={}, identities={}),
                 operator=operator_parts(
                     example_config, store._engine, policy=Policy(()),
-                    access=IdentityAccess.for_files(Persons({}, {}), Policy(()))),
+                    access=IdentityAccess.for_files(Persons({}, {}), Policy(())),
+                    services=file_services(Persons({}, {}), Policy(()))),
                 record_store=FakeRecordStore(), doctrine_store=None, bridge_runtime=SimpleNamespace(
                     store=store, set_aside=_none_set_aside, inspect_queues=_not_inspected))
             server = await aiohttp_server(build_private_door(
@@ -177,7 +179,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
     operators = [f"POST /v1/management/operations {kind}: no sample of the operation" for kind in (
         "turn_on_feature", "turn_off_feature", "give_credential", "accept_account",
         "leave_connecting", "pause_connection", "resume_connection", "disconnect",
-        "set_setting", "unset_setting", "set_price", "unset_price")]
+        "set_setting", "unset_setting", "set_price", "unset_price", "suspend")]
     empty = [f"GET /v1/management/{name}{left}" for name in ("configuration-changes", "passes")
              for left in (": it holds fewer than two, so its pages are not followed",
                           "/{id}: the list is empty, so nothing is read by its id")]
