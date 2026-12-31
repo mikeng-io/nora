@@ -43,7 +43,6 @@ from nora.infra.vision.preprocess import (
     preprocessed_media_type,
     video_encode_signature,
 )
-from nora.memory import note_sources
 
 log = logging.getLogger("nora.tools")
 
@@ -75,9 +74,7 @@ def _make_media_fetch(deps):
         from nora.media.adapters.tools.create import _make__serve_media
 
         is_story = is_story_frame_code(code) or is_story_frame_code(url)
-        if is_story:
-            note_sources(None)  # A frame's code does not say whose story it is.
-        else:
+        if not is_story:  # A frame's code does not say whose story it is, so that is not known.
             note_this_room(deps)  # A code is of this chat, and a link is opened for it.
         c = SimpleNamespace(
             code=code,

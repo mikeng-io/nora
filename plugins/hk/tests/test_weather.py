@@ -249,9 +249,16 @@ async def test_the_weather_is_from_nobody_and_may_be_passed_on_anywhere() -> Non
     from nora_hk.sources import HkSources
     from nora_hk.testing import CannedWeatherProvider
 
+    from nora.agent.room import Room
+    from nora.agent.tool_deps import TurnDeps
     from nora.memory import ActAuthority, act_event, before_the_model, looked_up
+    from nora.obs.metrics import Metrics
 
-    read = hk_specs(HkSources(weather=CannedWeatherProvider()))["weather_read"].call
+    # As a turn builds it: only with a room is a tool asked where its answer is from.
+    turn = TurnDeps(store=None, conversation_id="games", conversation_type="group", persons=None,
+                    deliverer=None, metrics=Metrics(), room=Room(
+                        platform="signal", conversation_id="games", roster_source=None))
+    read = hk_specs(HkSources(weather=CannedWeatherProvider()), turn=turn)["weather_read"].call
     with act_event("a-pass", ActAuthority("unit", room="signal:games")):
         assert (await read())["status"] == "ok"
         found, seen = looked_up({"signal:games"}), before_the_model()

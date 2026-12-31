@@ -13,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.identity import room_handle
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import LiveRoom, message
 from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.record_store import SqlRecordStore
@@ -22,7 +22,9 @@ from nora.memory import (
     ActAuthority,
     ActEnvelope,
     act_pass,
+    before_the_model,
     begin_pass_tool,
+    looked_up,
     record_pass_tool,
     settle_pass,
     wire,
@@ -32,7 +34,7 @@ from nora.memory.domain.retrieval import ReadingRoom
 from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import Scenario
-from tests.unit.test_before_sending import ANNA, CARL, DORA, FRIENDS, GAMES, PEOPLE, F, G
+from tests.unit.test_before_sending import ANNA, CARL, DORA, FRIENDS, GAMES, PEOPLE, F, G, _pass
 from tests.unit.test_tools_ask_clearance import COLUMNS, NOW, QUESTIONS, Tools
 
 SAID = {F: "the picnic is on Sunday", G: "the picnic is a surprise"}
@@ -97,6 +99,17 @@ async def test_the_place_of_a_post_is_told_by_the_tool_where_search_tells_it(wor
         found = await world.ask(place, "graph_search", exact_terms=["picnic"], kind="item")
         assert "a post of" in str(read) and "our picnic" in str(found), place
         assert ("the harbour" in str(read), "the harbour" in str(found)) == (told, told), place
+
+
+async def test_what_a_search_or_a_read_shows_is_from_where_each_row_is(world) -> None:
+    for tool, asked in (("graph_search", {"exact_terms": ["picnic"], "kind": "message"}),
+                        ("graph_read", {"id": f"said:{F}"})):
+        with _pass(G):
+            answer = await world.ask(GAMES, tool, **asked)
+            found, seen = looked_up({G}), before_the_model()
+        assert SAID[F] in str(answer), answer
+        assert found is not None and set(found.entries()) == {message(F)}
+        assert seen is not None and not seen.untold
 
 
 async def _kept(world: Any, pass_id: str, tool: str, **asked: Any) -> str:
