@@ -195,30 +195,16 @@ async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
 
 
 @pytest.mark.parametrize(("age_ms", "driving", "asks"), [
-    (2 * 60_000, False, False), (4 * 60_000, False, True), (2 * 60_000, True, True),
-    (2 * 60_000, None, True)])
+    (120_000, False, False), (240_000, False, True), (120_000, True, True), (120_000, None, True)])
 async def test_the_phone_is_asked_unless_somebody_still_was_seen_minutes_ago(
     persons, store, age_ms, driving, asks):
-    """An unanswered ping costs the whole wait, so a fix this young answers by itself."""
-    await _record(store, person="miles_novak", ts=NOW - age_ms, is_driving=driving)
+    """An unanswered ping costs the whole wait. The stored fix answers then, with no address."""
+    await _record(store, person="miles_novak", ts=NOW - age_ms, address="Yoho", is_driving=driving)
     refresher = _FakeRefresher(ok=False)
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
     out = await w.locate("Miles", now_ms=NOW)
-    assert refresher.calls == (["miles_novak"] if asks else [])
+    assert refresher.calls == (["miles_novak"] if asks else []) and "address" not in out
     assert (out["status"], out["age_seconds"]) == ("ok", age_ms // 1000)
-
-
-async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(persons, store):
-    """Never load-bearing: a refresh that times out / cannot reach the collector
-    returns False and writes nothing, and `location_read` still answers from the last
-    stored fix rather than «unavailable»."""
-    await _record(store, person="miles_novak", ts=NOW - 20 * 60_000, address="Yoho Mall")
-    refresher = _FakeRefresher(ok=False)                 # refresh failed, no fresh write
-    w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
-    out = await w.locate("Miles", now_ms=NOW)
-    assert refresher.calls == ["miles_novak"]
-    assert out["status"] == "ok"
-    assert "address" not in out                          # no address at all (DEC-156)
 
 
 # ── on-demand reverse-geocode ────────────────────────────────────────────────
