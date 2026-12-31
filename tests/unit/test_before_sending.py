@@ -401,7 +401,7 @@ async def test_a_clip_keeps_what_the_turn_that_asked_for_it_had_looked_into():
         note_looked_up(_from(F))
         made = await _make(_desk(store, _Starter()))
     job = await store.get(UUID(made.id))
-    assert job is not None and job_sources(job) == (_from(F, G),)
+    assert job is not None and job_sources(job, None) == (_from(F, G),)
 
 
 async def test_a_job_that_is_closed_takes_none_that_ended_with_it_along():

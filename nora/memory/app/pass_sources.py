@@ -3,7 +3,7 @@ its tools answered, and the rooms alone of what it was shown without having look
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -149,10 +149,15 @@ def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[Line
     return frozenset(found)
 
 
+def looking() -> Callable[[], Lineage | None]:
+    """How to ask, from anywhere and also once it has ended, what this pass was shown so far."""
+    held = _looked.get()
+    return lambda: None if held is None else Lineage.of({ROW: held.entries})
+
+
 def looked_into() -> Lineage | None:
     """The sources of all this pass was shown so far; None where nothing gathers them."""
-    held = _looked.get()
-    return None if held is None else Lineage.of({ROW: held.entries})
+    return looking()()
 
 
 @dataclass(frozen=True, slots=True)

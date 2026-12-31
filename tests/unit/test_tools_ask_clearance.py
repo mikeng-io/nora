@@ -16,6 +16,7 @@ from nora.agent.room import Room
 from nora.agent.subagent_desk import SubagentDesk
 from nora.agent.tool_deps import (
     ConversationDeps,
+    MediaDeps,
     MemoryDeps,
     RuntimeDeps,
     SocialWebDeps,
@@ -24,7 +25,7 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tool_specs
-from nora.conversation.adapters.tools import rooms
+from nora.conversation.adapters.tools import record, rooms
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.identity import room_handle
@@ -108,6 +109,9 @@ class Tools(World):
         self.jobs = FakeComputeJobStore()
         self.graph: Any = None
         self.live: Any = None
+        self.worker: Any = None
+        self.media = MediaDeps()
+        self.profiles: Any = None
         self.location = frozenset(location)
 
     def lineage(self) -> LineagePolicy:
@@ -124,17 +128,21 @@ class Tools(World):
                     roster_source=None if private else self.roster)
         reader = PresenceReader(policy=self.policy, adapters={}, rosters=self.rosters)
         reader.activity = _Activity()
+        desk = SubagentDesk(jobs=self.jobs, clock=lambda: NOW)
+        if self.worker is not None:
+            desk.attach(self.worker)
         return {spec.name: spec.call for spec in build_tool_specs(deps=ToolDeps(
             turn=TurnDeps(
                 store=self.records, conversation_id=place,
                 conversation_type="dm" if private else "group", persons=self.persons,
                 deliverer=SinkSender(), metrics=Metrics(), room=room),
             collaborators=ToolCollaborators(
-                memory=MemoryDeps(lineage=self.lineage(), graph_retrieval=self.graph),
+                memory=MemoryDeps(lineage=self.lineage(), graph_retrieval=self.graph,
+                                  profile_reader=self.profiles),
+                media=self.media,
                 conversation=ConversationDeps(rooms=reader),
                 social_web=SocialWebDeps(social_items=self.posts, social_source=self.live),
-                runtime=RuntimeDeps(
-                    clock=lambda: NOW, subagent=SubagentDesk(jobs=self.jobs, clock=lambda: NOW))),
+                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk)),
         ))}
 
     async def ask(self, place: str, tool: str, **asked: Any) -> dict[str, Any]:
@@ -278,8 +286,10 @@ async def test_a_line_about_somebody_from_before_they_joined_is_closed_to_them(
     window = rooms._read_window
     monkeypatch.setattr(rooms, "_read_window", lambda *a, **asked: window(
         *a, **{**asked, "closed": frozenset()}))
-    read = await told.ask(CARL, "transcript_read", room=FRIENDS)
-    assert read["status"] == "unavailable" and "moving" not in str(read)
+    monkeypatch.setattr(record, "_read_window", rooms._read_window)
+    for place, asked in ((CARL, {"room": FRIENDS}), (FRIENDS, {"room": FRIENDS}), (FRIENDS, {})):
+        read = await told.ask(place, "transcript_read", **asked)
+        assert read["status"] == "unavailable" and "moving" not in str(read), (place, asked)
 
 
 # ---- which rooms are named ------------------------------------------------------------------
@@ -392,6 +402,24 @@ async def test_jobs_that_are_closed_push_out_none_that_is_open() -> None:
         await world.jobs.create(_job(FRIENDS, _of(message(F)), _of(message(G))))
     listed = await world.ask(FRIENDS, "subagent_list")
     assert [job["title"] for job in listed["jobs"]] == ["old"]
+
+
+async def test_the_list_of_jobs_says_which_it_leaves_out() -> None:
+    world, its = Tools(), _of(message(F))
+    for days in (29, 31):
+        await world.jobs.create(_job(FRIENDS, its, its, at=NOW - timedelta(days=days),
+                                     name=str(days)))
+    listed = await world.ask(FRIENDS, "subagent_list")
+    assert [job["title"] for job in listed["jobs"]] == ["29"]
+    assert "ended in the last 30 days" in listed["note"] and "There are more" not in listed["note"]
+    for _ in range(10):
+        await world.jobs.create(_job(FRIENDS, its, its))
+    # One that is closed here is not hinted at.
+    await world.jobs.create(_job(FRIENDS, its, _of(message(G)), name="closed"))
+    listed = await world.ask(FRIENDS, "subagent_list")
+    assert len(listed["jobs"]) == 10 and "There are more; only the newest 10" in listed["note"]
+    none = await Tools().ask(FRIENDS, "subagent_list")
+    assert none["status"] == "nothing_found" and "ended in the last 30 days" in none["note"]
 
 
 async def test_a_job_is_stopped_only_from_the_room_it_was_asked_for_in() -> None:

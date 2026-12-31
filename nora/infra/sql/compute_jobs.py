@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -25,6 +25,7 @@ from nora.domain.compute import (
 )
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.schema import COMPUTE_JOB_LEASE, COMPUTE_JOBS
+from nora.infra.sql.schema_runtime import JOB_ENDED_AT
 from nora.infra.sql.work_nudges import nudge_after_commit
 
 #: Seconds a lease lasts unrenewed, so a crashed owner's jobs wait at most this long. The keeper
@@ -191,18 +192,24 @@ class SqlComputeJobStore:
             await conn.execute(sa.delete(COMPUTE_JOB_LEASE).where(_LEASE.owner == self.lease.owner))
 
     async def room_jobs(
-        self, *, rooms: Collection[str], kind: str, limit: int, skip: int = 0,
+        self, *, rooms: Collection[str], kind: str, since: datetime, limit: int,
+        after: ComputeJob | None = None,
     ) -> list[ComputeJob]:
-        # ponytail: no (platform, conversation_id) index; the table holds a handful of rows a
-        # day. Add one if `subagent_list` ever shows up in a slow-query read-back.
+        place = sa.tuple_(COMPUTE_JOBS.c.created_at, COMPUTE_JOBS.c.id)
+        # The time is what narrows it, by an index of its own beside the one of the open states.
         stmt = (
             sa.select(COMPUTE_JOBS)
             .where(
                 (COMPUTE_JOBS.c.platform + ":" + COMPUTE_JOBS.c.conversation_id).in_(rooms),
                 COMPUTE_JOBS.c.kind == kind,
+                sa.or_(COMPUTE_JOBS.c.state.in_(_OPEN),
+                       ensure_utc_job(since, field="since") <= JOB_ENDED_AT),
+                sa.true() if after is None else place.op("<")(sa.tuple_(
+                    sa.literal(after.created_at, sa.DateTime(timezone=True)),
+                    sa.literal(after.id, pg.UUID(as_uuid=True)))),
             )
             .order_by(COMPUTE_JOBS.c.created_at.desc(), COMPUTE_JOBS.c.id.desc())
-            .limit(limit).offset(skip)
+            .limit(limit)
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()

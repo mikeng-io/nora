@@ -573,7 +573,7 @@ async def test_a_task_that_ends_later_keeps_what_the_turn_that_gave_it_had_looke
     later = world.tasks.rows[task.id] = replace(task, delivered_at=None)
     await deliver_computer_task(later, jobs=jobs, tasks=world.tasks, clock=lambda: world.at)
     [job] = world.tasks.filed_jobs
-    assert {found, message(f"signal:{GAMES}")} <= set(job_sources(job)[0].entries())
+    assert {found, message(f"signal:{GAMES}")} <= set(job_sources(job, None)[0].entries())
 
 
 async def test_a_pass_over_the_unit_leaves_files_untold_once_one_of_its_rooms_has_left(world):

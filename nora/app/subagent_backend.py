@@ -61,7 +61,7 @@ class SubagentStatus:
     checkpoint: Checkpoint | None = None
     document_ids: tuple[str, ...] = ()
     kept_files: tuple[str, ...] = ()
-    # What the worker had looked into when it last wrote of its work.
+    # What the worker has looked into by now, or had when it ended.
     sources: Any = None
 
 

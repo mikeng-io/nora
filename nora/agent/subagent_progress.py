@@ -19,8 +19,8 @@ from strands.hooks import (
 )
 
 from nora.domain.checkpoint import Checkpoint, Outputs, row_payload
+from nora.domain.lineage import Lineage
 from nora.language.checkpoint_render import render_checkpoint
-from nora.memory import looked_into
 
 log = logging.getLogger("nora.agent.subagent_progress")
 
@@ -74,10 +74,15 @@ class SubagentProgress(HookProvider):
         #: The job's Langfuse trace id, set by the runner inside its span; the backend returns it
         #: and the compute poller writes it to the row when it marks the job.
         self.trace_id: str | None = None
-        #: What the worker has looked into: as it last wrote of its work, and once the runner has
-        #: set it, when it ended. None is not known.
-        self.sources: Any = None
+        #: Set by the runner before the loop: how to ask what the worker has looked into by now.
+        self.looked_into: Callable[[], Lineage | None] = lambda: None
         self._document_ids: list[str] = []
+
+    @property
+    def sources(self) -> Any:
+        """What the worker has looked into by now, also between two checkpoints and after its end,
+        as a record stores its sources. None is not known."""
+        return None if (seen := self.looked_into()) is None else seen.to_json()
 
     @property
     def document_ids(self) -> tuple[str, ...]:
@@ -111,8 +116,6 @@ class SubagentProgress(HookProvider):
         await self._flush()
 
     async def _flush(self) -> None:
-        if (seen := looked_into()) is not None:
-            self.sources = seen.to_json()
         if self._persist is None:
             return
         try:

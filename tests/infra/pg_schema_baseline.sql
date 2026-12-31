@@ -2319,6 +2319,7 @@ CREATE INDEX idx_bridge_work_conv ON public.bridge_work USING btree (platform, a
 CREATE INDEX idx_browser_tasks_scope_open ON public.browser_tasks USING btree (scope, instance) WHERE (status = 'open'::text);
 CREATE INDEX idx_claim_called_words ON public.claim USING gin (public.nora_graph_word_keys(unit, public.nora_graph_lineage_room(lineage), public.nora_graph_words(((((COALESCE(title, ''::text) || ' '::text) || COALESCE(NULLIF(attribute, 'other'::text), ''::text)) || ' '::text) || COALESCE(value, ''::text)), true))) WITH (fastupdate=off) WHERE (state <> ALL (ARRAY['hidden'::text, 'tombstoned'::text]));
 CREATE INDEX idx_claim_pass ON public.claim USING btree (unit, pass);
+CREATE INDEX idx_compute_jobs_ended ON public.compute_jobs USING btree (COALESCE(completed_at, created_at));
 CREATE INDEX idx_compute_jobs_state ON public.compute_jobs USING btree (state);
 CREATE INDEX idx_computer_events_conv_ts ON public.computer_events USING btree (conversation_id, created_at);
 CREATE INDEX idx_computer_events_session_ts ON public.computer_events USING btree (session_id, created_at);

@@ -671,11 +671,13 @@ async def _other_transcript__unit(c):
 
 def _ask_again(rows: Sequence[TranscriptRow], room: KnownRoom, clearance: Clearance | None) -> None:
     """Ask once more about each line found; a closed one is a fault, and nothing is read."""
-    if room.here:
-        return
-    if clearance is None or not all(
-            clearance.permits(None, origin=_key(room), source="messages")
-            and row.id not in clearance.before.messages for row in rows):
+    if clearance is None:
+        closed = not room.here
+    else:
+        closed = any(row.id in clearance.before.messages or not (
+            room.here or clearance.permits(None, origin=_key(room), source="messages"))
+            for row in rows)
+    if closed:
         raise LookupError("a line that is closed here was found")
 
 

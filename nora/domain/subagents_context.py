@@ -39,7 +39,7 @@ class RunStatus(Protocol):
     @property
     def last_tool(self) -> str | None: ...
 
-    #: What it had looked into when it last wrote of its work, as a record stores its sources.
+    #: What it has looked into by now, as a record stores its sources; None is not known.
     @property
     def sources(self) -> Any: ...
 

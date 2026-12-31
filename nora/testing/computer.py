@@ -126,14 +126,20 @@ class FakeComputeJobStore:
         self._held.clear()
 
     async def room_jobs(
-        self, *, rooms: Collection[str], kind: str, limit: int, skip: int = 0,
+        self, *, rooms: Collection[str], kind: str, since: datetime, limit: int,
+        after: ComputeJob | None = None,
     ) -> list[ComputeJob]:
+        def place(j: ComputeJob) -> tuple[datetime, str]:
+            return j.created_at, str(j.id)
+
         rows = [
             j for j in self._jobs.values()
             if j.kind == kind and room_key(j.platform, j.conversation_id) in rooms
+            and (j.state in (ComputeJobState.PENDING, ComputeJobState.FIRING)
+                 or (j.completed_at or j.created_at) >= since)
+            and (after is None or place(j) < place(after))
         ]
-        rows.sort(key=lambda j: (j.created_at, str(j.id)), reverse=True)
-        return rows[skip:skip + limit]
+        return sorted(rows, key=place, reverse=True)[:limit]
 
     async def kind_since(self, *, kind: str, since: Any) -> list[ComputeJob]:
         floor = ensure_utc_job(since, field="since")

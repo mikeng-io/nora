@@ -202,6 +202,7 @@ async def _transcript_read__window(c):
     c.asked = TRANSCRIPT_READ_DEFAULT
     try:
         c.asked = max(1, min(int(c.limit), TRANSCRIPT_READ_MAX))
+        closed = await c.closed_lines()
         c.rows, c.older = await _read_window(
             c.store,
             conversation_id=c.bound_conversation_id,
@@ -209,8 +210,10 @@ async def _transcript_read__window(c):
             before_ts=c.before_ts,
             as_of_ms=c.as_of_ms,
             kind=c.kind,
-            closed=await c.closed_lines(),
+            closed=closed,
         )
+        if any(row.id in closed for row in c.rows):
+            raise LookupError("a line that is closed here was found")
         c.rows = await _name_rows(c.persons, c.room, c.rows, platform=c.room.platform,
                                   conversation_id=c.bound_conversation_id)
     except Exception:

@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from nora.agent.subagent_desk import JobView
+from nora.agent.subagent_desk import LIST_WINDOW, JobView
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.domain.clearance import Clearance
@@ -13,6 +13,8 @@ from nora.memory import looked_into, note_beside, note_sources
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
+
+_LISTED = f"run now or ended in the last {LIST_WINDOW.days} days."
 
 
 def _make__subagent_unavailable(deps):
@@ -235,13 +237,17 @@ def _make_subagent_list(deps):
             return _subagent_unavailable(tool, "people")
         if not found.views:
             _record(metrics, tool, "nothing_found")
-            return {"status": "nothing_found", "note": "There are no background jobs to show."}
+            return {"status": "nothing_found",
+                    "note": f"There are no background jobs to show that {_LISTED}"}
         note_sources(*(source for view in found.views for source in view.sources))
         _record(metrics, tool, "ok", count=len(found.views))
         return {
             "status": "ok",
             "jobs": [_subagent_view(v) for v in found.views],
-            "note": "Newest first. Use `subagent_read` with an `id` for one job."
+            "note": "Newest first. Use `subagent_read` with an `id` for one job. "
+            f"Listed are jobs that {_LISTED}"
+            + (f" There are more; only the newest {len(found.views)} are shown."
+               if found.more else "")
             + (" Not every job could be checked." if found.unsure else ""),
         }
 
