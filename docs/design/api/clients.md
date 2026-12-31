@@ -32,7 +32,7 @@ rule. What separates daily use, host operations and outside models is the
 ## The client engine
 
 The command line and the MCP server share one contract-driven **client engine** (`clients/`),
-which imports nothing of Nora's.
+which imports nothing of Nora's but her version.
 
 - **One discovery path.** At runtime it fetches `/v1/contract` from the server it talks to,
   reads the `x-nora-*` metadata and schemas ([conventions](conventions.md#versions)), and

@@ -4,15 +4,21 @@ Homebrew installs it, and the workflow that publishes both."""
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
+import fnmatch
+import hashlib
 import importlib.util
+import io
 import json
 import re
 import runpy
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -62,10 +68,6 @@ def alone(tmp_path_factory) -> Path:
         origin = Path(found.origin)
         source = origin.parent if found.submodule_search_locations else origin
         (folder / source.name).symlink_to(source)
-    record = folder / f"nora_cli-{__version__}.dist-info"
-    record.mkdir()
-    (record / "METADATA").write_text(f"Metadata-Version: 2.4\nName: nora-cli\n"
-                                     f"Version: {__version__}\n")
     return folder
 
 
@@ -212,21 +214,113 @@ def test_every_file_that_is_no_module_is_declared():
     assert others and all(name.startswith("host_cli/templates/") for name in others)
 
 
-def archive(**changed: bytes) -> dict[str, bytes]:
-    return {"PKG-INFO": b"Name: nora-cli\nVersion: 1.2.3\n", "nora/__init__.py": b"x", **changed}
+METADATA = ("Name: nora-cli\nVersion: 1.2.3\nRequires-Dist: tomlkit>=0.13\n"
+            "Requires-Dist: PyYAML>=6.0\nRequires-Dist: cryptography>=50.0.2\n")
+TRACKED = {"LICENSE": b"free", "nora/__init__.py": b"x", "nora_cli/main.py": b"y",
+           "pyproject.toml": b"z"}
 
 
-@pytest.mark.parametrize(("files", "why"), [
-    (archive(**{"PKG-INFO": b"Name: nora-cli\nVersion: 1.2.4\n"}), "not nora-cli 1.2.3"),
-    (archive(**{"PKG-INFO": b"Name: nora\nVersion: 1.2.3\n"}), "not nora-cli 1.2.3"),
-    (archive(**{"nora/__init__.py": b"y"}), r"\['nora/__init__.py'\]"),
-    (archive(**{"nora/app/api.py": b""}), r"\['nora/app/api.py'\]"),
-], ids=["version", "name", "content", "more"])
-def test_an_archive_that_is_not_this_release_is_refused(files, why):
-    shared = {"nora/__init__.py": b"x"}
-    builder.check(archive(), "PKG-INFO", version="1.2.3", shared=shared)
-    with pytest.raises(builder.BuildError, match=why):
-        builder.check(files, "PKG-INFO", version="1.2.3", shared=shared)
+def archives(changed: dict[str, bytes | None], metadata: str) -> list[tuple[Any, ...]]:
+    """What `check` is given for an sdist and for a wheel; None takes a file out of them."""
+    given: list[tuple[Any, ...]] = []
+    for tracked, generated, said in (
+            (TRACKED, sorted(builder.SDIST_METADATA), "PKG-INFO"),
+            (builder.in_wheel(TRACKED, "info"),
+             [f"info/{name}" for name in builder.WHEEL_METADATA], "info/METADATA")):
+        files = {**dict.fromkeys(generated, b""), **tracked, said: metadata.encode(), **changed}
+        given.append(({name: content for name, content in files.items() if content is not None},
+                      tracked, generated, said, "1.2.3"))
+    return given
+
+
+def test_an_archive_with_the_tracked_files_and_its_metadata_is_taken():
+    for one in archives({}, METADATA):
+        builder.check(*one)
+
+
+@pytest.mark.parametrize(("changed", "metadata", "why"), [
+    ({}, METADATA.replace("1.2.3", "1.2.4"), "not nora-cli 1.2.3"),
+    ({}, METADATA.replace("nora-cli", "nora"), "not nora-cli 1.2.3"),
+    ({"nora/__init__.py": b"y"}, METADATA, "nora/__init__.py"),
+    ({"nora_cli/main.py": None}, METADATA, "nora_cli/main.py"),
+    ({"nora/app/api.py": b""}, METADATA, "nora/app/api.py"),
+    ({"nora_cli/local_secret.py": b"x"}, METADATA, "nora_cli/local_secret.py"),
+    ({"begin.pth": b"import os"}, METADATA, "begin.pth"),
+    ({"other/__init__.py": b""}, METADATA, "other/__init__.py"),
+    ({}, METADATA + "Requires-Dist: aiohttp>=3\n", "aiohttp"),
+    ({}, METADATA + "Requires-Dist: tomlkit>=0.13\n", "asks for"),
+    ({}, METADATA + "Requires-Dist: pip; extra == 'x'\n", "asks for"),
+    ({}, METADATA.replace("Requires-Dist: PyYAML>=6.0\n", ""), "asks for"),
+])
+def test_an_archive_with_anything_else_is_refused(changed, metadata, why):
+    for one in archives(changed, metadata):
+        with pytest.raises(builder.BuildError, match=re.escape(why)):
+            builder.check(*one)
+
+
+def sdist(path: Path, *members: tuple[str, bytes | None], by: str = "somebody",
+          at: int = 5) -> Path:
+    """An sdist as a build backend writes it; a member without content is a link."""
+    with tarfile.open(path, "w:gz") as archive:
+        for name, content in members:
+            member = tarfile.TarInfo(name)
+            member.uname, member.mtime, member.mode = by, at, 0o600 + at
+            member.size = len(content or b"")
+            if content is None:
+                member.type, member.linkname = tarfile.SYMTYPE, "/etc/hosts"
+            archive.addfile(member, io.BytesIO(content or b""))
+    return path
+
+
+@pytest.mark.parametrize("member", [("a-1/link", None), ("b-1/x", b""), ("x", b""), ("a-1/x", b"")])
+def test_an_sdist_with_a_link_a_second_folder_or_a_file_twice_is_refused(tmp_path, member):
+    path = sdist(tmp_path / "a-1.tar.gz", ("a-1/x", b"1"))
+    assert builder.sdist_files(path) == {"x": b"1"}
+    with pytest.raises(builder.BuildError, match="no plain file of its one folder, or is there"):
+        builder.sdist_files(sdist(path, ("a-1/x", b"1"), member))
+
+
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+def test_a_wheel_with_a_file_twice_is_refused(tmp_path):
+    with zipfile.ZipFile(tmp_path / "a.whl", "w") as archive:
+        archive.writestr("x", "1")
+        archive.writestr("x", "2")
+    with pytest.raises(builder.BuildError, match="twice"):
+        builder.wheel_files(tmp_path / "a.whl")
+
+
+def test_an_sdist_tells_nothing_of_who_built_it_and_when(tmp_path):
+    first = sdist(tmp_path / "a-1.tar.gz", ("a-1/x", b"1"), ("a-1/y", b"2"))
+    second = sdist(tmp_path / "b.tar.gz", ("a-1/y", b"2"), ("a-1/x", b"1"), by="other", at=9)
+    assert builder.digest(first) != builder.digest(second)
+    for path in (first, second):
+        builder.even_out(path, 1_000_000_000)
+    assert builder.digest(first) == builder.digest(second)
+    assert builder.sdist_files(first) == {"x": b"1", "y": b"2"}
+
+
+def test_the_time_of_a_build_is_the_commits_unless_it_is_given(monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    assert builder.commit_time() == subprocess.run(
+        ["git", "log", "-1", "--format=%ct"], cwd=ROOT, capture_output=True, text=True,
+        check=True).stdout.strip()
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "7")
+    assert builder.commit_time() == "7"
+
+
+def test_an_archive_that_its_own_trial_changed_is_refused(tmp_path):
+    path = tmp_path / "a.whl"
+    path.write_bytes(b"1")
+    built = {path: builder.digest(path)}
+    builder.same(built)
+    path.write_bytes(b"2")
+    with pytest.raises(builder.BuildError, match="changed while they were tried"):
+        builder.same(built)
+
+
+def test_one_version_of_the_build_backend_makes_it():
+    (backend,) = PROJECT["build-system"]["requires"]
+    assert re.fullmatch(r"setuptools==\d+(\.\d+)+", backend)
 
 
 @pytest.mark.network
@@ -309,6 +403,23 @@ def test_an_address_or_a_hash_of_another_form_writes_no_formula(field, value):
         homebrew.published(answer, "1.2.3")
 
 
+def test_an_sdist_on_pypi_that_was_not_built_here_writes_no_formula(tmp_path, monkeypatch, capsys):
+    built, said, out = tmp_path / "built", tmp_path / "pypi.json", tmp_path / "nora.rb"
+    built.write_bytes(b"what was built")
+    monkeypatch.setattr(sys, "argv", ["render", "--version", "1.2.3", "--pypi-json", str(said),
+                                      "--sdist", str(built), "--out", str(out)])
+    said.write_text(json.dumps(ANSWER))
+    with pytest.raises(SystemExit) as ended:
+        homebrew.main()
+    assert ended.value.code == 1 and "the built one" in capsys.readouterr().err
+    assert not out.exists()
+
+    answer = copy.deepcopy(ANSWER)
+    answer["urls"][1]["digests"]["sha256"] = hashlib.sha256(b"what was built").hexdigest()
+    said.write_text(json.dumps(answer))
+    assert homebrew.main() == 0 and out.exists()
+
+
 @pytest.mark.parametrize("version", ["1.2", "v1.2.3", "1.2.3\n", "1.2.3rc1", '1.2.3"', "01.2.3"])
 def test_a_version_of_another_form_writes_no_formula(version):
     answer = copy.deepcopy(ANSWER)
@@ -365,6 +476,17 @@ def test_every_action_is_pinned_to_a_commit_and_says_its_version():
         assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", action), action
 
 
+def test_every_action_is_one_this_repository_allows():
+    script = ast.parse((ROOT / "scripts/configure_public_github.py").read_text())
+    (allowed,) = (ast.literal_eval(value) for node in ast.walk(script) if isinstance(node, ast.Dict)
+                  for key, value in zip(node.keys, node.values, strict=True)
+                  if isinstance(key, ast.Constant) and key.value == "patterns_allowed")
+    used = {step["uses"] for job in workflow()["jobs"] for step in steps(job) if "uses" in step}
+    assert "astral-sh/setup-uv@*" in allowed and used
+    assert not [action for action in used if not action.startswith("actions/")
+                and not any(fnmatch.fnmatchcase(action, pattern) for pattern in allowed)]
+
+
 def test_no_script_has_an_expression_written_into_it():
     scripts = [step["run"] for job in workflow()["jobs"] for step in steps(job) if "run" in step]
     assert len(scripts) >= 5
@@ -397,12 +519,17 @@ def test_a_run_by_hand_publishes_nothing_unless_told_to():
     ({"github.event_name": "workflow_dispatch", "inputs.dry_run": True}, True, False),
     ({"github.event_name": "workflow_dispatch"}, True, True),
     ({"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/other"}, True, False),
+    ({"vars.NORA_PUBLISH_CLI": ""}, True, False),
+    ({"vars.NORA_PUBLISH_CLI": "false"}, True, False),
+    ({"vars.NORA_PUBLISH_CLI": "", "github.event_name": "workflow_dispatch"}, True, False),
 ])
-def test_only_a_stable_release_of_this_repository_is_published(values, builds, publishes):
+def test_only_a_stable_release_is_published_and_only_once_the_owner_allows_it(
+        values, builds, publishes):
     known = {"github.repository": "mikeng-io/nora", "github.event_name": "release",
              "github.ref": "refs/heads/master", "github.event.release.draft": False,
              "github.event.release.prerelease": False,
-             "github.event.release.tag_name": "v1.2.3", "inputs.dry_run": False, **values}
+             "github.event.release.tag_name": "v1.2.3", "inputs.dry_run": False,
+             "vars.NORA_PUBLISH_CLI": "true", **values}
 
     def holds(job: str) -> bool:
         text = workflow()["jobs"][job]["if"]
@@ -424,10 +551,24 @@ def test_what_is_published_was_tried_first_and_is_the_release():
     assert names[built + 1].startswith("actions/upload-artifact@")
     assert said["publish-pypi"]["needs"] == "build"
     assert said["publish-pypi"]["environment"]["name"] == "pypi"
-    download, publish = said["publish-pypi"]["steps"]
-    assert download["with"]["name"] == said["build"]["steps"][built + 1]["with"]["name"]
-    assert publish["uses"].startswith("pypa/gh-action-pypi-publish@")
-    assert "password" not in publish["with"]
+    download, uv, publish = said["publish-pypi"]["steps"]
+    assert download["with"] == {"name": said["build"]["steps"][built + 1]["with"]["name"],
+                                "path": "dist"}
+    assert uv in said["build"]["steps"], "the same uv, at the same commit"
+    # With --check-url uv leaves out a file PyPI has, and ends with an error if its bytes differ.
+    assert publish["run"].split() == [
+        "uv", "publish", "--trusted-publishing", "always", "--check-url",
+        "https://pypi.org/simple/", "dist/*.tar.gz", "dist/*.whl"]
+    assert "env" not in publish
+
+
+def test_the_formula_is_of_the_sdist_that_was_built():
+    said = workflow()["jobs"]["update-homebrew-tap"]
+    assert said["needs"] == ["build", "publish-pypi"] and "if" not in said
+    assert said["environment"] == "homebrew-tap"
+    at = next(i for i, step in enumerate(said["steps"]) if "render_homebrew" in step.get("run", ""))
+    assert said["steps"][at - 1]["with"] == {"name": "nora-cli", "path": "dist"}
+    assert '--sdist "dist/nora_cli-$VERSION.tar.gz"' in said["steps"][at]["run"]
 
 
 @pytest.mark.parametrize(("tag", "state", "version"), [

@@ -1,12 +1,13 @@
 """Write Formula/nora.rb, by which `brew install mikeng-io/tap/nora` installs `nora-cli`.
 
-The sdist is the one PyPI says it published; its dependencies are those uv.lock pins, which are
-PyPI's sdists too. Every value is checked before it goes into the Ruby text, and one that is not
-of its exact form stops the formula from being written."""
+The sdist is PyPI's, which has to be the one that was built. Its dependencies are those uv.lock
+pins, PyPI's sdists too. Every value is checked before it goes into the Ruby text, and one that is
+not of its exact form stops the formula from being written."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import tomllib
@@ -109,6 +110,12 @@ def published(answer: Any, version: str) -> Sdist:
     return Sdist("nora-cli", version, *found[0])
 
 
+def same_bytes(sdist: Sdist, built: bytes) -> None:
+    """That PyPI has the very sdist this release's build made and tried."""
+    if (found := hashlib.sha256(built).hexdigest()) != sdist.sha256:
+        raise FormulaError(f"PyPI's sdist has the SHA-256 {sdist.sha256}, the built one {found}")
+
+
 def locked(lock: Mapping[str, Any], wanted: Sequence[str]) -> tuple[Sdist, ...]:
     """The pinned sdists of `wanted` and of all they need, but for what Homebrew brings."""
     packages: dict[str, list[Any]] = {}
@@ -158,10 +165,13 @@ def main() -> int:
     parser.add_argument("--version", required=True, help="the release, such as 8.0.125")
     parser.add_argument("--pypi-json", type=Path, required=True,
                         help="what https://pypi.org/pypi/nora-cli/<version>/json answered")
+    parser.add_argument("--sdist", type=Path, required=True,
+                        help="the sdist that was built, which PyPI's has to equal")
     parser.add_argument("--out", type=Path, required=True, help="where to write the formula")
     args = parser.parse_args()
     try:
         sdist = published(json.loads(args.pypi_json.read_text(encoding="utf-8")), args.version)
+        same_bytes(sdist, args.sdist.read_bytes())
         needs = dependencies(tomllib.loads(
             (ROOT / "packages/nora-cli/pyproject.toml").read_text(encoding="utf-8")))
         lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))

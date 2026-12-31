@@ -26,7 +26,7 @@ Source = "https://github.com/mikeng-io/nora"
 nora = "nora_cli.main:main"
 
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 # `nora/` is not tracked here: setup.py links it to the repository's own. The sdist holds the files

@@ -80,9 +80,11 @@ jobs:
 
   publish-pypi:
     needs: build
+    # Opt-in: until the owner has set PyPI up, a release is built and tried, and stays here.
     if: >-
-      github.event_name == 'release' ||
-      (!inputs.dry_run && github.ref == 'refs/heads/master')
+      vars.NORA_PUBLISH_CLI == 'true' &&
+      (github.event_name == 'release' ||
+       (!inputs.dry_run && github.ref == 'refs/heads/master'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -95,15 +97,23 @@ jobs:
         with:
           name: nora-cli
           path: dist
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # A second run of a release goes on to the tap. PyPI never takes other bytes for a file.
-          skip-existing: true
+          version: '0.13.4'
+          python-version: '3.12'
+          enable-cache: false
+      # A file that PyPI has with the same SHA-256 is left out, so a second run goes on to the tap.
+      # One that it has with other bytes ends the job.
+      - name: Publish what PyPI does not have yet
+        run: >-
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/
+          dist/*.tar.gz dist/*.whl
 
   update-homebrew-tap:
     needs: [build, publish-pypi]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: homebrew-tap
     permissions:
       contents: read
     env:
@@ -113,7 +123,11 @@ jobs:
         with:
           ref: refs/tags/v${{ needs.build.outputs.version }}
           persist-credentials: false
-      - name: Write the formula from what PyPI says it published
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nora-cli
+          path: dist
+      - name: Write the formula from what PyPI says it published, if that is what was built
         run: |
           set -euo pipefail
           # PyPI may take minutes to tell of a new release.
@@ -121,7 +135,8 @@ jobs:
             --retry-all-errors --output "$RUNNER_TEMP/pypi.json" \
             "https://pypi.org/pypi/nora-cli/$VERSION/json"
           python3 scripts/render_homebrew_formula.py --version "$VERSION" \
-            --pypi-json "$RUNNER_TEMP/pypi.json" --out "$RUNNER_TEMP/Formula/nora.rb"
+            --pypi-json "$RUNNER_TEMP/pypi.json" --sdist "dist/nora_cli-$VERSION.tar.gz" \
+            --out "$RUNNER_TEMP/Formula/nora.rb"
           ruby -c "$RUNNER_TEMP/Formula/nora.rb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
