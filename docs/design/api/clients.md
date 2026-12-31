@@ -32,7 +32,7 @@ rule. What separates daily use, host operations and outside models is the
 ## The client engine
 
 The command line and the MCP server share one contract-driven **client engine** (`clients/`),
-which imports nothing of Nora's.
+which imports nothing of Nora's but her version.
 
 - **One discovery path.** At runtime it fetches `/v1/contract` from the server it talks to,
   reads the `x-nora-*` metadata and schemas ([conventions](conventions.md#versions)), and
@@ -80,6 +80,9 @@ small set of host commands for when she is stopped or must not be needed.
   installed where there is Docker and none of her code. What needs that code or her database, such as a
   migration or the set-up link, it asks of her own command in her container. It deletes nothing
   she knows.
+- **Installed without her as `nora-cli`.** That distribution (`packages/nora-cli/`) is `clients/`
+  and `host_cli/` under one `nora` command, at Nora's own version. Of each command that needs her
+  code it says how to run it in her container.
 - **Two doors, stated plainly.** At the host it uses the operator credential on the private door
   for operations and maintenance (`system`, `management` at instance level, `graph` lessons,
   `intake` corrections and naming, `unplaced-events`); elsewhere it uses a person's client

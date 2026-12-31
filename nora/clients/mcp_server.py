@@ -13,9 +13,9 @@ import threading
 import webbrowser
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from importlib import metadata
 from typing import Any, BinaryIO, TextIO, TypeGuard
 
+from .. import __version__
 from .contract import MCP_CALLER
 from .engine import (
     INVALID_ADDRESS,
@@ -183,7 +183,7 @@ class McpServer:
             raise _ProtocolError(_INVALID_PARAMS, "protocolVersion must be text")
         return {"protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "nora", "version": metadata.version("nora")},
+                "serverInfo": {"name": "nora", "version": __version__},
                 "instructions": _INSTRUCTIONS}
 
     def _tools(self, *, again: bool = False) -> dict[str, Tool]:
