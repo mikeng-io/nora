@@ -7,7 +7,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, Literal, Protocol, cast
 
@@ -66,6 +66,9 @@ from nora.platform.portal import PortalSurface
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
+
+#: How long something due in a private chat waits for its person to be allowed one.
+_PRIVATE_WAIT = timedelta(days=1)
 
 
 class RecheckResult(Protocol):
@@ -269,9 +272,11 @@ class ProactiveFire:
                 ending = _Ending()
                 try:
                     async with agent.timeout(agent.timeout_seconds):
-                        if target.platform == PORTAL and not (
-                                await self._recheck.private_chat_allowed(target.conversation_id)):
-                            ending.held = True
+                        if target.platform == PORTAL and (
+                                shut := await self._private_chat_shut(target.conversation_id)):
+                            ending.held = self._clock() - claim.due.eligible_at <= _PRIVATE_WAIT
+                            if not ending.held:
+                                await self._acts.record_silence(authority, reason=shut)
                             return
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
                         authority = self._authority(claim, target, doctrine.sha256)
@@ -308,6 +313,15 @@ class ProactiveFire:
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
             clear_tag_id()
+
+    async def _private_chat_shut(self, person: str) -> str | None:
+        """Why nothing may be said in this private chat now; None when it may."""
+        try:
+            allowed = await self._recheck.private_chat_allowed(person)
+        except Exception as error:  # noqa: BLE001 - an outage is waited out, and fails nothing
+            log.warning("whether a private chat is allowed is unread (%s)", type(error).__name__)
+            return "permission_unread"
+        return None if allowed else "room_not_allowed"
 
     async def _mark_lost(self, authority: ActAuthority, count: int) -> int:
         """Store a lost-record marker the pass could not; return the count still unmarked."""

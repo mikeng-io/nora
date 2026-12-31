@@ -30,7 +30,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.resource_registry import unit_address
 from nora.domain.ticks import tick_of_at
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, NORA_PASS_OUTPUT
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -300,3 +300,43 @@ async def test_what_a_picture_in_the_chat_showed_is_told_to_the_pass(web):
 
     assert await fire.look() == [REMINDER]
     assert "call the dentist [a fixture letter]" in fire.model.shown[0]["prompt"]
+
+
+async def claims(web: Web) -> list[tuple[str, int]]:
+    async with web.world.engine.connect() as conn:
+        return [tuple(row) for row in await conn.execute(sa.select(
+            GRAPH_STIMULUS_CLAIM.c.state, GRAPH_STIMULUS_CLAIM.c.attempts))]
+
+
+async def test_one_denied_for_good_waits_a_day_and_then_ends_once_with_its_reason(web):
+    await asked(web)
+    await direct(web, Effect.DENY)
+    fire = Fire(web, Speaks())
+
+    assert await fire.look(SOON + timedelta(hours=23)) == []
+    assert await claims(web) == [("released", 0)]
+    assert await fire.look(SOON + timedelta(hours=25)) == []
+    assert await claims(web) == [("closed", 0)]
+    async with web.world.engine.connect() as conn:
+        said_nothing = sa.select(NORA_PASS_OUTPUT.c.silence_reason).where(
+            NORA_PASS_OUTPUT.c.output_kind == "silence",
+            NORA_PASS_OUTPUT.c["pass"].like("proactive:%"))
+        assert list(await conn.scalars(said_nothing)) == ["room_not_allowed"]
+
+    await direct(web, None)
+    assert await fire.look(SOON + timedelta(days=21)) == []
+    assert fire.model.invocations == 0
+
+
+async def test_an_outage_of_more_than_ten_rounds_uses_up_no_attempt(web):
+    await asked(web)
+    fire = Fire(web, Speaks())
+    web.grants.down = True
+
+    for hour in range(12):
+        assert await fire.look(DUE + timedelta(hours=hour)) == []
+        assert await claims(web) == [("released", 0)]
+
+    web.grants.down = False
+    assert await fire.look(DUE + timedelta(hours=13)) == [REMINDER]
+    assert fire.model.invocations == 1

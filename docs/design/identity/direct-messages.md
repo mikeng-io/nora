@@ -113,7 +113,8 @@ one path to speak.
 - **It goes to the direct room it was asked in**, whoever its holder has been linked with since, and
   to no other room or account. No group is asked for from here.
 - **`direct` is asked again when it is due and just before the words go.** While the answer is no, or
-  cannot be told, it waits. Once the holder is allowed `direct` again it comes, late.
+  cannot be told, it waits, and comes late if the holder is allowed `direct` within a day of its time.
+  After that it ends unsaid, with the reason recorded.
 - **What the holder takes back does not come.**
 - What she says is a line of the room, sealed like every other.
 
