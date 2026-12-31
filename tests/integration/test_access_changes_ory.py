@@ -205,7 +205,6 @@ async def _publish(services: Any, *, add: tuple[Statement, ...] = (),
     assert (await services.statements.change(add=add, release=release,
                                              operation_id=f"op-{uuid4()}")
             ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentStore,

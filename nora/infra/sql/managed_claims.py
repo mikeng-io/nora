@@ -27,6 +27,7 @@ from nora.infra.sql.changes import publish
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.managed_registration import is_unique_violation
 from nora.infra.sql.managed_rows import _accounts_from, _operation_from
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_IDENTIFIER,
@@ -48,8 +49,8 @@ def _named_by(identifiers: Collection[Identifier]) -> sa.ColumnElement[bool]:
 class SqlFirstAccounts:
     """`FirstAccountStore` over the binding store's own tables."""
 
-    _engine: AsyncEngine
-    _reads: AsyncEngine
+    _engine: Joining
+    _reads: Joining
 
     async def accounts_naming(
         self, identifiers: Collection[Identifier],

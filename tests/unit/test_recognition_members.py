@@ -35,10 +35,9 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import AuthorityService
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.records import FakeRosterSource
-from nora.testing.statement_record import FakeStatementRecord
 
 CLOSED, OPEN, ELSEWHERE = (room_scope_id("signal", f"room-{n}") for n in range(3))
 #: Who is a member of which rooms: `eli` is only in the one anyone may walk into.
@@ -54,7 +53,8 @@ EVERYBODY = [(person,) for person in ROOMS]
 async def _access(
     action: Action = Action.SPEAK, *, social_off: str = "",
 ) -> tuple[IdentityAccess, FakeGrantStore]:
-    bindings, grants = FakeBindingStore(), FakeGrantStore()
+    bindings = FakeBindingStore()
+    statements, grants = fake_access()
     topology = FakeTopologySource(
         rooms={CLOSED: "friends", OPEN: "friends", ELSEWHERE: "others"},
         units={"friends", "others"})
@@ -72,11 +72,11 @@ async def _access(
                 person_id=person, scope=Scope(ScopeKind.ROOM, room), member=True, source="sync")
     address = await topology.address_of(Scope(ScopeKind.ROOM, OPEN))
     assert address is not None
-    await grants.rebuild(
-        await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
+    await statements.change(
+        add=[Statement(ANYONE, action, address, Effect.ALLOW)], operation_id="open")
     return IdentityAccess(
         bindings=bindings, topology=topology,
-        authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology)), grants
+        authority=AuthorityService(bindings, statements, grants, topology)), grants
 
 
 @pytest.mark.parametrize("action", [Action.SPEAK, Action.VIEW])

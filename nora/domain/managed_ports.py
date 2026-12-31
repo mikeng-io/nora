@@ -133,8 +133,13 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
     """
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
-        """Serialize managed orchestration while preserving individually committed saga steps. Where
+        """Serialize what changes people and access; it commits nothing by itself. Where
         the rooms are on record, whoever gets it has the tree of now before they go on."""
+        ...
+
+    def one_change(self) -> AbstractAsyncContextManager[None]:
+        """Inside `mutation()`: all that the stores of people, access, links and operations write
+        in it is committed together, or nothing where it raises. No other service is asked in it."""
         ...
 
     def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:

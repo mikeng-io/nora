@@ -4,7 +4,6 @@ reach a result a caller or a model-facing surface could serialize
 (`authorization.md`: every URL names a private listener; credentials
 never appear inside a URL or a reply)."""
 
-import time
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -26,16 +25,15 @@ from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _make_member_update
 from nora.people.app.managed import ManagedServices
 from nora.people.wire import managed_services
-from nora.policy import Policy, load_policy
+from nora.policy import load_policy
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore
-from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 from tests.unit.test_managed_admission import POLICY
 
-KETO_KEY = "generated-keto-admin-4c1d9b"
 KRATOS_KEY = "generated-kratos-admin-77e2af"
 PROVISION = "generated-provisioning-credential"
-SENTINELS = (KETO_KEY, KRATOS_KEY)
+SENTINELS = (KRATOS_KEY,)
 ROOM = Scope(ScopeKind.ROOM, "signal/generated-room-a")
 
 
@@ -89,15 +87,11 @@ def _managed(session, tmp_path):
             keto_read_url="http://127.0.0.1:4466",
             keto_write_url="http://127.0.0.1:4467",
             kratos_admin_key_env="KRATOS_ADMIN_KEY",
-            keto_key_env="KETO_ADMIN_KEY",
         ),
         session=session,
         policy=load_policy(path),
         engine=create_sql_engine("postgresql+asyncpg://nobody@127.0.0.1:9/none"),  # never opened
-        credentials={
-            "KRATOS_ADMIN_KEY": KRATOS_KEY,
-            "KETO_ADMIN_KEY": KETO_KEY,
-        },
+        credentials={"KRATOS_ADMIN_KEY": KRATOS_KEY},
     )
 
 
@@ -106,10 +100,11 @@ async def _surface(aiohttp_client, session, tmp_path):
     wired = _managed(session, tmp_path)
     # Same real Ory adapters the composition built, re-assembled over the
     # fake store every web test uses.
+    statements, grants = fake_access()
     services = ManagedServices(
         bindings=(store := FakeBindingStore()),
-        statements=FakeStatementRecord(),
-        grants=wired.grants,
+        statements=statements,
+        grants=grants,
         topology=wired.topology,
         registry=wired.registry,
         links=wired.links,
@@ -135,19 +130,15 @@ async def _surface(aiohttp_client, session, tmp_path):
     return await aiohttp_client(app), services, store
 
 
-async def test_ory_admin_keys_ride_only_their_private_calls(tmp_path):
-    """Positive control: each admin key reaches its own Ory listener as a
+async def test_the_ory_admin_key_rides_only_its_private_call(tmp_path):
+    """Positive control: the admin key reaches its own listener as a
     private `Authorization` header — and nothing carries it in a URL."""
-    session = _OrySession(body=b'{"relation_tuples": []}')
+    session = _OrySession()
     services = _managed(session, tmp_path)
-    await services.grants.rebuild(Policy(conversations=()).registry, ())
     await services.registry.drop_sessions(external_id="generated-person")
-    assert len(session.seen) == 2
-    for _method, url, headers in session.seen:
-        expected = KRATOS_KEY if ":4434" in url else KETO_KEY
-        assert headers.get("Authorization") == f"Bearer {expected}"
-        for sentinel in SENTINELS:
-            assert sentinel not in url
+    (_method, url, headers), = session.seen
+    assert ":4434" in url and KRATOS_KEY not in url
+    assert headers.get("Authorization") == f"Bearer {KRATOS_KEY}"
 
 
 async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
@@ -155,7 +146,7 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
     values a reply or a model-facing diagnostic serializes — carries an
     admin key."""
     for session in (
-        _OrySession(body=b'{"results": [{"allowed": false}], "relation_tuples": []}'),
+        _OrySession(),
         _OrySession(error=OSError("generated-outage")),
     ):
         services = _managed(session, tmp_path)
@@ -166,7 +157,6 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
                           room_address("signal", "generated-room-a")),),
                 registry,
             ),
-            await services.grants.rebuild(registry, ()),
             await services.registry.drop_sessions(external_id="generated-person"),
         ]
         for result in results:
@@ -179,20 +169,19 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
     resolve a status and an id."""
     client, _, _ = await _surface(
         aiohttp_client, _OrySession(error=OSError("generated-outage")), tmp_path)
-    sync = {
-        "operation_id": "generated-sync", "kind": "sync_membership",
-        "target": {"kind": "scope",
-                   "scope": {"kind": ROOM.kind.value, "id": ROOM.id}},
-        "payload": {"members": [
-            {"platform": "signal", "kind": "uuid", "value": "generated-uuid"}],
-            "complete": False, "observed_ms": int(time.time() * 1000)},
-        "observed_revisions": {"authority": "r-1"},
+    newcomer = {"platform": "signal", "kind": "uuid", "value": "generated-uuid"}
+    registration = {
+        "operation_id": "generated-registration", "kind": "register_account",
+        "target": {"kind": "account", "account": newcomer},
+        "payload": {"person_id": "generated-newcomer", "identifiers": [newcomer],
+                    "scope": {"kind": ROOM.kind.value, "id": ROOM.id}},
+        "observed_revisions": {"ownership": "0", "authority": "0"},
     }
     # The write path surfaces the outcome's detail — pinned to its fixed
     # outage label so the echo path stays honest.
     response = await client.post(
         "/app/v1/management/operations",
-        headers={"Authorization": f"Bearer {PROVISION}"}, json=sync)
+        headers={"Authorization": f"Bearer {PROVISION}"}, json=registration)
     body = await response.json()
     assert response.status == 409
     assert body["detail"] == "transport:OSError"
@@ -219,7 +208,7 @@ async def test_ory_admin_keys_never_reach_a_tool_result(tmp_path):
     the member tool's result dict carries the fixed outage label, never
     the credential the failed call was authenticated with."""
     services = _managed(_OrySession(error=OSError("generated-outage")), tmp_path)
-    outcome = await services.grants.rebuild(await services.topology.registry(), ())
+    outcome = await services.registry.drop_sessions(external_id="generated-person")
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "transport:OSError"
     deps = SimpleNamespace(

@@ -607,88 +607,14 @@ The older portal comes back to `/api/auth/callback/telegram` on its own address.
 
 ## Keto
 
-Nora decides from [her own record](../design/identity/access.md#one-record-one-answer) and asks Keto nothing. She still
-publishes every change to it, so that the release before this one finds it as it should be when somebody goes back.
-While Keto is away everything is answered; a change stays unfinished, and whoever lost access by it is held back
-until it is published.
+Nora decides from [her own record](../design/identity/access.md#one-record-one-answer). She asks Keto nothing and
+writes nothing to it, so while Keto is away everything is answered and every change is complete. The service is still
+installed, and `[identity.managed]` still names its addresses, for whoever goes back to a release that decides from
+Keto: that release fills Keto from the record at its first reconcile, and until then answers from what Keto last held.
 
-Nora publishes to Keto through `PATCH /admin/relation-tuples` (204 on commit;
-400/404 on invalid deltas) and reads on the read API through
-`GET /relation-tuples` (paginated listing with `page_size`/`page_token`) and
-`POST /relation-tuples/batch/check`. `PATCH /admin/relation-tuples` applies an
-array of `insert` and `delete` deltas inside one database transaction: a failing
-delta rolls back every change in the batch, and Nora follows each patch with a
-full `GET /relation-tuples` read-back so completion is claimed only when the
-store matches the desired tuple set. Because Keto stores a repeated tuple twice,
-Nora diffs the current tuples before patching and never inserts a tuple that is
-already present.
-
-`POST /relation-tuples/batch/check` checks multiple tuples in one HTTP 200 call,
-returning a `results` array aligned with the input `tuples` order (`allowed`
-boolean plus optional `error` string per item). Keto v26.2.0 defaults
-`limit.max_batch_check_size` to `10` (schema range `1..65535`); both
-`deploy/ory/keto/keto.dev.yaml` and the installed release `ory-keto` config in
-`docker-compose.yml` raise `limit.max_batch_check_size` to `256` while keeping
-`limit.batch_check_max_parallelization` at its default of `5`, so multi-question
-batch checks (where each resolved `speak` or `view` question evaluates the
-identity's permit, *anyone*'s permit and the identity's `blocked_` permit)
-complete in minimal round-trips without unbounded concurrent reads. Redirects
-are refused rather than followed, and any HTTP failure, length mismatch,
-malformed body or per-item `error` marks every question it touches
-`unavailable`, never allowed or denied. `POST /opl/syntax/check` validates an
-OPL document's syntax during contract checks.
-
-The declared OPL namespaces (`deploy/ory/keto/namespaces.ts`) hold only
-containment (`instance`, `unit`, `space`) and the per-action grant/deny
-relations (`grant_*`, `deny_*`) — there are no role relations (`member`,
-`admin`, `restricted`). Every statement lives in Nora's `access_statement` table
-with its source; publishing rebuilds Keto to match the statements in force over
-the current resource registry.
-
-Keto refuses with 404 to delete an entry that names a namespace its model does not declare, and one
-such entry stops every publish. So a namespace that is no longer written stays declared, empty, until
-no install can hold an entry of it.
-
-Keto does not validate that a tuple's object exists or that a claimed room
-really sits inside the named unit — a check over objects with no matching
-relationships answers deny, not error. Existence and containment are therefore
-Nora's own validations — at write time for the tuples it publishes and at
-request time for the scope a caller names — and a malformed, conflicting or
-unparsable check response is `unavailable`, never allow.
-
-The development service runs `keto serve` with a sqlite DSN and
-`namespaces.location` pointing at the OPL file — the config key whose URI
-holds the namespace source in the v26.2.0 schema, with
-`experimental_strict_mode: true`. Computed permits are authoritative: even a
-direct tuple named `manage_members` cannot bypass its restriction rewrite.
-Management writes the separate grant/deny relations, never computed permits.
-The pinned engine implements this mode; it is a required part of the model,
-not an optional availability choice. `limit.max_read_depth: 16` accommodates
-three-scope inheritance and the per-permit denial rewrites; the default depth
-of five cannot evaluate the complete declared hierarchy. The pinned development config is
-`deploy/ory/keto/keto.dev.yaml`; `keto migrate up` is the one-time
-prerequisite. The write and read APIs stay on private listeners. The installed
-network membership above controls which services can reach the write listener.
-
-### The record and the grants compared
-
-Whether Keto still says the same as the record is asked on the installation itself:
-
-```bash
-docker exec nora uv run --no-sync python -m nora access compare
-```
-
-It asks both about every person, nobody and somebody unknown, on every resource, for every action, and prints how many
-answers were alike and how many were not, by action and kind of resource: numbers alone, never a name, an id or a
-room. Of an id that was retired by a link it asks whether Keto still holds something. It only reads. Twelve people and sixty rooms take a few seconds. What differs is asked again up to twice, three
-seconds apart, so a change that is being published meanwhile is not counted.
-
-| it ends with | exit | what to do |
-|---|---|---|
-| `no difference` | 0 | nothing |
-| `… differences` | 1 | `only record`: the record allows and Keto does not. `only grants`: Keto allows what the record does not. A line above it says how many narrowed people wait to be published; run it again once none does |
-| `what was answered is alike, but not everything was` | 2 | see the lines above it: a service gave no answer, or Nora has not listed a server's rooms within the last minute |
-| `nothing compared: …` | 2 | the reason stands there, or the kind of fault alone |
+The declared OPL namespaces (`deploy/ory/keto/namespaces.ts`) hold only containment (`instance`, `unit`, `space`) and
+the per-action grant/deny relations (`grant_*`, `deny_*`). `keto migrate up` is the one-time prerequisite. The write and
+read APIs stay on private listeners; the installed network membership above controls which services can reach them.
 
 ## Sources
 

@@ -1,20 +1,18 @@
-"""Access statements in Postgres, answered from there and published to real Ory Keto.
+"""Access statements in Postgres, answered from there, through the services as Nora builds them.
 
-Covers grant/deny/revoke, multi-source holds and roster departure, space grants
-and room aliases, narrowing outages and crashes, removed-room tolerance, and
-idempotent reconcile refills after an emptied Keto.
+Covers grant/deny/revoke, multi-source holds and roster departure, space grants and room aliases,
+changes that are in force everywhere at once or not at all, and removed-room tolerance.
 """
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
 from uuid import uuid4
 
 import aiohttp
 
 from nora.config.identity import ManagedOryConfig
-from nora.domain.access_contract import Action, Effect, Identity, Question, Statement
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccessQuestion,
@@ -27,7 +25,6 @@ from nora.domain.managed import (
     PersonLifecycle,
     Verdict,
     room_scope_id,
-    unavailable,
 )
 from nora.domain.management import (
     AccessChange,
@@ -41,20 +38,12 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
-from nora.domain.resource_registry import room_address, unit_address
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people.adapters.file_backend import FileTopologySource
-from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.app.managed import ManagedServices
-from nora.people.app.managed_authority import AuthorityService
 from nora.people.wire import managed_services
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
-from nora.testing.managed import FakeIdentityRegistry, FakeLinkRequests
-from tests.integration.managed_ory import keto as keto
 
 GUILD = "100000000000000777"
 CHANNEL = "chan-discovered"
@@ -148,7 +137,7 @@ def _access_op(
     *,
     kind: str,
     scope: Scope,
-    person_id: str,
+    person_id: str | None,
     actions: frozenset[Action],
     effect: Effect = Effect.ALLOW,
 ) -> Operation:
@@ -157,7 +146,9 @@ def _access_op(
         kind=kind,
         actor=OPERATOR,
         target=Target(TargetKind.SCOPE, scope=scope),
-        payload=AccessChange(effect=effect, subject=Identity(person_id), actions=actions),
+        payload=AccessChange(
+            effect=effect, subject=ANYONE if person_id is None else Identity(person_id),
+            actions=actions),
         observed_revisions={"authority": "0"},
     )
 
@@ -180,12 +171,12 @@ def _sync_op(
     )
 
 
-def _services(engine, session, policy, read_url, write_url) -> ManagedServices:
+def _services(engine, session, policy) -> ManagedServices:
     return managed_services(
         managed=ManagedOryConfig(
             kratos_admin_url="http://127.0.0.1:1",
-            keto_read_url=read_url,
-            keto_write_url=write_url,
+            keto_read_url="http://127.0.0.1:1",
+            keto_write_url="http://127.0.0.1:1",
             timeout_seconds=10.0,
         ),
         session=session,
@@ -195,15 +186,14 @@ def _services(engine, session, policy, read_url, write_url) -> ManagedServices:
     )
 
 
-async def test_grant_deny_revoke_space_and_room_aliases_against_real_keto(
-    clean_pg_url, keto, tmp_path,
+async def test_grant_deny_revoke_space_and_room_aliases(
+    clean_pg_url, tmp_path,
 ):
-    read_url, write_url = keto
     policy = _load_policy(tmp_path)
     engine = create_sql_engine(clean_pg_url)
     try:
         async with aiohttp.ClientSession() as session:
-            services = _services(engine, session, policy, read_url, write_url)
+            services = _services(engine, session, policy)
             try:
                 await _bootstrap_operator(services)
                 await _register_person(services.bindings, "alice")
@@ -259,15 +249,14 @@ async def test_grant_deny_revoke_space_and_room_aliases_against_real_keto(
         await engine.dispose()
 
 
-async def test_two_sources_roster_departure_and_membership_alone_against_real_keto(
-    clean_pg_url, keto, tmp_path,
+async def test_two_sources_roster_departure_and_membership_alone(
+    clean_pg_url, tmp_path,
 ):
-    read_url, write_url = keto
     policy = _load_policy(tmp_path)
     engine = create_sql_engine(clean_pg_url)
     try:
         async with aiohttp.ClientSession() as session:
-            services = _services(engine, session, policy, read_url, write_url)
+            services = _services(engine, session, policy)
             try:
                 await _bootstrap_operator(services)
                 id_a = await _register_person(services.bindings, "both_sources")
@@ -307,115 +296,9 @@ async def test_two_sources_roster_departure_and_membership_alone_against_real_ke
         await engine.dispose()
 
 
-async def test_narrowing_while_keto_down_and_crash_between_record_and_publish(
-    clean_pg_url, keto, tmp_path,
-):
-    read_url, write_url = keto
-    policy = _load_policy(tmp_path)
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        async with aiohttp.ClientSession() as session:
-            services = _services(engine, session, policy, read_url, write_url)
-            try:
-                await _bootstrap_operator(services)
-                await _register_person(services.bindings, "alice")
-                await _register_person(services.bindings, "bob")
-                for person in ("alice", "bob"):
-                    assert (await services.authority.apply(_access_op(
-                        f"op-grant-{person}", kind="grant_access", scope=UNIT,
-                        person_id=person, actions=frozenset({Action.SPEAK, Action.VIEW}),
-                    ))).status is OutcomeStatus.COMPLETE
-                    assert (await services.authority.check(
-                        scope=UNIT, person_id=person, permit=Action.SPEAK)).allowed
-                    assert (await services.authority.check(
-                        scope=ROOM_PRIMARY, person_id=person, permit=Action.SPEAK)).allowed
-
-                # Case A: narrowing while Keto write is down -> unavailable on unit & rooms.
-                broken_grants = KetoGrantStore(KetoClient(
-                    session=session, read_url=read_url, write_url="http://127.0.0.1:1",
-                    timeout_seconds=2.0,
-                ))
-                down_authority = AuthorityService(
-                    services.bindings, services.statements, broken_grants, services.topology,
-                )
-                outcome = await down_authority.apply(_access_op(
-                    "op-revoke-alice", kind="revoke_access", scope=UNIT,
-                    person_id="alice", actions=frozenset({Action.SPEAK, Action.VIEW}),
-                ))
-                assert outcome.status is OutcomeStatus.INCOMPLETE
-                # Live Keto still holds the old grant, yet the persisted block makes
-                # alice unavailable on BOTH the unit and its child room (bob unaffected).
-                assert (
-                    await services.authority.check(
-                        scope=UNIT, person_id="alice", permit=Action.SPEAK
-                    )
-                ).verdict is Verdict.UNAVAILABLE
-                assert (await services.authority.check(
-                    scope=ROOM_PRIMARY, person_id="alice", permit=Action.SPEAK
-                )).verdict is Verdict.UNAVAILABLE
-                assert (await services.authority.check(
-                    scope=ROOM_PRIMARY, person_id="bob", permit=Action.SPEAK)).allowed
-
-                # Reconcile over live Keto clears the block and denies alice everywhere.
-                await services.reconcile()
-                assert (await services.authority.check(
-                    scope=UNIT, person_id="alice", permit=Action.SPEAK)).verdict is Verdict.DENIED
-                assert (await services.authority.check(
-                    scope=ROOM_PRIMARY, person_id="alice", permit=Action.SPEAK
-                )).verdict is Verdict.DENIED
-
-                # Case B: simulated crash between `record` and `publish`.
-                class _CrashBeforePublish(KetoGrantStore):
-                    async def rebuild(self, registry, statements):
-                        return unavailable("simulated-crash-before-publish")
-
-                crashing = AuthorityService(
-                    services.bindings,
-                    services.statements,
-                    _CrashBeforePublish(KetoClient(
-                        session=session, read_url=read_url, write_url=write_url,
-                    )),
-                    services.topology,
-                )
-                crashed = await crashing.apply(_access_op(
-                    "op-deny-bob", kind="grant_access", scope=UNIT,
-                    person_id="bob", actions=frozenset({Action.SPEAK}), effect=Effect.DENY,
-                ))
-                assert crashed.status is OutcomeStatus.INCOMPLETE
-            finally:
-                await services.aclose()
-
-        # Fresh engine + fresh process sees the persisted block, then reconciles to DENIED.
-        fresh_engine = create_sql_engine(clean_pg_url)
-        try:
-            async with aiohttp.ClientSession() as session:
-                fresh = _services(fresh_engine, session, policy, read_url, write_url)
-                try:
-                    assert (await fresh.authority.check(
-                        scope=UNIT, person_id="bob", permit=Action.SPEAK
-                    )).verdict is Verdict.UNAVAILABLE
-                    assert (await fresh.authority.check(
-                        scope=ROOM_PRIMARY, person_id="bob", permit=Action.SPEAK
-                    )).verdict is Verdict.UNAVAILABLE
-                    await fresh.reconcile()
-                    assert (await fresh.authority.check(
-                        scope=UNIT, person_id="bob", permit=Action.SPEAK
-                    )).verdict is Verdict.DENIED
-                    assert (await fresh.authority.check(
-                        scope=ROOM_PRIMARY, person_id="bob", permit=Action.SPEAK
-                    )).verdict is Verdict.DENIED
-                finally:
-                    await fresh.aclose()
-        finally:
-            await fresh_engine.dispose()
-    finally:
-        await engine.dispose()
-
-
 async def test_statement_on_removed_room_does_not_block_other_statements(
-    clean_pg_url, keto, tmp_path, caplog,
+    clean_pg_url, tmp_path, caplog,
 ):
-    read_url, write_url = keto
     policy_before = _load_policy(tmp_path)
     policy_after = _load_policy(
         tmp_path,
@@ -428,7 +311,7 @@ async def test_statement_on_removed_room_does_not_block_other_statements(
     engine = create_sql_engine(clean_pg_url)
     try:
         async with aiohttp.ClientSession() as session:
-            before = _services(engine, session, policy_before, read_url, write_url)
+            before = _services(engine, session, policy_before)
             try:
                 await _bootstrap_operator(before)
                 await _register_person(before.bindings, "alice")
@@ -444,10 +327,9 @@ async def test_statement_on_removed_room_does_not_block_other_statements(
                 await before.aclose()
 
             caplog.clear()
-            after = _services(engine, session, policy_after, read_url, write_url)
+            after = _services(engine, session, policy_after)
             try:
-                # Publishing with the removed room gone skips the stale statement
-                # (counted in a log line without naming anyone) and publishes the rest.
+                # What stands on the removed room touches nothing else, and nobody is named for it.
                 assert (await after.authority.apply(_access_op(
                     "op-new-view", kind="grant_access", scope=ROOM_PRIMARY,
                     person_id="alice", actions=frozenset({Action.VIEW}),
@@ -463,95 +345,77 @@ async def test_statement_on_removed_room_does_not_block_other_statements(
         await engine.dispose()
 
 
-async def test_while_keto_is_away_everything_is_answered_and_it_is_told_afterwards(
-    clean_pg_url, keto, tmp_path,
-):
-    """Nora asks her own record. Keto is only kept for the release before this one."""
-    policy, engine = _load_policy(tmp_path), create_sql_engine(clean_pg_url)
-    nowhere = "http://127.0.0.1:1"
-    try:
-        async with aiohttp.ClientSession() as session:
-            away = _services(engine, session, policy, nowhere, nowhere)
-            await _register_person(away.bindings, "alice")
-            await _register_person(away.bindings, "bob")
-            assert (await away.statements.change(add=[
-                Statement(Identity("alice"), Action.SPEAK, unit_address("family"), Effect.ALLOW),
-                Statement(Identity("bob"), Action.VIEW, unit_address("family"), Effect.ALLOW),
-            ], operation_id="op-seed")).status is OutcomeStatus.COMPLETE
-            asked = [AccessQuestion(ROOM_PRIMARY, who, action)
-                     for who in ("alice", "bob") for action in (Action.SPEAK, Action.VIEW)]
-            expected = [Verdict.ALLOWED, Verdict.DENIED, Verdict.DENIED, Verdict.ALLOWED]
-            assert [a.verdict for a in await away.authority.check_many(asked)] == expected
-            assert (await away.authority.publish()).status is not OutcomeStatus.COMPLETE
-
-            back = _services(engine, session, policy, *keto)
-            await back.reconcile()
-            told = KetoGrantStore(KetoClient(session=session, read_url=keto[0], write_url=nowhere))
-            questions = [Question(Identity(one.person_id), False, one.action,
-                                  room_address("signal", "primary-room")) for one in asked]
-            assert [a.verdict for a in await told.ask(questions, policy.registry)] == expected
-    finally:
-        await engine.dispose()
+async def _asked(services: ManagedServices, *people: str) -> list[Verdict]:
+    """What each may do in the primary room: speak, view."""
+    return [answer.verdict for answer in await services.authority.check_many([
+        AccessQuestion(ROOM_PRIMARY, who, action)
+        for who in people for action in (Action.SPEAK, Action.VIEW)])]
 
 
-async def test_emptied_keto_refills_on_one_reconcile_and_second_pass_writes_nothing(
-    clean_pg_url, keto, tmp_path,
-):
-    read_url, write_url = keto
+async def test_every_change_is_in_force_with_its_commit_in_every_process(clean_pg_url, tmp_path):
+    """Nobody listens at the addresses of the other services: nothing is told to anybody else."""
     policy = _load_policy(tmp_path)
-    engine = create_sql_engine(clean_pg_url)
+    here, there = create_sql_engine(clean_pg_url), create_sql_engine(clean_pg_url)
+    yes, no = Verdict.ALLOWED, Verdict.DENIED
     try:
         async with aiohttp.ClientSession() as session:
-            @dataclass(frozen=True)
-            class _CountingKetoClient(KetoClient):
-                patches: list[int] = field(default_factory=list)
-
-                async def patch_tuples(self, *, inserts=(), deletes=()):
-                    self.patches.append(1)
-                    return await super().patch_tuples(inserts=inserts, deletes=deletes)
-
-            keto_client = _CountingKetoClient(
-                session=session, read_url=read_url, write_url=write_url, timeout_seconds=10.0,
-            )
-            grants = KetoGrantStore(keto_client)
-            bindings = SqlBindingStore(engine)
-            statements = SqlStatementRecord(engine)
-            topology = FileTopologySource(policy)
-            services = ManagedServices(
-                bindings, statements, grants, topology,
-                FakeIdentityRegistry(), FakeLinkRequests(),
-            )
+            services, other = (_services(one, session, policy) for one in (here, there))
             await _bootstrap_operator(services)
-            await _register_person(bindings, "alice")
-            assert (await services.authority.apply(_access_op(
-                "op-seed", kind="grant_access", scope=ROOM_PRIMARY,
-                person_id="alice", actions=frozenset({Action.SPEAK, Action.VIEW}),
-            ))).status is OutcomeStatus.COMPLETE
-            assert (await services.authority.check(
-                scope=ROOM_PRIMARY, person_id="alice", permit=Action.SPEAK)).allowed
+            for person in ("alice", "bob"):
+                await _register_person(services.bindings, person)
+            both = frozenset({Action.SPEAK, Action.VIEW})
 
-            # Empty Keto completely out of band.
-            existing = await keto_client.all_tuples()
-            assert not isinstance(existing, Exception) and existing
-            assert (
-                await KetoClient.patch_tuples(keto_client, deletes=existing)
-            ).status is OutcomeStatus.COMPLETE
-            room_addr = await topology.address_of(ROOM_PRIMARY)
-            assert room_addr is not None
-            assert (await grants.ask(
-                (Question(Identity("alice"), False, Action.SPEAK, room_addr),),
-                await topology.registry(),
-            ))[0].verdict is Verdict.DENIED
+            async def changed(name: str, kind: str, person: str | None, **more) -> None:
+                done = await services.authority.apply(_access_op(
+                    name, kind=kind, scope=UNIT, person_id=person, **more))
+                assert done.status is OutcomeStatus.COMPLETE
 
-            # One reconcile pass refills Keto; a second pass writes nothing.
-            keto_client.patches.clear()
-            await services.reconcile()
-            assert len(keto_client.patches) >= 1
-            assert (await services.authority.check(
-                scope=ROOM_PRIMARY, person_id="alice", permit=Action.SPEAK)).allowed
+            await changed("op-alice", "grant_access", "alice", actions=both)
+            assert await _asked(other, "alice", "bob") == [yes, yes, no, no]
+            await changed("op-alice-back", "revoke_access", "alice", actions=both)
+            assert await _asked(other, "alice", "bob") == [no, no, no, no]
 
-            keto_client.patches.clear()
-            await services.reconcile()
-            assert len(keto_client.patches) == 0
+            await changed("op-anyone", "grant_access", None, actions=both)
+            await changed("op-bob-denied", "grant_access", "bob",
+                          actions=frozenset({Action.SPEAK}), effect=Effect.DENY)
+            assert await _asked(other, "alice", "bob") == [yes, yes, no, yes]
+            # What anyone may is taken away: nobody waits for it, whoever holds more keeps it.
+            await changed("op-bob-views", "grant_access", "bob", actions=frozenset({Action.VIEW}))
+            await changed("op-anyone-back", "revoke_access", None, actions=both)
+            assert await _asked(other, "alice", "bob") == [no, no, no, yes]
+            assert not await services.bindings.incomplete_operations()
+    finally:
+        await here.dispose()
+        await there.dispose()
+
+
+async def test_a_change_that_fails_on_its_way_leaves_nothing_and_can_be_sent_again(
+    clean_pg_url, tmp_path, monkeypatch,
+):
+    policy, engine = _load_policy(tmp_path), create_sql_engine(clean_pg_url)
+    try:
+        async with aiohttp.ClientSession() as session:
+            services = _services(engine, session, policy)
+            await _bootstrap_operator(services)
+            await _register_person(services.bindings, "alice")
+            wanted = _access_op("op-view", kind="grant_access", scope=ROOM_PRIMARY,
+                                person_id="alice", actions=frozenset({Action.VIEW}))
+            before = await services.statements.all_statements()
+
+            async def lost(*_args, **_kw):
+                raise ConnectionError("the last write of the change")
+
+            with monkeypatch.context() as broken:
+                broken.setattr(SqlBindingStore, "set_membership", lost)
+                failed = await services.authority.apply(wanted)
+            assert failed.status is OutcomeStatus.UNAVAILABLE
+            assert await services.bindings.operation("op-view") is None
+            assert await services.statements.all_statements() == before
+            assert await _asked(services, "alice") == [Verdict.DENIED, Verdict.DENIED]
+
+            assert (await services.authority.apply(wanted)).status is OutcomeStatus.COMPLETE
+            assert await _asked(services, "alice") == [Verdict.DENIED, Verdict.ALLOWED]
+            assert [m.scope for m in await services.bindings.memberships_for("alice")] == [
+                ROOM_PRIMARY]
     finally:
         await engine.dispose()

@@ -236,7 +236,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     dm_suspended = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_suspended_id))
     bindings = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={
             shared_room.id: (unit.id, False),
@@ -288,7 +288,6 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     )
     await enroll("dm-act", dm_active, ident=dm_active_id)
     await enroll("unit-only", unit)
-    await services.authority.publish()
 
     direct = await services.access.direct_addresses("signal")
     assert dm_active_id in direct and dm_suspended_id not in direct

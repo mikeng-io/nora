@@ -112,9 +112,10 @@ class _CrashAtStep(SqlBindingStore):
         return await super().update_operation(record)
 
 
-def services(engine, registry, grants, bindings=None):
+def services(engine, registry, bindings=None):
+    statements = SqlStatementRecord(engine)
     graph = ManagedServices(
-        bindings or SqlBindingStore(engine), SqlStatementRecord(engine), grants,
+        bindings or SqlBindingStore(engine), statements, FakeGrantStore(statements),
         FakeTopologySource(
             rooms={ROOM_ID: (UNIT_ID, False)},
             units={UNIT_ID},
@@ -142,7 +143,6 @@ async def seed_operator(bindings, graph, registry):
         ),
         operation_id="seed-op",
     )
-    await graph.authority.publish()
     registry.identities[OP_PERSON] = {
         "id": "generated-kratos-operator", "state": "active", "traits": {}}
 
@@ -158,7 +158,6 @@ def register_message():
 @pytest.mark.parametrize(
     ("step", "done_steps", "pending_steps"),
     [
-        ("membership", ("binding",), ("membership", "kratos", "correlation")),
         ("correlation", ("binding", "membership", "kratos"), ("correlation",)),
         ("finish", ("binding", "membership", "kratos", "correlation"), ()),
     ],
@@ -169,9 +168,9 @@ async def test_a_fresh_engine_resumes_the_interrupted_registration(
     """Interrupted at each journaled boundary, a rebuilt engine + service
     graph over the same database resumes the recorded effect: the account
     keeps its surrogate id, owed steps run once, done steps never re-run."""
-    registry, grants = FakeIdentityRegistry(), FakeGrantStore()
+    registry = FakeIdentityRegistry()
     store = _CrashAtStep(engine, step)
-    graph, management = services(engine, registry, grants, bindings=store)
+    graph, management = services(engine, registry, bindings=store)
     await seed_operator(store, graph, registry)
     message = register_message()
     interrupted = await management.invoke(message, RoomRequest(kind="register"))
@@ -190,7 +189,7 @@ async def test_a_fresh_engine_resumes_the_interrupted_registration(
     try:
         fresh_store = _CrashAtStep(restarted, step, fired=True)
         fresh_graph, fresh = services(
-            restarted, registry, grants, bindings=fresh_store)
+            restarted, registry, bindings=fresh_store)
         resumed = await fresh.invoke(message, RoomRequest(kind="register"))
         assert resumed.status is OutcomeStatus.COMPLETE
         after = await fresh_graph.bindings.record_for(
@@ -210,7 +209,7 @@ async def test_a_fresh_engine_resumes_the_interrupted_registration(
         # Only the owed steps ran again over the fresh engine — done steps
         # never re-ran (the finish crash re-runs nothing at all).
         assert fresh_store.calls.get("binding", 0) == 0
-        assert fresh_store.calls.get("membership", 0) == (1 if step == "membership" else 0)
+        assert fresh_store.calls.get("membership", 0) == 0
         assert fresh_store.calls.get("correlation", 0) == (0 if step == "finish" else 1)
         again = await fresh.invoke(message, RoomRequest(kind="register"))
         assert again.status is OutcomeStatus.COMPLETE
@@ -219,12 +218,33 @@ async def test_a_fresh_engine_resumes_the_interrupted_registration(
         await restarted.dispose()
 
 
+async def test_a_registration_interrupted_in_noras_own_record_left_nothing(engine, database):
+    registry = FakeIdentityRegistry()
+    store = _CrashAtStep(engine, "membership")
+    graph, management = services(engine, registry, bindings=store)
+    await seed_operator(store, graph, registry)
+    message = register_message()
+    interrupted = await management.invoke(message, RoomRequest(kind="register"))
+    assert interrupted.status is OutcomeStatus.UNAVAILABLE
+    restarted = create_sql_engine(database)
+    try:
+        fresh_graph, fresh = services(restarted, registry)
+        assert await fresh_graph.bindings.operation(OPERATION_ID) is None
+        assert len(await fresh_graph.bindings.persons()) == 1, "who registers alone is there"
+        resumed = await fresh.invoke(message, RoomRequest(kind="register"))
+        assert resumed.status is OutcomeStatus.COMPLETE
+        assert len(await fresh_graph.bindings.persons()) == 2
+        assert len(await fresh_graph.bindings.members_of(ROOM)) == 1
+    finally:
+        await restarted.dispose()
+
+
 async def test_a_fresh_engine_resumes_after_the_kratos_outage(engine, database):
     """An outage mid-registration journals the owed remainder; the same
     message retried over a fresh engine finishes it — never a second
     person, account, membership or Kratos identity."""
-    registry, grants = _EnsuresDown(), FakeGrantStore()
-    graph, management = services(engine, registry, grants)
+    registry = _EnsuresDown()
+    graph, management = services(engine, registry)
     await seed_operator(graph.bindings, graph, registry)
     message = register_message()
     registry.ensures_down = True
@@ -241,7 +261,7 @@ async def test_a_fresh_engine_resumes_after_the_kratos_outage(engine, database):
     assert before is not None
     restarted = create_sql_engine(database)
     try:
-        fresh_graph, fresh = services(restarted, registry, grants)
+        fresh_graph, fresh = services(restarted, registry)
         registry.ensures_down = False
         resumed = await fresh.invoke(message, RoomRequest(kind="register"))
         assert resumed.status is OutcomeStatus.COMPLETE

@@ -378,7 +378,6 @@ def public_routes(
     social: SocialChoiceOperations | None = None,
     proofs: OwnProofs | None = None,
     statement_reads: StatementReads | None = None,
-    statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None, calls: DoorCalls | None = None,
@@ -452,7 +451,7 @@ def public_routes(
     routes += management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
-        statements=statements, roster_services=roster_services, people=people,
+        roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features, settings=settings,
         usage=usage, prices=prices, connections=connections, steps=steps, registry=registry)

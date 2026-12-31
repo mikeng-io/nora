@@ -129,16 +129,12 @@ async def until_ready(process: PublicDoorProcess) -> None:
 
 @asynccontextmanager
 async def door_world(
-    cfg: Any, database_url: str, *, publishes: bool = True,
+    cfg: Any, database_url: str,
 ) -> AsyncIterator[World]:
-    """Start the door on `cfg`, then give it one person with a session, rooms and rows to read.
-    One that does not know every room yet never `publishes`: Nora does, beside it."""
+    """Start the door on `cfg`, then give it one person with a session, rooms and rows to read."""
     async with started(cfg) as process, aiohttp.ClientSession() as http:
         person, direct = f"door-{uuid.uuid4().hex[:8]}", str(uuid.uuid4())
         token = await _person(process, cfg, person, direct)
-        if publishes:
-            published = await process.parts.shared.managed.authority.publish()
-            assert published.status.value == "complete", published
         document = await _rows(process, database_url, person, direct)
         await until_ready(process)
         yield World(process, http, f"http://127.0.0.1:{process.port}", person, token, document)

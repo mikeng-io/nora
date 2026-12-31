@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
@@ -27,12 +28,20 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import Caller, CallerKind, OperationAnswer
 from nora.domain.authentication import HeldProof, SessionProof
-from nora.domain.managed import AccessQuestion, Outcome, Verdict, complete, unavailable
+from nora.domain.managed import (
+    AccessQuestion,
+    OperationJournalState,
+    OperationRecord,
+    Outcome,
+    Verdict,
+    complete,
+    unavailable,
+)
 from nora.people import GrantOperations
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
 from nora.people.app.management_reach import scope_of
-from nora.people.app.session_operations import ManagementOperation
+from nora.people.app.session_operations import ManagementOperation, journal_id
 from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.session_authority import FakeSessionAuthority
@@ -40,7 +49,6 @@ from nora.testing.statement_record import FakeStatementRecord
 from tests.web.test_management_reach_api import (
     ADMINS,
     World,
-    _CountingGrants,
     _getter,
     _h,
     _seeded,
@@ -93,27 +101,18 @@ class Gate(FakeBindingStore):
         return await super().operation(operation_id)
 
 
-class Grants(_CountingGrants):
-    """The grant store whose writes alone can fail, or wait to be let through."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.writes_down = False
-        self.let_through = asyncio.Event()
-        self.let_through.set()
-
-    async def rebuild(self, registry: Any, statements: Any) -> Outcome:
-        await self.let_through.wait()
-        return (unavailable("store-down") if self.writes_down
-                else await super().rebuild(registry, statements))
-
-
 class Record(FakeStatementRecord):
-    """Nora's record, whose next changes can be lost once they are journaled."""
+    """Nora's record, whose next changes can be lost, or wait to be let through."""
 
     lose = 0
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.let_through = asyncio.Event()
+        self.let_through.set()
+
     async def change(self, **changed: Any) -> Outcome:
+        await self.let_through.wait()
         if self.lose:
             self.lose -= 1
             raise RuntimeError("statement timeout")
@@ -168,6 +167,21 @@ class Desk:
         assert isinstance(self.world.statements, Record)
         self.world.statements.lose = changes
 
+    async def left_open(
+        self, person: str, kind: str, subject: str, action: Action, place: ResourceAddress,
+    ) -> str:
+        """A change by `person` as a release that wrote step by step left it: in the journal, and
+        not on record. Its id is what they had sent."""
+        op, scope = uuid4(), scope_of(place)
+        assert scope is not None
+        await self.world.bindings.record_operation(OperationRecord(
+            journal_id(person, op), kind, OperationJournalState.PENDING,
+            MappingProxyType({"record": "pending", "publish": "pending"}), actor=person,
+            snapshot=MappingProxyType({
+                "kind": kind, "effect": "allow", "subject": subject, "actions": [action.value],
+                "target_scope": {"kind": scope.kind.value, "id": scope.id}})))
+        return str(op)
+
     async def submit(
         self, person: str, asked: StatementAsked,
     ) -> OperationAnswer[ManagementOperation]:
@@ -200,7 +214,7 @@ def proved(world: World, person: str, *, second_factor: bool = True) -> None:
 
 @pytest.fixture
 async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
-    world = await _seeded(tmp_path, bindings=Gate(), grants=Grants(), statements=Record())
+    world = await _seeded(tmp_path, bindings=Gate(), statements=Record())
     await world.person("second", "Second")
     for person in (*ADMINS, "members", "second"):
         proved(world, person)
@@ -213,7 +227,7 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
     door = build_public_door(
         routes=public_routes(
             bindings=world.bindings, sessions=world.sessions, topology=world.topology,
-            authority=world.authority, statement_reads=world.reads, statements=world.statements,
+            authority=world.authority, statement_reads=world.reads,
             roster_services=world.services, room_label=functools.partial(
                 room_label, world.policy)),
         operations=public_operations(

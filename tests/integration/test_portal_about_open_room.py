@@ -39,7 +39,6 @@ async def _shut_out(about: About, who: str) -> None:
     authority: Any = about.reads.access._authority
     await authority._statements.change(operation_id=str(uuid4()), add=[Statement(
         Identity(who), Action.VIEW, room_address("signal", OPEN), Effect.DENY, authored())])
-    await authority.publish()
 
 
 async def test_what_was_said_in_a_room_open_to_anybody_is_named_and_told_to_who_is_known(about):

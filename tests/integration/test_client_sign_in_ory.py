@@ -52,7 +52,7 @@ from nora.people import KratosSessionAuthority, wire
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
 from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -195,7 +195,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
             access = IdentityAccess(
                 bindings=bindings, topology=topology,
                 authority=AuthorityService(
-                    bindings, FakeStatementRecord(), FakeGrantStore(), topology))
+                    bindings, *fake_access(), topology))
 
             issuer_url = (told or {}).get("URLS_SELF_ISSUER", hydra.public_url)
             people: Any = SimpleNamespace(bindings=bindings, registry=registry, access=access)
@@ -579,7 +579,7 @@ async def test_an_approval_names_only_kinds_this_door_serves(tmp_path: Path) -> 
 def _services(world: _World) -> ManagedServices:
     """Nora's identity operations over the door's bindings and the real Kratos."""
     return ManagedServices(
-        world.bindings, FakeStatementRecord(), FakeGrantStore(),
+        world.bindings, *fake_access(),
         FakeTopologySource(rooms={}, units=()),
         world.registry, FakeLinkRequests(), proofs=FakeProofAuthority())
 

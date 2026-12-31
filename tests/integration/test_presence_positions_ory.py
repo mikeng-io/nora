@@ -283,7 +283,6 @@ async def _seed_identities_and_rooms(
         operation_id="op-seed-presence-ory",
     )
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _seed_presence_rows(engine: Any, store: _HookedPresenceStore) -> int:
@@ -437,7 +436,6 @@ async def _assert_drift_and_outages(
         assert (await statements.change(
             release=(stmt,), operation_id="op-retract-loc-view",
         )).status is OutcomeStatus.COMPLETE
-        assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
     store.before_release = _retract_view
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_retract:
@@ -448,7 +446,6 @@ async def _assert_drift_and_outages(
     # 5. Sources down give 503, never an empty list, to a viewer of a room that has location on:
     assert (await statements.change(
         add=(stmt,), operation_id="op-give-loc-view")).status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     # 5a. Circle directory 503
     dir_state["fail"] = True
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_dir_503:

@@ -10,10 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from nora.domain.managed import OperationJournalState, Outcome, unavailable
+from nora.domain.managed import OperationJournalState, Outcome
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.adapters.managed_handoff import KratosAdmission, SqlAdmissionProbe
 from nora.people.adapters.record_grant_store import RecordGrantStore
 from nora.people.app.managed_admission import FileAdmission, prepare
@@ -31,6 +30,7 @@ from scripts.managed_identity_handoff import (
     run,
 )
 from tests.fakes import FakeAdmissionKratos, FakeAdmissionProbe
+from tests.unit.test_managed_admission import _NoWrites
 
 IDENTITY = """\
 [persons.miles]
@@ -67,7 +67,7 @@ def sources(tmp_path):
 def _services(store=None, statements=None, grants=None, registry=None):
     store = store or FakeBindingStore()
     statements = statements or FakeStatementRecord()
-    grants = grants or FakeGrantStore()
+    grants = grants or FakeGrantStore(statements)
     registry = registry or FakeIdentityRegistry()
 
     @asynccontextmanager
@@ -137,20 +137,9 @@ async def test_a_refused_setting_is_worth_no_retry_beside_a_region_and_reads_as_
     assert (rc, capsys.readouterr().out.splitlines()[-1]) == said
 
 
-class _NoWrites(FakeGrantStore):
-    def __init__(self) -> None:
-        super().__init__()
-        self.writes_ok = False
-
-    async def rebuild(self, registry, statements):
-        if not self.writes_ok:
-            return unavailable("outage")
-        return await super().rebuild(registry, statements)
-
-
 async def test_apply_resume_reports_complete(sources):
-    grants = _NoWrites()
-    factory, store, _ = _services(grants=grants)
+    statements = _NoWrites()
+    factory, store, _ = _services(statements=statements)
     identity_path, policy_path = sources
     argv = [
         "apply", "--identity", str(identity_path), "--policy", str(policy_path),
@@ -161,7 +150,7 @@ async def test_apply_resume_reports_complete(sources):
     assert first == RETRYABLE
     journal = next(iter(store.operations.values()))
     assert journal.state is OperationJournalState.INCOMPLETE
-    grants.writes_ok = True
+    statements.writes_ok = True
     rc = await run(argv, services=factory)
     assert rc == COMPLETE
     journal = next(iter(store.operations.values()))
@@ -222,7 +211,6 @@ async def test_default_composition_never_reopens_the_source_paths(sources):
         assert isinstance(admission.bindings, SqlBindingStore)
         assert isinstance(admission.statements, SqlStatementRecord)
         assert isinstance(admission.grants, RecordGrantStore)
-        assert isinstance(admission.grants._published, KetoGrantStore)
         assert isinstance(admission.kratos, KratosAdmission)
         assert isinstance(admission.probe, SqlAdmissionProbe)
 

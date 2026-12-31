@@ -53,7 +53,7 @@ class _World:
         self.bindings, self.registry = FakeBindingStore(), FakeIdentityRegistry()
         self.statements, self.proofs = FakeStatementRecord(), FakeProofAuthority()
         self.services = ManagedServices(
-            self.bindings, self.statements, FakeGrantStore(), FakeTopologySource(),
+            self.bindings, self.statements, FakeGrantStore(self.statements), FakeTopologySource(),
             self.registry, FakeLinkRequests(), proofs=self.proofs)
 
     async def manage(self) -> Statement:

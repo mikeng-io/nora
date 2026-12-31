@@ -84,53 +84,6 @@ async def test_distinct_sources_hold_independently(record: StatementRecord) -> N
     assert set(await record.all_statements()) == {manual, other}
 
 
-async def test_a_change_that_finds_nothing_to_change_blocks_nobody(
-    record: StatementRecord,
-) -> None:
-    held = Statement(ALICE, Action.SPEAK, ROOM, Effect.DENY, authored())
-    opened = Statement(ANYONE, Action.SPEAK, ROOM, Effect.ALLOW, authored())
-    assert (await record.change(add=(held,), operation_id="op-1")).status is OutcomeStatus.COMPLETE
-    for change in (
-        {"release": (opened,), "narrow": (ANYONE,)},  # anyone was never let in
-        {"add": (held,), "narrow": (ALICE,)},  # denied already
-        {"add": (opened,), "narrow": (ALICE,)},  # somebody else's changed
-    ):
-        out = await record.change(**change, operation_id="op-2")
-        assert out.status is OutcomeStatus.COMPLETE
-        assert await record.blocked_subjects() == frozenset()
-
-
-async def test_narrow_writes_person_and_anyone_blocks_cleared_together(
-    record: StatementRecord,
-) -> None:
-    s_alice = Statement(ALICE, Action.SPEAK, ROOM, Effect.DENY, authored())
-    s_open = Statement(ANYONE, Action.SPEAK, ROOM, Effect.ALLOW, authored())
-    assert (
-        await record.change(add=(s_open,), operation_id="op-1")
-    ).status is OutcomeStatus.COMPLETE
-    assert await record.blocked_subjects() == frozenset()
-
-    assert (
-        await record.change(add=(s_alice,), narrow=(ALICE,), operation_id="op-2")
-    ).status is OutcomeStatus.COMPLETE
-    assert await record.blocked_subjects() == frozenset({ALICE})
-
-    # Narrowing *anyone* adds the NULL/ANYONE block alongside existing person blocks.
-    assert (
-        await record.change(release=(s_open,), narrow=(ANYONE,), operation_id="op-3")
-    ).status is OutcomeStatus.COMPLETE
-    assert await record.blocked_subjects() == frozenset({ALICE, ANYONE})
-
-    # Repeating a change whose block still stands leaves the block.
-    assert (
-        await record.change(release=(s_open,), narrow=(ANYONE,), operation_id="op-3")
-    ).status is OutcomeStatus.COMPLETE
-    assert await record.blocked_subjects() == frozenset({ALICE, ANYONE})
-
-    assert (await record.clear_blocks()).status is OutcomeStatus.COMPLETE
-    assert await record.blocked_subjects() == frozenset()
-
-
 @pytest.mark.parametrize(
     "bad",
     [

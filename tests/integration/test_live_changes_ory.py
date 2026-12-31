@@ -120,7 +120,6 @@ async def _seed(services: Any, http: aiohttp.ClientSession, stack: Any
     ), operation_id="op-seed-live")).status is OutcomeStatus.COMPLETE
     assert (await services.statements.change(release=(left,), operation_id="op-alice-left")
             ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     return tokens
 
 

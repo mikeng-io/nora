@@ -18,6 +18,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope
 from nora.infra.sql.managed_rows import _accounts_from, _operation_from, _person_from
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
@@ -28,7 +29,9 @@ from nora.infra.sql.schema_managed import (
 )
 
 
-async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str, ...] | None:
+async def stored_identity_family(
+    engine: AsyncEngine | Joining, person: str,
+) -> tuple[str, ...] | None:
     """Read the canonical identity and reverse aliases in one database snapshot."""
     a, p = MANAGED_ALIAS.c, MANAGED_PERSON.c
     canonical = sa.select(sa.func.coalesce(
@@ -67,7 +70,7 @@ _STANDINGS = _standings_query()
 
 
 async def stored_standings(
-    engine: AsyncEngine, person_ids: Collection[str],
+    engine: AsyncEngine | Joining, person_ids: Collection[str],
 ) -> dict[str, PersonStanding]:
     """Whom each of these ids names, with every former id and any hold, in one snapshot."""
     if not person_ids:
@@ -80,7 +83,7 @@ async def stored_standings(
 
 
 async def stored_accounts_on(
-    engine: AsyncEngine, platforms: Collection[str],
+    engine: AsyncEngine | Joining, platforms: Collection[str],
 ) -> tuple[BoundAccount, ...]:
     """Every bound account on these platforms whose person is active, in one statement."""
     a, i, p = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c, MANAGED_PERSON.c
@@ -105,7 +108,7 @@ async def stored_accounts_on(
         for account_id, identifiers in named.items())
 
 
-async def stored_ids_on(engine: AsyncEngine, platform: str) -> dict[str, frozenset[str]]:
+async def stored_ids_on(engine: AsyncEngine | Joining, platform: str) -> dict[str, frozenset[str]]:
     """Each person with an account bound on one platform, active or not, and its matchable ids."""
     a, i = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
     stmt = (sa.select(a.person_id, i.value)
@@ -120,7 +123,7 @@ async def stored_ids_on(engine: AsyncEngine, platform: str) -> dict[str, frozens
 
 
 async def stored_identifiers_of(
-    engine: AsyncEngine, person_ids: Sequence[str],
+    engine: AsyncEngine | Joining, person_ids: Sequence[str],
 ) -> dict[str, frozenset[tuple[str, str]]]:
     """In one read, the `(platform, value)` of every active binding of each canonical person."""
     account, identifier = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
@@ -137,7 +140,7 @@ async def stored_identifiers_of(
 
 
 async def stored_bound_accounts(
-    engine: AsyncEngine, person_ids: Collection[str],
+    engine: AsyncEngine | Joining, person_ids: Collection[str],
 ) -> tuple[ManagedAccount, ...]:
     """Every account bound to one of these people now, by one read; an alias finds none."""
     account, ident = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
@@ -152,7 +155,7 @@ async def stored_bound_accounts(
 
 
 async def stored_latest_profile_operation(
-    engine: AsyncEngine, person_id: str, *, scope: Scope,
+    engine: AsyncEngine | Joining, person_id: str, *, scope: Scope,
 ) -> OperationRecord | None:
     """The newest nickname asked for a person in `scope`."""
     where = [

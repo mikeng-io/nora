@@ -1,4 +1,4 @@
-"""Integration test: the public door over real Postgres and the pinned Keto serves `management`
+"""Integration test: the public door over real Postgres serves `management`
 `resources`, `statements`, `subjects`, `people` and `changes`, each administrator seeing exactly
 their part."""
 
@@ -37,18 +37,16 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import INSTANCE
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore, SqlStatementReads
+from nora.people import AuthorityService, RecordGrantStore, SqlStatementReads
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.integration.managed_ory import keto_module as keto_module
 from tests.web.test_management_reach_api import (
     ADMINS,
     CHANNEL,
@@ -102,8 +100,8 @@ def _allow(person: str, action: Action, resource: ResourceAddress, source: Any =
     return Statement(Identity(person), action, resource, Effect.ALLOW, source or authored())
 
 
-async def test_each_administrator_reads_their_part_over_postgres_and_keto(
-    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+async def test_each_administrator_reads_their_part_over_postgres(
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
     path = tmp_path / "policy.toml"
     path.write_text(policy_text(other_unit=True, second_space=False))
@@ -128,16 +126,13 @@ async def test_each_administrator_reads_their_part_over_postgres_and_keto(
         assert out.status is OutcomeStatus.COMPLETE
         merged = await bindings.consolidate(survivor="bob", former="bob-before")
         assert merged.status is OutcomeStatus.COMPLETE
-        read_url, write_url = keto_module
         async with aiohttp.ClientSession() as http:
-            keto = KetoClient(http, read_url=read_url, write_url=write_url)
-            authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
-            assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+            authority = AuthorityService(
+                bindings, statements, RecordGrantStore(engine), topology)
             door = build_public_door(
                 routes=public_routes(
                     bindings=bindings, sessions=sessions, topology=topology, authority=authority,
-                    statement_reads=SqlStatementReads(engine), statements=statements,
-                    roster_services=SERVICES),
+                    statement_reads=SqlStatementReads(engine), roster_services=SERVICES),
                 metrics=Metrics(), bindings=bindings, sessions=sessions)
             runner = await serve(door, 0, host="127.0.0.1")
             try:
@@ -201,7 +196,6 @@ class _Served:
     async def add(self, *added: Statement) -> None:
         out = await self.statements.change(add=added, operation_id=f"op-{uuid4().hex}")
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 class _Client:
@@ -227,9 +221,9 @@ class _Answer:
 
 @asynccontextmanager
 async def _served(
-    tmp_path: Path, pg_url: str, keto: tuple[str, str], *, rooms: int = 0,
+    tmp_path: Path, pg_url: str, *, rooms: int = 0,
 ) -> AsyncIterator[_Served]:
-    """The door over `pg_url` and `keto`, its space holding `rooms` more channels."""
+    """The door over `pg_url`, its space holding `rooms` more channels."""
     path = tmp_path / f"rooms-{rooms}" / "policy.toml"
     path.parent.mkdir()
     path.write_text(policy_text(other_unit=True, second_space=False))
@@ -246,13 +240,11 @@ async def _served(
         bindings, statements = SqlBindingStore(engine), SqlStatementRecord(engine)
         async with aiohttp.ClientSession() as http:
             authority = AuthorityService(
-                bindings, statements, KetoGrantStore(KetoClient(
-                    http, read_url=keto[0], write_url=keto[1])), topology)
+                bindings, statements, RecordGrantStore(engine), topology)
             door = build_public_door(
                 routes=public_routes(
                     bindings=bindings, sessions=sessions, topology=topology, authority=authority,
-                    statement_reads=SqlStatementReads(engine), statements=statements,
-                    roster_services=SERVICES),
+                    statement_reads=SqlStatementReads(engine), roster_services=SERVICES),
                 metrics=Metrics(), bindings=bindings, sessions=sessions)
             runner = await serve(door, 0, host="127.0.0.1")
             try:
@@ -265,9 +257,9 @@ async def _served(
 
 
 async def test_each_administrator_reads_in_subjects_the_union_of_their_statements(
-    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
-    async with _served(tmp_path, clean_pg_url, keto_module) as door:
+    async with _served(tmp_path, clean_pg_url) as door:
         for person in (*PART, "bob", "bob-before", "carol"):
             await door.person(person, person.title())
         await door.add(
@@ -292,11 +284,11 @@ async def test_each_administrator_reads_in_subjects_the_union_of_their_statement
 
 
 async def test_a_subjects_page_sends_as_many_sql_statements_whatever_the_places_or_people(
-    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
     counts = []
     for size in (2, 30):
-        async with _served(tmp_path, clean_pg_url, keto_module, rooms=size) as door:
+        async with _served(tmp_path, clean_pg_url, rooms=size) as door:
             if size == 2:
                 await door.person("wsadmin", "Wsadmin")
                 await door.add(*(_allow("wsadmin", a, INSTANCE) for a in ADMINS["wsadmin"][1]))
@@ -324,9 +316,9 @@ def _getter(client: Any) -> Callable[[str, str], Awaitable[dict[str, Any]]]:
 
 
 async def test_a_cursor_naming_whom_the_question_does_not_find_is_refused_alike_over_postgres(
-    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
-    async with _served(tmp_path, clean_pg_url, keto_module) as door:
+    async with _served(tmp_path, clean_pg_url) as door:
         for person in ("wsadmin", "roomadmin", "ann", "bob", "carol"):
             await door.person(person, person.title())
         await door.person("quiet", "")
@@ -348,7 +340,6 @@ async def test_a_cursor_naming_whom_the_question_does_not_find_is_refused_alike_
         assert (await after("bob"))[0] == 200
         out = await door.statements.change(release=(held,), operation_id="op-bob-leaves")
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await door.authority.publish()).status is OutcomeStatus.COMPLETE
         refused = {holder: await after(holder)
                    for holder in ("carol", "nobody-known", "quiet", "bob", "ann" + chr(0))}
         assert refused["carol"][0] == 400
@@ -356,9 +347,9 @@ async def test_a_cursor_naming_whom_the_question_does_not_find_is_refused_alike_
 
 
 async def test_people_and_changes_over_postgres_say_nothing_of_what_is_out_of_reach(
-    tmp_path: Path, clean_pg_url: str, keto_module: tuple[str, str],
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
-    async with _served(tmp_path, clean_pg_url, keto_module) as door:
+    async with _served(tmp_path, clean_pg_url) as door:
         for person in ("wsadmin", "unitadmin", "ann", "bob", "eve"):
             await door.person(person, person.title())
         for person, room in (("ann", "sig-north"), ("eve", "sig-desk")):

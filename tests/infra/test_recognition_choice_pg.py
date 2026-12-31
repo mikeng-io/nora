@@ -42,7 +42,7 @@ from nora.people import (
     identities_route,
     management_operations_route,
 )
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -308,7 +308,7 @@ def _nobody_else(engine: AsyncEngine) -> PeopleInReach:
     bindings, topology = SqlBindingStore(engine), FakeTopologySource()
     return PeopleInReach(
         topology=topology, reads=SqlPeopleInReach(engine), room_label=lambda _p, _c: "",
-        authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology))
+        authority=AuthorityService(bindings, *fake_access(), topology))
 
 
 async def _forget_the_answers(engine: AsyncEngine) -> None:

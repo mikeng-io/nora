@@ -18,7 +18,6 @@ from nora.app.fire import FAILED_ERROR, SENT
 from nora.config.reload import LivePersons, LivePolicy
 from nora.doctrine.loader import Doctrine
 from nora.domain.managed import (
-    AUTHORITY_BLOCKED,
     CheckResult,
     allowed,
     check_denied,
@@ -170,13 +169,6 @@ def test_words_for_another_room_and_an_outside_servers_tool_count_as_lasting():
     assert may_last("message_send", {"text": "hello", "room": "room:other"})
     assert not may_last("message_send", {"text": "hello"})
     assert may_last("demo_server_status", {})
-
-
-async def test_a_person_blocked_until_a_change_is_confirmed_is_refused_not_waited_for():
-    deliverer, platform, _, permit = _turn(check_unavailable(AUTHORITY_BLOCKED))
-    assert not await deliverer.deliver("hello")
-    assert platform.left == []
-    assert permit.refused and not permit.unanswered
 
 
 @pytest.mark.parametrize(("answer", "status"), [

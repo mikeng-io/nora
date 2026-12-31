@@ -176,7 +176,7 @@ class _CountingGrants(FakeGrantStore):
     first of them is answered."""
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.asks = 0
         self.lose: Statement | None = None
 
@@ -185,9 +185,9 @@ class _CountingGrants(FakeGrantStore):
         answers = await super().ask(questions, registry)
         if self.lose is not None:
             lost, self.lose = self.lose, None
-            self._statements = frozenset(
-                s for s in self._statements if (s.subject, s.action, s.resource) != (
-                    lost.subject, lost.action, lost.resource))
+            self.statements.statements = {
+                s for s in self.statements.statements if (s.subject, s.action, s.resource) != (
+                    lost.subject, lost.action, lost.resource)}
         return answers
 
 
@@ -208,6 +208,7 @@ class World:
     metrics: Metrics = field(default_factory=Metrics)
 
     def __post_init__(self) -> None:
+        self.grants.statements = self.statements
         guild = {CHANNEL: "hall", **({SIBLING: "side"} if self.sibling else {})}
         second = {GUILD_B: {CHANNEL_B: "desk-two"}} if self.second_space else {}
         self.directory = _Directory({GUILD: guild, **second})
@@ -243,7 +244,6 @@ class World:
         self.operations.append(f"op-{len(self.operations)}")
         out = await self.statements.change(**what, operation_id=self.operations[-1])
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def open_operation(self, kind: str, target: ResourceAddress, **snapshot: Any) -> None:
         """An authority operation journaled and left unfinished, on `target`, whose key here
@@ -262,7 +262,7 @@ class World:
     def door(self) -> Any:
         routes = public_routes(
             bindings=self.bindings, sessions=self.sessions, topology=self.topology,
-            authority=self.authority, statement_reads=self.reads, statements=self.statements,
+            authority=self.authority, statement_reads=self.reads,
             roster_services=self.services, room_label=functools.partial(room_label, self.policy),
         )
         return build_public_door(
@@ -511,74 +511,26 @@ async def test_an_action_lost_before_release_releases_nothing(
     rid = await ids_of(_getter(client))
     for path in ("/v1/management/resources", f"/v1/management/resources/{rid[HALL]}",
                  _statements(rid[HALL])):
-        world.grants.lose = _allow("roomadmin", Action.MANAGE_GRANTS, HALL)
+        held = world.grants.lose = _allow("roomadmin", Action.MANAGE_GRANTS, HALL)
         response = await client.get(path, headers=_h("roomadmin"))
         body = await response.json()
         assert response.status == 503 and body["outcome"] == "unavailable"
         assert body["payload"] is None
-        assert (await world.authority.publish()).status is OutcomeStatus.COMPLETE
+        await world.add(held)
 
 
-async def test_an_unpublished_narrowing_is_not_in_force_and_one_for_anyone_is_unavailable(
+async def test_an_operation_that_an_earlier_release_left_open_changes_nothing_that_is_shown(
     aiohttp_client: Any, tmp_path: Path,
 ) -> None:
     world = await _seeded(tmp_path)
-    client = await aiohttp_client(world.door())
-    get = _getter(client)
+    get = _getter(await aiohttp_client(world.door()))
     rid = await ids_of(get)
-    out = await world.statements.change(
-        release=(_allow("bob", Action.VIEW, HALL),), narrow=(Identity("bob"),),
-        operation_id="op-narrow-bob")
-    assert out.status is OutcomeStatus.COMPLETE
-    items = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]["items"]
-    assert [(_subject(s), s["in_force"]) for s in items] == [("anyone", True), ("bob", False)]
-    await world.statements.change(
-        release=(Statement(ANYONE, Action.SPEAK, HALL, Effect.ALLOW, authored()),),
-        narrow=(ANYONE,), operation_id="op-narrow-anyone")
-    for path in ("/v1/management/resources", _statements(rid[HALL])):
-        response = await client.get(path, headers=_h("roomadmin"))
-        assert response.status == 503
-        assert (await response.json())["outcome"] == "unavailable"
-
-
-async def test_an_open_operation_counts_only_on_its_own_resource(
-    aiohttp_client: Any, tmp_path: Path,
-) -> None:
-    world = await _seeded(tmp_path)
-    client = await aiohttp_client(world.door())
-    get = _getter(client)
-    rid = await ids_of(get)
-
-    async def hall() -> dict[str, Any]:
-        return await get(_statements(rid[HALL]), "roomadmin")
-
-    await world.open_operation("grant_access", HALL, subject="bob", effect="allow")
-    assert [(_subject(s), s["in_force"]) for s in (await hall())["payload"]["items"]] == [
-        ("anyone", True), ("bob", False)]
-    north = (await get(_statements(rid[NORTH]), "unitadmin"))["payload"]["items"]
-    assert [(_subject(s), s["in_force"]) for s in north] == [("bob", True)]
-
-
-async def test_an_open_change_of_anyone_or_of_no_known_subject(
-    aiohttp_client: Any, tmp_path: Path,
-) -> None:
-    granted = await _seeded(tmp_path)
-    await granted.open_operation("grant_access", HALL, subject=None, effect="allow")
-    get = _getter(await aiohttp_client(granted.door()))
-    rid = await ids_of(get)
-    items = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]["items"]
-    assert [(_subject(s), s["in_force"]) for s in items] == [("anyone", False), ("bob", True)]
-
-    for kind, snapshot in (
-        ("revoke_access", {"subject": None, "effect": "allow"}),
-        ("grant_access", {"effect": "allow"}),
-    ):
-        world = await _seeded(tmp_path)
-        await world.open_operation(kind, HALL, **snapshot)
-        client = await aiohttp_client(world.door())
-        response = await client.get(_statements(rid[HALL]), headers=_h("roomadmin"))
-        assert response.status == 503, kind
-        assert (await response.json())["outcome"] == "unavailable"
+    before = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]
+    assert [(_subject(s), s["in_force"]) for s in before["items"]] == [
+        ("anyone", True), ("bob", True)]
+    for kind, subject in (("grant_access", "bob"), ("revoke_access", None)):
+        await world.open_operation(kind, HALL, subject=subject, effect="allow")
+        assert (await get(_statements(rid[HALL]), "roomadmin"))["payload"] == before
 
 
 async def test_a_retired_room_under_a_live_parent_is_listed_retired_and_without_effect(
@@ -733,8 +685,9 @@ async def test_no_answer_log_span_or_metric_carries_a_platform_id_or_raw_source(
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
     world = await _seeded(tmp_path)
-    world.directory.failing.add(GUILD)
     client = await aiohttp_client(world.door())
+    await ids_of(_getter(client))  # it was listed once, before it could not be
+    world.directory.failing.add(GUILD)
     caplog.set_level(logging.DEBUG)
     seen = b""
     for person in ADMINS:

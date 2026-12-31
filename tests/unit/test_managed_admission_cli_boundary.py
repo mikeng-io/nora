@@ -87,7 +87,7 @@ def _argv(command, identity, policy, *extra):
 def _services(store=None, statements=None, grants=None, kratos=None):
     store = store or FakeBindingStore()
     statements = statements or FakeStatementRecord()
-    grants = grants or FakeGrantStore()
+    grants = grants or FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     kratos = kratos if kratos is not None else FakeAdmissionKratos(registry.identities)
 
@@ -443,7 +443,7 @@ async def test_apply_failure_never_logs_exception_parameters(
 
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
 
     @asynccontextmanager
@@ -484,7 +484,7 @@ async def test_a_real_sql_exception_never_reaches_the_report(
         yield FileAdmission(
             bindings=store,
             statements=statements,
-            grants=FakeGrantStore(),
+            grants=FakeGrantStore(statements),
             kratos=FakeAdmissionKratos(),
             probe=_SqlLeakyProbe(store, statements),
         )
@@ -512,7 +512,7 @@ async def test_a_real_transport_failure_reports_unavailable_without_the_endpoint
             yield FileAdmission(
                 bindings=store,
                 statements=statements,
-                grants=FakeGrantStore(),
+                grants=FakeGrantStore(statements),
                 kratos=KratosAdmission(KratosClient(
                     session=session, admin_url=endpoint, timeout_seconds=2.0)),
                 probe=FakeAdmissionProbe(store, statements),

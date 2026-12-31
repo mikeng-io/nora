@@ -56,14 +56,13 @@ from nora.platform.bridge.calls import Listed
 from nora.platform.discord.discovery import DiscordDiscovery
 from nora.platform.signal.discovery import SignalDiscovery
 from nora.testing.discovery import ScriptedDiscovery
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 UNIT_TWO = Scope(ScopeKind.UNIT, "generated-unit-two")
@@ -100,7 +99,7 @@ def member_obs(ref: str, operation: Operation = "add") -> Observation:
 
 def _graph(*, freshness=None) -> tuple[ManagedServices, RosterProvisioning]:
     services = ManagedServices(
-        FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
+        FakeBindingStore(), *fake_access(),
         FakeTopologySource(
             units={UNIT.id, UNIT_TWO.id}),
         FakeIdentityRegistry(), FakeLinkRequests(), freshness=freshness)

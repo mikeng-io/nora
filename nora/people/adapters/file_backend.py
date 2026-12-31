@@ -9,12 +9,10 @@ from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 
 from nora.domain.access_contract import (
-    Action,
     Question,
     ResourceAddress,
     ResourceRegistry,
     Statement,
-    Subject,
     evaluate,
     statement_row,
 )
@@ -68,6 +66,9 @@ class FileBindingStore(BindingStore):
         self._persons = persons
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
+        return nullcontext()
+
+    def one_change(self) -> AbstractAsyncContextManager[None]:
         return nullcontext()
 
     def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
@@ -409,7 +410,7 @@ class FileTopologySource(TopologySource):
 
 
 class FileGrantStore(GrantStore):
-    """Evaluates access questions over the loaded file policy; refuses rebuilds."""
+    """Evaluates access questions over the loaded file policy."""
 
     def __init__(self, policy: Policy) -> None:
         self._policy = policy
@@ -426,13 +427,6 @@ class FileGrantStore(GrantStore):
             for question in questions
         )
 
-    async def rebuild(
-        self,
-        registry: ResourceRegistry,
-        statements: Iterable[Statement],
-    ) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
 
 class FileStatementRecord(StatementRecord):
     """Reads statements from the loaded file policy; refuses writes."""
@@ -448,18 +442,8 @@ class FileStatementRecord(StatementRecord):
         *,
         add: Iterable[Statement] = (),
         release: Iterable[Statement] = (),
-        narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
-    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
-        """Nothing is written here, so nothing comes in force."""
-
-    async def blocked_subjects(self) -> frozenset[Subject]:
-        return frozenset()
-
-    async def clear_blocks(self) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
 

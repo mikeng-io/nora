@@ -1,4 +1,4 @@
-"""`graph` `messages` against real Postgres and Keto, managed identity: a person sees both sides
+"""`graph` `messages` against real Postgres, managed identity: a person sees both sides
 of their own direct chats across their accounts, and nothing of anyone else's, in every shape
 the room-based read got wrong. Placeholders."""
 
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-import aiohttp
 import pytest
 import sqlalchemy as sa
 
@@ -34,17 +33,15 @@ from nora.domain.managed import (
     PersonLifecycle,
     room_scope_id,
 )
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.app.managed_authority import AuthorityService
 from nora.testing.managed import FakeTopologySource
 from tests.infra.test_direct_transcript import T0, _Clock, say, walk
-from tests.integration.managed_ory import keto_module as keto_module
+from tests.integration.record_access import WatchedRecord
 
 pytestmark = pytest.mark.integration
 
@@ -60,27 +57,6 @@ UNIT = ResourceAddress(ResourceKind.UNIT, "u1")
 ADA_ROOM = ResourceAddress(ResourceKind.GROUP_ROOM, f"signal/{ADA_UUID}")
 
 
-class _LoseDirectOnSecondAsk(KetoGrantStore):
-    """Releases Ada's `direct` in real Keto between the read and its release."""
-
-    def __init__(self, client: KetoClient, statements: SqlStatementRecord) -> None:
-        super().__init__(client)
-        self._statements = statements
-        self.authority: AuthorityService | None = None
-        self.armed = False
-        self.asks = 0
-
-    async def ask(self, questions: Any, registry: Any) -> Any:
-        if self.armed:
-            self.asks += 1
-            if self.asks == 2 and self.authority is not None:
-                out = await self._statements.change(
-                    release=(_direct("p1"),), operation_id=f"op-{uuid4().hex[:8]}")
-                assert out.status is OutcomeStatus.COMPLETE
-                assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
-        return await super().ask(questions, registry)
-
-
 def _direct(person: str) -> Statement:
     return Statement(Identity(person), Action.DIRECT, UNIT, Effect.ALLOW, authored())
 
@@ -89,7 +65,8 @@ def _direct(person: str) -> Statement:
 class _World:
     engine: Any
     bindings: SqlBindingStore
-    grants: _LoseDirectOnSecondAsk
+    statements: SqlStatementRecord
+    grants: WatchedRecord
     access: IdentityAccess
     store: SqlRecordStore
     topology: FakeTopologySource
@@ -121,7 +98,7 @@ async def _register(bindings: SqlBindingStore, person: str, platform: str,
 
 
 @pytest.fixture
-async def world(clean_pg_url, keto_module) -> AsyncIterator[_World]:
+async def world(clean_pg_url) -> AsyncIterator[_World]:
     """Ada holds Signal and WhatsApp, Ben and Dev hold Signal; all may talk with Nora directly,
     and Ben is also granted the room keyed by Ada's Signal address."""
     engine = create_sql_engine(clean_pg_url)
@@ -135,22 +112,17 @@ async def world(clean_pg_url, keto_module) -> AsyncIterator[_World]:
         rooms={room_scope_id(*ADA_SIGNAL): ("u1", False)}, units={"u1"}, primary_unit="u1",
     )
     try:
-        async with aiohttp.ClientSession() as http:
-            read_url, write_url = keto_module
-            grants = _LoseDirectOnSecondAsk(
-                KetoClient(http, read_url=read_url, write_url=write_url), statements)
-            authority = AuthorityService(bindings, statements, grants, topology)
-            grants.authority = authority
-            out = await statements.change(add=(
-                _direct("p1"), _direct("p2"), _direct("p4"),
-                Statement(Identity("p2"), Action.SPEAK, ADA_ROOM, Effect.ALLOW, authored()),
-                Statement(Identity("p2"), Action.VIEW, ADA_ROOM, Effect.ALLOW, authored()),
-            ), operation_id=f"seed-{uuid4().hex[:8]}")
-            assert out.status is OutcomeStatus.COMPLETE
-            assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-            access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
-            store = SqlRecordStore(engine, direct_owner=access.direct_owner)
-            yield _World(engine, bindings, grants, access, store, topology)
+        grants = WatchedRecord(engine)
+        authority = AuthorityService(bindings, statements, grants, topology)
+        out = await statements.change(add=(
+            _direct("p1"), _direct("p2"), _direct("p4"),
+            Statement(Identity("p2"), Action.SPEAK, ADA_ROOM, Effect.ALLOW, authored()),
+            Statement(Identity("p2"), Action.VIEW, ADA_ROOM, Effect.ALLOW, authored()),
+        ), operation_id=f"seed-{uuid4().hex[:8]}")
+        assert out.status is OutcomeStatus.COMPLETE
+        access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
+        store = SqlRecordStore(engine, direct_owner=access.direct_owner)
+        yield _World(engine, bindings, statements, grants, access, store, topology)
     finally:
         await engine.dispose()
 
@@ -244,11 +216,17 @@ async def test_two_merged_identities_the_survivor_sees_both(world):
 
 async def test_direct_lost_between_the_read_and_its_release_shows_nothing(world):
     await _chat(world)
-    world.grants.armed = True
+
+    async def _taken_back() -> None:
+        out = await world.statements.change(
+            release=(_direct("p1"),), operation_id="op-taken-back-meanwhile")
+        assert out.status is OutcomeStatus.COMPLETE
+
+    world.grants.meanwhile[world.grants.asks + 2] = _taken_back
 
     read = await world.reads().list_messages("p1", room="accounts")
 
-    assert world.grants.asks >= 2
+    assert not world.grants.meanwhile
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
     assert (await world.reads().list_messages(
         "p1", room="accounts")).outcome is ReadOutcome.NOTHING_FOUND
@@ -262,17 +240,10 @@ async def test_direct_never_granted_shows_nothing(world):
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
 
 
-async def test_keto_that_cannot_be_reached_is_unavailable(world):
+async def test_a_record_that_cannot_be_read_is_unavailable(world):
     await _chat(world)
-    async with aiohttp.ClientSession() as http:
-        dead = KetoClient(http, read_url="http://127.0.0.1:9", write_url="http://127.0.0.1:9")
-        access = IdentityAccess(
-            bindings=world.bindings,
-            authority=AuthorityService(world.bindings, SqlStatementRecord(world.engine),
-                                       KetoGrantStore(dead), world.topology),
-            topology=world.topology,
-        )
+    world.grants.cut_off()
 
-        read = await world.reads(access).list_messages("p1", room="accounts")
+    read = await world.reads().list_messages("p1", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None

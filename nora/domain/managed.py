@@ -121,10 +121,6 @@ class AccessQuestion:
     action: Action
 
 
-#: The `detail` of a person blocked until a change to their access is confirmed.
-AUTHORITY_BLOCKED = "authority-blocked"
-
-
 @dataclass(frozen=True)
 class CheckResult:
     """One `check` answer: the verdict plus a machine-readable detail. A
@@ -140,8 +136,8 @@ class CheckResult:
 
     @property
     def must_wait(self) -> bool:
-        """Whether an answer will come. A blocked person is refused, so no room waits on one."""
-        return self.verdict is Verdict.UNAVAILABLE and self.detail != AUTHORITY_BLOCKED
+        """Whether an answer will come."""
+        return self.verdict is Verdict.UNAVAILABLE
 
 
 def allowed() -> CheckResult:

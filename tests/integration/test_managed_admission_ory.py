@@ -213,7 +213,6 @@ async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
             try:
                 # Publish once more with the discovered Discord channel present so
                 # the space grant reaches the discovered room in Keto too.
-                assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
                 registry = await services.topology.registry()
                 questions = []
                 expected = []

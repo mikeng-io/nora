@@ -113,8 +113,6 @@ class World:
         done = await self.services.statements.change(
             add=add, release=release, operation_id=f"generated-{self._changes}")
         assert done.status is OutcomeStatus.COMPLETE, done
-        published = await self.services.authority.publish()
-        assert published.status is OutcomeStatus.COMPLETE, published
 
     async def read(self, platform: str = "signal") -> AdmittedSenders:
         return await self.senders.read(self.policy, platform)

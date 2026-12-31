@@ -29,7 +29,7 @@ from nora.infra.ory import HydraClient
 from nora.obs.metrics import Metrics
 from nora.people import wire
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -177,7 +177,7 @@ async def _world(app: App = APP) -> AsyncIterator[World]:
             bindings=bindings, registry=registry, access=IdentityAccess(
                 bindings=bindings, topology=topology,
                 authority=AuthorityService(
-                    bindings, FakeStatementRecord(), FakeGrantStore(), topology)))
+                    bindings, *fake_access(), topology)))
         door = build_public_door(
             routes=(), metrics=Metrics(), bindings=bindings, sessions=FakeSessionAuthority(),
             portal_origin=PORTAL, issuer=client, issuer_url=hydra.url, resource_url=PORTAL,

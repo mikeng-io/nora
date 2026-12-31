@@ -182,7 +182,7 @@ class InstalledOry:
     def server(self, service):
         return docker(*self.active[1:], "ps", "-q", service).stdout.strip()
 
-    def policy_and_clients(self, prefix):
+    def check_clients(self, prefix):
         # The release binds the write listener to the Ory network alone, so a published port
         # does not reach it. The checks run on the host and need it opened.
         opened = self.write_overlay("write-opened", {
@@ -194,12 +194,9 @@ class InstalledOry:
             return "http://" + docker(*prefix[1:], "port", service, port).stdout.strip()
 
         read, write, admin = url("keto", "4466"), url("keto", "4467"), url("kratos", "4434")
-        for args in (
-            ["scripts.check_ory_policy", "--read-url", read, "--write-url", write],
-            ["scripts.check_ory_clients", "--kratos-url", admin, "--keto-read-url", read,
-             "--keto-write-url", write],
-        ):
-            subprocess.run([sys.executable, "-m", *args], check=True)  # noqa: S603
+        subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "scripts.check_ory_clients", "--kratos-url", admin,
+             "--keto-read-url", read, "--keto-write-url", write], check=True)
 
     def reaches(self, network, service, port, own):
         """Whether a container on `network` alone gets to a port of a service's, by its address."""
@@ -286,7 +283,7 @@ def test_released_ory_activates_and_tears_down_the_existing_db(installed, monkey
     missing = docker(*stack.active[1:], "run", "--rm", "--no-deps", "-T",
                      "-e", "SECRETS_PAGINATION=", "kratos", check=False)
     assert missing.returncode == 1 and "Kratos requires default, cookie" in missing.stderr
-    stack.policy_and_clients(stack.active)
+    stack.check_clients(stack.active)
 
     # Interrupt teardown at the already-detached state. The complete key-off
     # transaction must converge, including the owned consumers, on this retry.
@@ -442,7 +439,7 @@ def test_ory_roles_converge_and_the_two_databases_restore_elsewhere(installed, m
             "WHERE datname IN ('keto', 'kratos') ORDER BY datname",
             container=stack.restored, user="restore_owner")
         assert connected.splitlines() == ["keto", "kratos"]
-        stack.policy_and_clients(restored_prefix)
+        stack.check_clients(restored_prefix)
     finally:
         docker(*restored_prefix[1:], "rm", "-fsv", "restore-db", check=False)
 

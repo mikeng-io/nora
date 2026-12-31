@@ -1,6 +1,6 @@
 """The two commands that hand people over and make the first admin, on an installation whose Kratos
-and Keto stand behind a gateway that lets in only signed calls. The gateway is a stand-in in front
-of the real pinned services; nothing here speaks to AWS."""
+stands behind a gateway that lets in only signed calls. The gateway is a stand-in in front of the
+real pinned service; nothing here speaks to AWS."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ async def _manages(ory: Any, store: SqlBindingStore, policy: Path) -> set[bool]:
         services = managed_services(
             managed=ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
                                      keto_read_url=ory.keto_read, keto_write_url=ory.keto_write),
-            session=http, policy=load_policy(policy), engine=store._engine, credentials={})
+            session=http, policy=load_policy(policy), engine=store._engine.engine, credentials={})
         return {(await services.authority.check(
             scope=Scope(ScopeKind.UNIT, UNIT), person_id=ADMIN, permit=permit)).allowed
             for permit in MANAGES}
@@ -119,14 +119,12 @@ async def test_people_are_handed_over_and_the_first_admin_made_through_the_gatew
         for action in ("plan", "apply"):
             assert await command(action) == 0, (name, action, capsys.readouterr())
             assert region_gateway.refused == []
-            # A plan of the first admin reads Nora's record alone.
-            assert bool(region_gateway.let_in) == ((name, action) != ("first admin", "plan"))
         doors[name] = region_gateway.doors()
         if name == "hand over":
             assert await _manages(ory, store, tmp_path / "policy.toml") == {False}
     assert await _manages(ory, store, tmp_path / "policy.toml") == {True}
-    assert doors == {"hand over": {"kratos-admin", "keto-read", "keto-write"},
-                     "first admin": {"keto-read", "keto-write"}}
+    # The first admin is made in Nora's record alone.
+    assert doors == {"hand over": {"kratos-admin"}, "first admin": set()}
     said = capsys.readouterr().out
     assert "target: fresh\n" in said and said.endswith(
         "plan: delegate-management\ncomplete: complete\n")
@@ -163,8 +161,8 @@ async def test_a_refusal_of_the_gateway_is_told_as_the_services_not_answering(
     assert await commands["hand over"]("apply") == 3
     assert capsys.readouterr().out.endswith("\nunavailable: remote-status\n")
     await _somebody(store)
-    assert await commands["first admin"]("apply") == 3
-    assert capsys.readouterr().out == "incomplete: remote-unavailable\n"
+    assert await commands["first admin"]("apply") == 0  # it asks none of them
+    assert capsys.readouterr().out == "complete: complete\n"
 
 
 async def test_without_the_setting_each_byte_is_as_it_was(

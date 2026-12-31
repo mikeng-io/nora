@@ -12,7 +12,6 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -38,7 +37,6 @@ from nora.infra.sql.engine import reading
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK
 from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
-    MANAGED_AUTHORITY_BLOCK,
     MANAGED_MEMBERSHIP,
     MANAGED_OPERATION,
     MANAGED_PERSON,
@@ -259,12 +257,6 @@ class SqlRegistryTransaction:
     ) -> None:
         """Change statements together with the rows they stand on."""
         await write_statements(self._conn, add=add, release=release, operation_id=operation_id)
-
-    async def block_everyone(self, operation_id: str) -> None:
-        """Leave every answer about access unavailable until a publish has the tree as it is now."""
-        await self._conn.execute(
-            pg_insert(MANAGED_AUTHORITY_BLOCK).values(subject_id=None, operation_id=operation_id)
-            .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
 
     async def announce(self, places: Collection[ResourceAddress]) -> None:
         """Tell whoever manages each of these places that it changed."""

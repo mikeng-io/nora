@@ -1,4 +1,4 @@
-"""Run the local bootstrap entry point against disposable PostgreSQL and Keto."""
+"""Run the local bootstrap entry point against disposable PostgreSQL."""
 
 import asyncio
 import json
@@ -27,25 +27,24 @@ from nora.domain.managed import (
     PersonLifecycle,
     Verdict,
     room_scope_id,
-    unavailable,
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
-from nora.people.adapters.keto_grant_store import KetoGrantStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_ops import _op_snapshot
 from nora.people.wire import managed_services
 from nora.policy import load_policy
 from scripts.managed_operator_bootstrap import _delegation, main
-from tests.integration.managed_ory import keto as keto
 
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 SIBLING = Scope(ScopeKind.UNIT, "generated-sibling")
 ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
 PERMITS = {"manage_members", "manage_grants", "delegate"}
 COMMAND = "scripts.managed_operator_bootstrap"
+NOBODY = "http://127.0.0.1:1"  # no service is asked: the record is Nora's own
 DRIVER = "tests.integration.test_managed_operator_bootstrap_ory"
 
 
@@ -59,7 +58,7 @@ class BootstrapTarget:
     engine: AsyncEngine
 
     async def cli(
-        self, action, *, delegatee=None, write_url=None, driver=None, env=None,
+        self, action, *, delegatee=None, driver=None, env=None,
     ):
         entry = ["-m", COMMAND] if driver is None else [
             "-c", f"from {DRIVER} import {driver}; {driver}()",
@@ -70,7 +69,7 @@ class BootstrapTarget:
             "--delegatee", delegatee or self.person, "--database-url", self.database,
             "--kratos-admin-url", self.ory.kratos_admin_url,
             "--keto-read-url", self.ory.keto_read_url,
-            "--keto-write-url", write_url or self.ory.keto_write_url,
+            "--keto-write-url", self.ory.keto_write_url,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
         )
         try:
@@ -92,11 +91,9 @@ class BootstrapTarget:
 
 
 @pytest.fixture
-async def target(clean_pg_url, keto, tmp_path):
-    read_url, write_url = keto
+async def target(clean_pg_url, tmp_path):
     ory = ManagedOryConfig(
-        keto_read_url=read_url, keto_write_url=write_url,
-        kratos_admin_url="http://127.0.0.1:1",
+        keto_read_url=NOBODY, keto_write_url=NOBODY, kratos_admin_url=NOBODY,
     )
     person_id = f"generated-person-{uuid4()}"
     policy = tmp_path / "policy.toml"
@@ -164,7 +161,7 @@ async def test_apply_grants_admin_on_the_unit_and_its_rooms_and_not_a_sibling(ta
     await _assert_admin_scope(target)
     journal, = await target.journal()
     assert journal["state"] == OperationJournalState.COMPLETE.value
-    assert journal["steps"]["publish"] == "done"
+    assert set(journal["steps"].values()) == {"done"}
 
 
 async def test_unknown_delegatee_is_refused_and_writes_nothing(target):
@@ -181,42 +178,50 @@ async def test_completed_apply_rerun_has_no_second_effect(target):
     assert await target.cli("apply") == (0, "complete: complete\n", "")
     before = await target.statements()
     journal, = await target.journal()
-    assert journal["steps"]["publish"] == "done"
-    # Only the recorded receipt can succeed when no Keto write listener is available.
-    assert await target.cli("apply", write_url="http://127.0.0.1:1") == (
-        0, "complete: replayed\n", "",
-    )
+    assert set(journal["steps"].values()) == {"done"}
+    assert await target.cli("apply") == (0, "complete: replayed\n", "")
     assert await target.journal() == [journal]
     assert await target.statements() == before
 
 
-def _interrupt_main():
-    async def unavailable_rebuild(self, *args, **kwargs):
-        return unavailable("transport: injected interruption")
+def _lost_write_main():
+    async def lost(self, *args, **kwargs):
+        raise ConnectionError("injected interruption")
 
-    # Statements commit to Postgres before publish is interrupted.
-    with patch.object(KetoGrantStore, "rebuild", unavailable_rebuild):
+    # After the journal took the operation, before its statements are written.
+    with patch.object(SqlStatementRecord, "change", lost):
         main()
 
 
-async def _interrupt(target):
-    assert await target.cli("apply", driver="_interrupt_main") == (
-        3, "incomplete: remote-unavailable\n", "",
+async def test_an_apply_that_fails_on_its_way_leaves_nothing_and_runs_again(target):
+    before = await target.statements()
+    assert await target.cli("apply", driver="_lost_write_main") == (
+        3, "unavailable: store-failure\n", "",
     )
+    assert await target.journal() == []
+    assert await target.statements() == before
+    await _assert_admin_scope(target, expected=Verdict.DENIED)
+    assert await target.cli("apply") == (0, "complete: complete\n", "")
+    await _assert_admin_scope(target)
+
+
+async def _left_to_publish(target):
+    """The operation as a release that published statements left it when it was interrupted."""
+    assert await target.cli("apply") == (0, "complete: complete\n", "")
+    async with target.engine.begin() as connection:
+        await connection.execute(sa.update(MANAGED_OPERATION).values(
+            state=OperationJournalState.INCOMPLETE.value,
+            steps={"record": "done", "publish": "pending"}))
     journal, = await target.journal()
-    assert journal["state"] == OperationJournalState.INCOMPLETE.value
-    assert journal["steps"] == {"record": "done", "publish": "pending"}
-    await _assert_admin_scope(target)  # what is recorded is in force
     return journal["operation_id"]
 
 
-async def test_interrupted_apply_resumes_on_rerun(target):
-    operation_id = await _interrupt(target)
+async def test_an_apply_an_earlier_release_left_to_publish_completes_on_rerun(target):
+    operation_id = await _left_to_publish(target)
     assert await target.cli("apply") == (0, "complete: complete\n", "")
     journal, = await target.journal()
     assert journal["operation_id"] == operation_id
     assert journal["state"] == OperationJournalState.COMPLETE.value
-    assert journal["steps"]["publish"] == "done"
     await _assert_admin_scope(target)
 
 
@@ -311,7 +316,7 @@ async def test_store_failure_in_apply_prints_only_fixed_codes(target, tmp_path):
 
 
 async def test_store_failure_in_replay_prints_only_fixed_codes(target, tmp_path):
-    operation_id = await _interrupt(target)
+    operation_id = await _left_to_publish(target)
     events, result, private = await _store_failure(target, tmp_path)
     assert events[0] == ["operation", "_delegate", operation_id]
     first_mutation = next(event for event in events if event[0] == "mutation")

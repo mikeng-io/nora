@@ -142,7 +142,7 @@ async def _work_rows(store: SqlBridgeStore, *, event_id: str | None = None,
 async def _managed_access() -> tuple[IdentityAccess, FakeBindingStore]:
     bindings = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     room_id = room_scope_id(PLATFORM, CONV)
     topology = FakeTopologySource(
         rooms={room_id: ("unit-a", True)},
@@ -176,7 +176,6 @@ async def _managed_access() -> tuple[IdentityAccess, FakeBindingStore]:
         ),
         operation_id="seed-sender",
     )
-    await services.authority.publish()
     access = IdentityAccess(
         bindings=bindings, authority=services.authority,
         topology=topology,

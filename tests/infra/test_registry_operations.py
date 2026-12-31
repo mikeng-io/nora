@@ -595,19 +595,6 @@ async def test_an_operation_is_read_back_by_whoever_made_it_and_sent_twice_is_on
     assert (actor, recorded) == ("clubber", "change_resource")
 
 
-async def test_until_it_is_in_force_nobody_is_answered_from_the_old_tree(desk):
-    assert await desk.may("cy", Action.SPEAK, MATCH) is Verdict.ALLOWED
-    desk.grants.away = True
-    answer = await desk.ask(
-        "top", "move_resource", subject=MATCH, unit=LABS, confirmed=True)
-    assert said(answer) == ("incomplete", None)
-    assert await desk.may("cy", Action.SPEAK, MATCH) is Verdict.UNAVAILABLE
-    desk.grants.away = False
-    await desk.services.reconcile()
-    assert await desk.may("cy", Action.SPEAK, MATCH) is Verdict.ALLOWED
-    assert desk.policy.conversation("whatsapp", "120360000000000001@g.us").unit == "lab-9"
-
-
 async def test_a_change_needs_a_fresh_and_strong_proof(desk):
     token = "token-clubber"  # noqa: S105 — synthetic test fixture
     session = desk.sessions.by_token[token]
@@ -634,7 +621,6 @@ async def test_with_the_file_every_change_is_refused_with_that_word_and_nothing_
         await desk.services.statements.change(
             add=[allow("top", action, HOME) for action in (
                 Action.MANAGE_ROOMS, Action.MANAGE_GRANTS)], operation_id="given")
-        await desk.services.authority.publish()
         rows, journaled = await desk.record.read(), await desk.journaled()
         statements = await desk.services.statements.all_statements()
         shown = await desk.shown("top", MATCH)

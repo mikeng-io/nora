@@ -21,7 +21,7 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.web.document_readers import managed_readers
-from tests.web.test_documents_api_v1 import HEADERS_A, TOKEN_A, _publish, _register, _rev
+from tests.web.test_documents_api_v1 import HEADERS_A, TOKEN_A, _give, _register, _rev
 
 GUILD = "100000000000000777"
 
@@ -49,10 +49,10 @@ async def test_documents_list_is_unavailable_while_a_declared_space_cannot_be_li
     topology = FileTopologySource(policy)
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     statements = FakeStatementRecord()
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     await _register(bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A)
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(Identity("alice"), Action.VIEW, room_address("signal", "sig-declared"),
                   Effect.ALLOW, authored()),
         Statement(Identity("alice"), Action.VIEW, space_address("discord", GUILD),

@@ -138,7 +138,7 @@ def _sources(tmp_path, identity=IDENTITY, policy=POLICY):
 def graph():
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     return store, statements, grants, registry, FileAdmission(
         bindings=store,
@@ -409,22 +409,19 @@ async def test_removing_an_imported_person_takes_them_off_the_list_under_every_r
         assert "miles" not in {r.person_id for r in refs}
 
 
-class _NoWrites(FakeGrantStore):
-    """Reads answer; `rebuild` reports an outage — the authority step fails mid-journal."""
+class _NoWrites(FakeStatementRecord):
+    """Reads answer; a write reports an outage, so the authority step fails on its way."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.writes_ok = False
+    writes_ok = False
 
-    async def rebuild(self, registry, statements):
-        if not self.writes_ok:
-            return unavailable("outage")
-        return await super().rebuild(registry, statements)
+    async def change(self, **changed):
+        return await super().change(**changed) if self.writes_ok else unavailable("outage")
 
 
 async def test_interrupted_import_resumes_without_duplicate_effects(tmp_path, graph):
-    store, statements, _, registry, _ = graph
-    grants = _NoWrites()
+    store, _, _, registry, _ = graph
+    statements = _NoWrites()
+    grants = FakeGrantStore(statements)
     admission = FileAdmission(
         bindings=store,
         statements=statements,
@@ -439,7 +436,7 @@ async def test_interrupted_import_resumes_without_duplicate_effects(tmp_path, gr
     assert journal.kind == IMPORT_KIND and journal.state is OperationJournalState.INCOMPLETE
     assert all([await store.identity_held(pid) for pid in ("miles", "ada", "listed_only")])
     people_before = len(store.people)
-    grants.writes_ok = True
+    statements.writes_ok = True
     restarted = FileAdmission(
         bindings=store,
         statements=statements,
@@ -458,8 +455,9 @@ async def test_interrupted_import_resumes_without_duplicate_effects(tmp_path, gr
 
 
 async def test_dependent_access_is_unavailable_until_publication_completes(tmp_path, graph):
-    store, statements, _, registry, _ = graph
-    grants = _NoWrites()
+    store, _, _, registry, _ = graph
+    statements = _NoWrites()
+    grants = FakeGrantStore(statements)
     admission = FileAdmission(
         bindings=store,
         statements=statements,
@@ -482,20 +480,18 @@ async def test_dependent_access_is_unavailable_until_publication_completes(tmp_p
 
 
 class _DropOne(FakeGrantStore):
-    """A grant store whose rebuild silently drops one statement — read-back must catch it."""
+    """A grant store that misses one person's statements — read-back must catch it."""
 
-    async def rebuild(self, registry, statements):
-        filtered = [
-            s
-            for s in statements
-            if not (isinstance(s.subject, Identity) and s.subject.id == "ada")
-        ]
-        return await super().rebuild(registry, filtered)
+    async def ask(self, questions, registry):
+        held = FakeStatementRecord()
+        held.statements = {
+            s for s in await self.statements.all_statements() if s.subject != Identity("ada")}
+        return await FakeGrantStore(held).ask(questions, registry)
 
 
 async def test_readback_fails_closed_on_a_mismatched_verdict(tmp_path, graph):
     store, statements, _, registry, _ = graph
-    grants = _DropOne()
+    grants = _DropOne(statements)
     admission = FileAdmission(
         bindings=store,
         statements=statements,
@@ -563,8 +559,8 @@ async def test_resulting_verdicts_equal_the_file_predicate_id_by_id(tmp_path, gr
 
 
 class _OvergrantOutsideFile(FakeGrantStore):
-    def __init__(self, leak: str | None) -> None:
-        super().__init__()
+    def __init__(self, statements, leak: str | None) -> None:
+        super().__init__(statements)
         self.leak = leak
 
     async def ask(self, questions, registry):
@@ -586,7 +582,7 @@ class _OvergrantOutsideFile(FakeGrantStore):
 @pytest.mark.parametrize("leak", ["unknown", "ancestor", "unresolved"])
 async def test_readback_refuses_access_outside_the_file_predicate(tmp_path, graph, leak):
     store, statements, _, registry, _ = graph
-    grants = _OvergrantOutsideFile(leak)
+    grants = _OvergrantOutsideFile(statements, leak)
     admission = FileAdmission(
         bindings=store,
         statements=statements,

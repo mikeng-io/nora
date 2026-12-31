@@ -101,20 +101,17 @@ class _RevokeOnSecondAsk(FakeGrantStore):
     """Releases every room view between the first access question and the second."""
 
     def __init__(self, statements: FakeStatementRecord) -> None:
-        super().__init__()
-        self.statements = statements
-        self.authority: AuthorityService | None = None
+        super().__init__(statements)
         self.arm = False
         self.calls = 0
 
     async def ask(self, questions: Any, registry: Any) -> Any:
         if self.arm:
             self.calls += 1
-            if self.calls == 2 and self.authority is not None:
+            if self.calls == 2:
                 self.arm = False
                 out = await self.statements.change(release=VIEW_A, operation_id="op-revoke")
                 assert out.status is OutcomeStatus.COMPLETE
-                assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
         return await super().ask(questions, registry)
 
 
@@ -197,7 +194,6 @@ async def make_world(
         units={UNIT.id, OTHER_UNIT.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
-    grants.authority = authority
     await _person(bindings, sessions, "alice", TOKEN_A)
     await _person(bindings, sessions, "bob", TOKEN_B)
     sessions.mint(TOKEN_A_OLD, _session(
@@ -205,7 +201,6 @@ async def make_world(
     assert (await statements.change(add=VIEW_A, operation_id="op-seed")).status is (
         OutcomeStatus.COMPLETE
     )
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     for claim_id in ("claim-1", "claim-2"):
         await make_claim(engine, claim_id)
     await make_claim(engine, "claim-bob", about=("bob",))

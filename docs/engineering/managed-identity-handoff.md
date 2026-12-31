@@ -40,12 +40,11 @@ metadata and unit declarations.
    suspended people, revoked accounts, aliases, memberships, access
    statements, holds, authority blocks, link rows, or any foreign journal —
    refuses the claim, as does an existing Kratos identity already correlated
-   to an imported person. Keto is not read before the import because
-   publishing replaces whatever tuples Keto holds.
+   to an imported person.
 2. **Journals the effect** before any write (`file_admission` operation
    row), then runs journaled steps: people → identity holds → Kratos
    identities + correlation → aliases → memberships → access statements in
-   `access_statement` → `GrantStore.rebuild` → read-back. Each person
+   `access_statement` → read-back. Each person
    commits WITH this import's identity hold in one transaction — never
    readable unprotected — and holds keep every imported person `unavailable`
    to dependent managed access until the read-back proves bindings, Kratos,
@@ -172,12 +171,11 @@ home — `aliases` names, Instagram/Life360 metadata, Honcho workspace
 bindings — remains in the journal's private source snapshot; it is
 never treated as ownership evidence.
 
-Published: every authored access statement expanded from `policy.toml` —
+Carried over: every authored access statement expanded from `policy.toml` —
 room listings (explicit lists and open rooms with `persons = "*"`), server
 (`guild`) space listings, private-chat `[dm]` `direct` statements on the
 primary unit, and `[admin]` statements — recorded in `access_statement` with
-`authored` provenance and published to Keto via `GrantStore.rebuild` alongside
-the current resource registry's containment.
+`authored` provenance.
 
 Refused before any write — the whole plan fails, naming the limit:
 

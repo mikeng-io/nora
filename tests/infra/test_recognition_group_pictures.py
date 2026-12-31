@@ -34,10 +34,9 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.people import AuthorityService
 from nora.policy import Policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
-from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
 
 JPEG = "image/jpeg"
@@ -464,15 +463,17 @@ async def _opened_to_anyone(rooms: Rooms, by: str) -> None:
     scope = room_scope_id("signal", f"room-{FRIENDS}")
     topology = FakeTopologySource(
         rooms={scope: FRIENDS}, units={FRIENDS})
-    bindings, grants = FakeBindingStore(), FakeGrantStore()
+    bindings = FakeBindingStore()
+    statements, grants = fake_access()
     address = await topology.address_of(Scope(ScopeKind.ROOM, scope))
     assert address is not None
-    await grants.rebuild(await topology.registry(), [
-        Statement(ANYONE, Action(by), address, Effect.ALLOW)] if by in ("view", "speak") else [])
+    await statements.change(add=[
+        Statement(ANYONE, Action(by), address, Effect.ALLOW)] if by in ("view", "speak") else [],
+        operation_id="open")
     grants.down = by == "unread"
     managed = IdentityAccess(
         bindings=bindings, topology=topology,
-        authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology))
+        authority=AuthorityService(bindings, statements, grants, topology))
     managed.names_in_rooms = True
     access.rooms_naming = managed.rooms_naming  # type: ignore[method-assign]
 

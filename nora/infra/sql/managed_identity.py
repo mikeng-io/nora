@@ -1,4 +1,4 @@
-"""SQL BindingStore with individually committed reads/writes.
+"""SQL BindingStore. Each read and write is committed by itself, or with the change it is part of.
 
 Ownership, lifecycle, aliases and recovery contracts are declared in
 `docs/design/people/README.md` and the shared binding-store contract suite.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 from weakref import WeakValueDictionary
 
@@ -41,7 +41,6 @@ from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
 from nora.infra.sql.changes import publish
-from nora.infra.sql.engine import reading
 from nora.infra.sql.identity_views import (
     stored_accounts_on,
     stored_bound_accounts,
@@ -72,6 +71,7 @@ from nora.infra.sql.managed_rows import (
     _person_from,
 )
 from nora.infra.sql.managed_social import SqlSocialChoices
+from nora.infra.sql.one_change import Joining, one_change
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
@@ -104,7 +104,7 @@ class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts, SqlSocialChoices):
         lock_engine: AsyncEngine | None = None,
         before_change: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
-        self._engine, self._reads = engine, reading(engine)
+        self._engine = self._reads = Joining(engine)
         # Holds the locks while the reads and writes under them use `engine`: a store whose engine
         # is small is given another of 1 + PERSON_LOCKS here, or they would wait for each other.
         self._lock_engine = lock_engine or engine
@@ -127,6 +127,9 @@ class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts, SqlSocialChoices):
                 await self._before_change()
             yield
 
+    def one_change(self) -> AbstractAsyncContextManager[None]:
+        return one_change(self._engine.engine)
+
     @asynccontextmanager
     async def person_lock(self, person_id: str) -> AsyncIterator[None]:
         # One person's waiters queue here, so they hold no connection and no other person's slot.
@@ -137,7 +140,7 @@ class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts, SqlSocialChoices):
             yield
 
     async def aclose(self) -> None:
-        await self._engine.dispose()
+        await self._engine.engine.dispose()
 
     # ------------------------------------------------------------------
     # reads

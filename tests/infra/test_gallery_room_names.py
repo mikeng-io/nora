@@ -19,8 +19,7 @@ from nora.media.adapters.room_pictures import SqlRoomPictures
 from nora.media.app.room_naming import RoomNaming
 from nora.memory import wire
 from nora.people import AuthorityService
-from nora.testing.grant_store import FakeGrantStore
-from nora.testing.statement_record import FakeStatementRecord
+from nora.testing.grant_store import fake_access
 from tests.infra.gallery_rooms_world import DIRECT, ROOM, RoomsWorld
 from tests.infra.gallery_world import FAMILY, FRIENDS, gallery_world, names, scopes
 from tests.infra.recognition_world import MEMBERS
@@ -39,7 +38,7 @@ def managed_rooms(world: RoomsWorld) -> Any:
     access._topology.units.update({FRIENDS, FAMILY})
     access._topology.primary_unit = FRIENDS
     access._authority = AuthorityService(
-        world.bindings, FakeStatementRecord(), FakeGrantStore(), access._topology)
+        world.bindings, *fake_access(), access._topology)
     access.names_in_rooms = world.world.access.names_in_rooms = True
     return access
 
@@ -59,7 +58,6 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[RoomsWo
         )):
             await access._authority._statements.change(
                 operation_id=f"fixture-{operation}", add=statements)
-        await access._authority.publish()
         found.faces = wire.SqlRoomPictureNames(
             found.engine, _unused, rooms=access.rooms_naming, social_off=access.social_off_ids,
             tells=access.tells_faces)
@@ -131,8 +129,8 @@ async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
     assert (await _told(world, key))[0] == ["Name of bea"]
     topology, grants = world.access._topology, world.access._authority._grants
     address = await topology.address_of(Scope(ScopeKind.ROOM, room_scope_id(*ROOM)))
-    await grants.rebuild(await topology.registry(), [
-        *grants._statements, Statement(ANYONE, action, address, Effect.ALLOW)])
+    await grants.statements.change(operation_id="opened", add=[
+        Statement(ANYONE, action, address, Effect.ALLOW)])
     assert await _told(world, key) == ([], False, [], False)
 
 

@@ -6,8 +6,9 @@ from collections.abc import Collection
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema_recognition import PERSON_CONSENT
 
 SOCIAL = "social"
@@ -28,8 +29,8 @@ async def first_social_choice(
 class SqlSocialChoices:
     """The part of `SqlBindingStore` that holds the choice, under each id by itself."""
 
-    _engine: AsyncEngine
-    _reads: AsyncEngine
+    _engine: Joining
+    _reads: Joining
 
     async def social_choices(self, person_ids: Collection[str]) -> dict[str, bool]:
         if not person_ids:

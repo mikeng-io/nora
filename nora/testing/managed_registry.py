@@ -33,6 +33,7 @@ from nora.domain.management import (
     LinkSide,
     Operation,
 )
+from nora.testing.one_change import writes
 
 
 def unavailable_outcome() -> Outcome:
@@ -188,6 +189,7 @@ class FakeLinkRequests(LinkRequestStore):
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
+        writes(self)
         changed = link.begin_commit(
             now=now, owners=owners, active_people=active_people,
             revisions=revisions, kept=kept, brought=brought)
@@ -198,6 +200,7 @@ class FakeLinkRequests(LinkRequestStore):
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
+        writes(self)
         changed = link.mark_committed()
         self.requests[request_id] = changed
         return changed

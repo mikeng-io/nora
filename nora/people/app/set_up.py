@@ -70,7 +70,7 @@ def new_set_up_secret() -> str:
 
 
 def _looks_after(person_id: str, actions: frozenset[Action]) -> OperationRecord:
-    """The journaled gift of every management action: recorded, and still to be published."""
+    """The gift of every management action, as the journal keeps it."""
     operation = Operation(
         operation_id=f"set-up:{person_id}", kind="delegate",
         actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
@@ -78,8 +78,8 @@ def _looks_after(person_id: str, actions: frozenset[Action]) -> OperationRecord:
         payload=Delegation(subject=Identity(person_id), actions=actions),
         observed_revisions={"authority": "unversioned"})
     return OperationRecord(
-        operation.operation_id, operation.kind, OperationJournalState.INCOMPLETE,
-        MappingProxyType({"record": "done", "publish": "pending"}),
+        operation.operation_id, operation.kind, OperationJournalState.COMPLETE,
+        MappingProxyType({"record": "done"}), outcome=OutcomeStatus.COMPLETE.value,
         snapshot=_op_snapshot(operation), actor=operation.actor.person_id)
 
 
@@ -152,7 +152,7 @@ class SetUp:
                 return _over(ended), None
             log.info("somebody looks after this Nora now, by the set-up link")
             await record_passkey_session(self._bindings, opened.session.session_id, passkey)
-            await self._publish(first.person_id, given)
+            await self._authority.tree_follows()
             kept = True
             return complete(), opened
         finally:
@@ -175,12 +175,6 @@ class SetUp:
         if noted.status is not OutcomeStatus.COMPLETE:
             return unavailable(noted.detail), None
         return complete(), replace(held, account=ALONE)
-
-    async def _publish(self, person_id: str, given: frozenset[Action]) -> None:
-        """Bring the actions in force. If that fails the running Nora does it: they are given."""
-        published = await self._authority.apply_replay(_looks_after(person_id, given))
-        if published.status is not OutcomeStatus.COMPLETE:
-            log.warning("what the first person may do waits to be published: %s", published.detail)
 
     async def _end(self, opened: OpenedSession) -> None:
         ended = await self._proofs.end_session(opened.token)

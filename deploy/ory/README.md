@@ -17,19 +17,6 @@ self-hosted Ory **v26.2.0** (OSS):
   Positive and negative per-permit tuples use `grant_<permit>` and
   `deny_<permit>` respectively; `restricted` is a blanket denial.
 
-The permission check uses a disposable local Keto with the committed namespace
-source, strict mode and read-depth setting. Publish its read/write ports on
-loopback, keep its store empty and temporary, then run:
-
-```bash
-uv run python -m scripts.check_ory_policy --read-url http://127.0.0.1:4466 --write-url http://127.0.0.1:4467
-```
-
-It creates generated relationships, checks all scope/permit pairs, conflicting
-direct grants, permit-specific and blanket denials, and parent inheritance,
-then removes those relationships. OPL source-content tests alone do not prove
-these outcomes.
-
 ## Disposable local/CI stack
 
 `compose.yaml` runs the three services pinned by digest:
@@ -66,8 +53,7 @@ per `up`; `serve` waits on their completion. This stack is development/CI
 scaffolding — it carries no credentials and no production data.
 
 CI selects the `ory` job for managed source, OPL/schema or dependency changes.
-It starts this disposable stack, runs `scripts.check_ory_policy` plus
-`scripts.check_ory_clients` against the real listeners, and removes the volumes.
+It starts this disposable stack, runs `scripts.check_ory_clients` against the real listeners, and removes the volumes.
 The client check covers credentialless identity creation, exact correlation,
 active/inactive read-back, session revocation, scoped grant/deny and cleanup;
 it does not claim provider login or a real holder session journey.
