@@ -17,7 +17,7 @@ from typing import Any
 import aiohttp
 import pytest
 from aiohttp import web
-from mcp import ClientSession
+from mcp import ClientSession, MCPError
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from nora.app.api import build_public_door
@@ -134,7 +134,8 @@ async def test_an_outside_model_reads_and_changes_nora_within_its_grant(
             found = await session.call_tool("query_gadgets", {"words": "a private name"})
             renamed = await session.call_tool(
                 "do_files_rename", {"subject": "w-1", "name": "new", "revision": 3})
-            refused = await session.call_tool("do_files_erase", {"subject": "w-1"})
+            with pytest.raises(MCPError, match="no such tool") as refused:
+                await session.call_tool("do_files_erase", {"subject": "w-1"})
 
     assert not (listed.is_error or got.is_error or missing.is_error or found.is_error)
     assert listed.structured_content["payload"]["items"][0]["id"] == "w-1"
@@ -148,7 +149,7 @@ async def test_an_outside_model_reads_and_changes_nora_within_its_grant(
     assert desk.reads == 2 and desk.callers == [("mcp", "alice")]
     assert [(done.kind, done.name) for done in desk.applied] == [("rename", "new")]
 
-    assert refused.is_error and refused.structured_content["outcome"] == "wrong_use"
+    assert refused.value.code == -32602 and len(desk.applied) == 1
     said = (tmp_path / "errors").read_text()
     assert door.url in said and door.token not in said and OPERATOR not in said
 

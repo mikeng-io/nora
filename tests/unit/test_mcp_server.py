@@ -13,8 +13,15 @@ from typing import Any
 import jsonschema
 import pytest
 
+from nora.__main__ import build_parser
 from nora.clients import Contract, Engine, McpServer, run_mcp
-from nora.clients.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSIONS, may_be_called
+from nora.clients.mcp_server import (
+    MAX_MESSAGE_BYTES,
+    MAX_WAITING_CALLS,
+    PROTOCOL_VERSIONS,
+    _Calls,
+    may_be_called,
+)
 from nora.clients.mcp_tools import Tool, tools_of
 from tests.unit.test_client_sign_in import answering
 
@@ -36,7 +43,7 @@ def _document() -> dict[str, Any]:
         "connect": {"values": {"type": "object", "additionalProperties": {
             "type": "string", "format": "password", "writeOnly": True}}}}
     return {
-        "paths": {
+        "openapi": "3.1.0", "paths": {
             "/v1/files/widgets": {"get": {
                 **MARKS, "x-nora-kind": "list", "x-nora-name": "widgets",
                 "x-nora-collection": "widgets", "summary": "List the widgets.",
@@ -149,6 +156,60 @@ def test_a_call_that_waits_does_not_hold_up_a_ping() -> None:
     assert [one["id"] for one in said] == ["ping", "list"] and "tools" in said[1]["result"]
 
 
+def test_calls_wait_in_a_bounded_line_and_one_that_waits_can_be_cancelled() -> None:
+    begun, waiting = [f"b{n}" for n in range(4)], [f"w{n}" for n in range(MAX_WAITING_CALLS)]
+    lines = [*(_request("tools/list", identity=one) for one in (*begun, *waiting, "over")),
+             *(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                           "params": params}).encode() + b"\n"
+               for params in ({"requestId": "w1"}, {"requestId": "b1"}, {"requestId": []}, [])),
+             _request("ping", identity="ping")]
+    release, all_said, said = threading.Event(), threading.Event(), dict[str, Any]()
+
+    class Sink(io.BytesIO):
+        def write(self, line: Any) -> int:
+            one = json.loads(line)
+            said[one["id"]] = one
+            if one["id"] == "ping":
+                release.set()
+            if len(said) == len(begun) + len(waiting) + 1:
+                all_said.set()
+            return len(line)
+
+    class Source(io.BytesIO):
+        def readline(self, size: int | None = -1) -> bytes:
+            if not (line := super().readline(size)):
+                assert all_said.wait(60)  # the client leaves once it has what it still wants
+            return line
+
+    class Waiting(Engine):
+        def contract(self, *, again: bool = False) -> Contract:
+            assert release.wait(60)
+            return Contract(_document(), caller="mcp")
+
+    McpServer(Waiting(base_url="http://127.0.0.1:1", token=TOKEN, caller="mcp"),
+              notices=io.StringIO()).serve(Source(b"".join(lines)), Sink())
+    assert set(said) == {*begun, *waiting, "over", "ping"} - {"w1"}
+    assert "too many calls" in said["over"]["error"]["message"]
+    assert all("result" in one for name, one in said.items() if name != "over")
+
+
+def test_a_client_that_leaves_ends_what_waits_and_not_what_was_begun() -> None:
+    calls, done, added = _Calls(), list[int](), threading.Event()
+
+    def call(number: int) -> None:
+        assert added.wait(60)
+        for _ in range(500):  # what was begun ends only after the line was emptied
+            if not calls._waiting:
+                break
+            threading.Event().wait(0.01)
+        done.append(number)
+
+    assert all(calls.add(number, lambda number=number: call(number)) for number in range(7))
+    added.set()
+    calls.finish()
+    assert sorted(done) == [0, 1, 2, 3]
+
+
 def test_tools_are_what_the_contract_opens_and_an_outside_model_may_do() -> None:
     # Fresh proof, a credential, a kind not offered and a route that says nothing are left out.
     assert set(_tools(_document())) == {
@@ -238,8 +299,7 @@ def test_a_read_is_an_error_unless_nora_could_tell(
 
 
 @pytest.mark.parametrize(("name", "arguments", "why"), [
-    ("do_files_erase", {}, "no such tool"), ("do_files_connect", {"values": {}}, "no such tool"),
-    ("list_silent", {}, "no such tool"), ("list_widgets", {"colour": "red"}, "no argument colour"),
+    ("list_widgets", {"colour": "red"}, "no argument colour"),
     ("list_widgets", {"room": {"a": 1}}, "does not take such a value"),
     ("list_widgets", {"room": ["a", "b"]}, "does not take such a value"),
     ("get_widgets", {}, "needs id"), ("get_widgets", {"id": 3}, "id must be text"),
@@ -255,6 +315,20 @@ def test_wrong_use_is_told_before_anything_but_the_contract_is_asked(
     said, asked = _called(name, arguments, {})
     assert said["isError"] and said["structuredContent"]["outcome"] == "wrong_use"
     assert why in said["structuredContent"]["why"] and asked == ["GET /v1/contract"]
+
+
+@pytest.mark.parametrize("name", ["do_files_erase", "do_files_connect", "list_silent", "x"])
+def test_a_tool_that_is_not_there_is_an_error_of_the_protocol(name: str) -> None:
+    with answering({"GET /v1/contract": (200, _document())}) as (server, asked):
+        (said,) = _talk(_request("tools/call", {"name": name}), server=server)
+    assert said["error"]["code"] == -32602 and "no such tool" in said["error"]["message"]
+    assert asked == ["GET /v1/contract"]
+
+
+def test_a_read_route_closed_to_the_grant_is_denied_and_never_told_as_nothing_there() -> None:
+    said, _ = _called("get_widgets", {"id": "w-1"}, {
+        "GET /v1/files/widgets/w-1": (404, {"error": "not_found"})})
+    assert said["isError"] and said["structuredContent"]["outcome"] == "denied"
 
 
 @pytest.mark.parametrize("outcome", [
@@ -353,3 +427,12 @@ def test_only_a_grant_from_the_environment_is_used_and_no_credential_is_repeated
     assert run_mcp(url="https://nora.example", token_env=name, environ=environ,
                    stdin=io.BytesIO(_request("ping")), stdout=out, stderr=err) == code
     assert bool(out.getvalue()) == (code == 0) and TOKEN not in err.getvalue()
+
+
+def test_a_token_given_as_an_argument_is_not_taken_for_its_variables_name() -> None:
+    command = ["mcp", "--url", "https://nora.example"]
+    named = build_parser().parse_args([*command, "--token-env", "X"])
+    assert "X" in vars(named).values()
+    with pytest.raises(SystemExit) as refused:
+        build_parser().parse_args([*command, "--token", TOKEN])
+    assert refused.value.code == 2

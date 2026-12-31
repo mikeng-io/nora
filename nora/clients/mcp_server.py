@@ -14,7 +14,7 @@ import urllib.parse
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
-from typing import Any, BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO, TypeGuard
 
 from .contract import MCP_CALLER
 from .engine import INVALID_ADDRESS, Answer, CallError, Engine, new_operation_id
@@ -32,6 +32,8 @@ PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18")
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 #: Calls carried out side by side, so that one that waits for its end holds up no other.
 _CALLS_AT_ONCE = 4
+#: Calls that may wait for one of those to end; a client that sends more is told so.
+MAX_WAITING_CALLS = 64
 _THIS_DEVICE = frozenset({"127.0.0.1", "localhost", "::1"})
 _PARSE_ERROR, _INVALID_REQUEST, _NO_METHOD, _INVALID_PARAMS, _FAILED = (
     -32700, -32600, -32601, -32602, -32603)
@@ -58,6 +60,48 @@ def may_be_called(url: str) -> bool:
     return origin[0] == "https" or urllib.parse.urlsplit(url).hostname in _THIS_DEVICE
 
 
+class _Calls:
+    """Calls carried out `_CALLS_AT_ONCE` at a time, the others waiting in order. One that waits
+    can be dropped; one that was begun is finished, since Nora may have it already."""
+
+    def __init__(self) -> None:
+        self._threads = ThreadPoolExecutor(_CALLS_AT_ONCE)
+        self._changing = threading.Lock()
+        self._begun = 0
+        self._waiting: dict[str | int, Callable[[], None]] = {}
+
+    def add(self, identity: str | int, call: Callable[[], None]) -> bool:
+        """Begin `call` or let it wait; False when no more may wait, or one does under its id."""
+        with self._changing:
+            if self._begun == _CALLS_AT_ONCE:
+                if len(self._waiting) >= MAX_WAITING_CALLS or identity in self._waiting:
+                    return False
+                self._waiting[identity] = call
+                return True
+            self._begun += 1
+        self._threads.submit(self._work, call)
+        return True
+
+    def drop(self, identity: str | int) -> None:
+        """Forget a call that still waits."""
+        with self._changing:
+            self._waiting.pop(identity, None)
+
+    def finish(self) -> None:
+        """Forget every call that waits, and wait for those that were begun."""
+        with self._changing:
+            self._waiting.clear()
+        self._threads.shutdown()
+
+    def _work(self, call: Callable[[], None] | None) -> None:
+        while call is not None:
+            call()
+            with self._changing:
+                following = next(iter(self._waiting), None)
+                call = None if following is None else self._waiting.pop(following)
+                self._begun -= call is None
+
+
 class McpServer:
     """Answers the messages of one MCP client, by the tools `engine`'s contract opens."""
 
@@ -67,7 +111,8 @@ class McpServer:
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
         """Answer each line of `source` on `sink` until it ends, then finish what was begun."""
-        with ThreadPoolExecutor(_CALLS_AT_ONCE) as calls:
+        calls = _Calls()
+        try:
             while line := source.readline(MAX_MESSAGE_BYTES + 1):
                 if len(line) > MAX_MESSAGE_BYTES:
                     while line and not line.endswith(b"\n"):
@@ -75,8 +120,10 @@ class McpServer:
                     self._send(sink, _error(None, _INVALID_REQUEST, "the message is too long"))
                 elif line.strip():
                     self._take(line, sink, calls)
+        finally:
+            calls.finish()
 
-    def _take(self, line: bytes, sink: BinaryIO, calls: ThreadPoolExecutor) -> None:
+    def _take(self, line: bytes, sink: BinaryIO, calls: _Calls) -> None:
         try:
             message = parse_json(line)
         except ValueError:
@@ -84,24 +131,29 @@ class McpServer:
             return
         said = message if isinstance(message, dict) else {}
         identity, method = said.get("id"), said.get("method")
-        known = isinstance(identity, (str, int)) and not isinstance(identity, bool)
         if said.get("jsonrpc") != "2.0" or not isinstance(method, str) or (
-                "id" in said and not known):
+                "id" in said and not _is_id(identity)):
             if not ("result" in said or "error" in said):  # an answer, though nothing was asked
-                self._send(sink, _error(identity if known else None, _INVALID_REQUEST,
+                self._send(sink, _error(identity if _is_id(identity) else None, _INVALID_REQUEST,
                                         "not a request of JSON-RPC 2.0"))
-        elif "id" in said:  # what has none is a notification, and none changes anything here
+        elif not _is_id(identity):  # a notification, of which only this one asks for anything
+            params = said.get("params")
+            dropped = params.get("requestId") if isinstance(params, dict) else None
+            if method == "notifications/cancelled" and _is_id(dropped):
+                calls.drop(dropped)
+        else:
             def answer() -> None:
                 self._send(sink, self._answered(identity, method, said.get("params", {})))
 
-            if method.startswith("tools/"):
-                calls.submit(answer)
-            else:
+            if not method.startswith("tools/"):
                 answer()
+            elif not calls.add(identity, answer):
+                self._send(sink, _error(identity, _FAILED, "too many calls wait; nothing was "
+                                                           "done, so call again later"))
 
     def _send(self, sink: BinaryIO, message: dict[str, Any]) -> None:
         line = json.dumps(message, separators=(",", ":")).encode() + b"\n"
-        with self._writing, contextlib.suppress(OSError):  # the client may be gone
+        with self._writing, contextlib.suppress(OSError, ValueError):  # the client is gone
             sink.write(line)
             sink.flush()
 
@@ -155,10 +207,10 @@ class McpServer:
             raise _ProtocolError(_INVALID_PARAMS, "a call has a name, and arguments in an object")
         try:
             tool = self._tools().get(name)
-            if tool is None:
-                raise CallError("wrong_use", "no such tool; tools/list names those there are")
         except CallError as exc:
             return _failed(exc.outcome, exc.why)
+        if tool is None:
+            raise _ProtocolError(_INVALID_PARAMS, "no such tool; tools/list names those there are")
         return self._carried_out(tool, arguments)
 
     def _carried_out(self, tool: Tool, given: Mapping[str, Any]) -> dict[str, Any]:
@@ -176,7 +228,9 @@ class McpServer:
                 raise CallError("wrong_use", "id must be text")
             answer = tool.call(self._engine, arguments)
         except CallError as exc:
-            return _failed(exc.outcome, exc.why, **operation)
+            # What is not there comes as an answer of Nora's; this is a route closed to the grant.
+            outcome = "denied" if exc.outcome == "nothing_found" else exc.outcome
+            return _failed(outcome, exc.why, **operation)
         except Exception as exc:  # noqa: BLE001 — told as unknown, and never by a trace
             self._tell(f"{tool.name} failed: {type(exc).__name__}")
             return _failed("uncertain" if tool.changes else "unavailable",
@@ -185,6 +239,10 @@ class McpServer:
                 ("complete",) if tool.changes else ("ok", "nothing_found")):
             return _result(answer.body)
         return _unfinished(answer, operation)
+
+
+def _is_id(value: Any) -> TypeGuard[str | int]:
+    return isinstance(value, (str, int)) and not isinstance(value, bool)
 
 
 def _unfinished(answer: Answer, operation: dict[str, Any]) -> dict[str, Any]:
@@ -244,7 +302,7 @@ def add_mcp_subcommand(
 ) -> None:
     """Register `nora mcp --url https://<server>`."""
     command = subparsers.add_parser(
-        "mcp", parents=[parent],
+        "mcp", parents=[parent], allow_abbrev=False,  # `--token` is no short word for another
         help="serve what a person's MCP grant opens in a Nora as MCP tools, on standard input "
              "and output")
     command.add_argument("--url", required=True,

@@ -89,10 +89,13 @@ class Engine:
         """What the server offers this caller, read once, or anew when asked `again`."""
         if self._contract is None or again:
             reply = self._call("GET", CONTRACT_PATH)
-            if reply.status != 200 or not isinstance(reply.body, dict):
+            said = reply.body if isinstance(reply.body, dict) else {}
+            is_one = isinstance(said.get("openapi"), str) and isinstance(said.get("paths"), dict)
+            if reply.status != 200 or not is_one:
                 # Any other answer comes from something that is no Nora.
-                self._refuse(Reply(reply.status, None, reply.why), "its contract")
-            self._contract = Contract(reply.body, caller=self._caller)
+                why = reply.why or ("no contract document" if reply.status == 200 else None)
+                self._refuse(Reply(reply.status, None, why), "its contract")
+            self._contract = Contract(said, caller=self._caller)
         return self._contract
 
     def collection(self, name: str) -> Collection:
