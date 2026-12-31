@@ -144,10 +144,12 @@ async def test_a_part_that_ends_before_its_looks_have_is_an_error(
     assert trial.verdict == ERROR and "looks at quiet rooms were never ended" in str(trial.error)
 
 
+@pytest.mark.parametrize("ends", [None, "2026-11-20T11:47:00+08:00"], ids=["its part", "the next"])
 async def test_a_look_that_the_real_clock_opened_is_an_error(
-    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch, ends,
 ):
-    """The real two minutes pass while the story stands still, before its player has the look."""
+    """The real two minutes pass while the story stands still, before its player has the look. The
+    one look is due at 11:48, in the part that is played or in the next."""
     owed, ask = QuietLooks.owed, QuietRooms.next
 
     def over(self, *args):
@@ -159,7 +161,9 @@ async def test_a_look_that_the_real_clock_opened_is_an_error(
 
     monkeypatch.setattr(QuietLooks, "owed", over)
     monkeypatch.setattr(QuietRooms, "next", late)
-    story, (lived, _) = _cases(tmp_path, events=_talk)
+    story, (lived, _) = _cases(
+        tmp_path, live_until=ends, events=lambda told: [
+            event for event in _talk(told) if event["id"] in ("d1", "m6")])
     runner = _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
                      example_config_path, **{"engagement.queue.look_when_quiet": True})
     with evidence_run(tmp_path):

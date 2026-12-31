@@ -348,11 +348,9 @@ def _make_message_send(deps):
                     _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
                     return result
                 note_text = cleaned
-        if note_text and text is media is reaction is caption is None and _is_look():
-            result = {"status": "ok", "note": "Nothing was sent, and the turn is over."}
-        else:
-            result = await dispatch(
-                text, room, reply_to, media, reaction, caption, heads_up, record)
+        alone = note_text and text is media is reaction is caption is None and _is_look()
+        result = {"status": "ok", "note": "Nothing was sent."} if alone else await dispatch(
+            text, room, reply_to, media, reaction, caption, heads_up, record)
         if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
             result = {"status": HELD, "note": note}
         if (result.get("status") in ("refused", "unavailable")
