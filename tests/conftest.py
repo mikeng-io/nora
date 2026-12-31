@@ -7,6 +7,7 @@ server is joined on the first request; a test on `FakeRecordStore` pays nothing 
 from __future__ import annotations
 
 import asyncio
+import logging
 import socket
 import threading
 import time
@@ -582,6 +583,17 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
     left = getattr(socket.socket.connect, "_nora_eval_environment", None)
     if left is not None and left._released():
         left._unwind_guard()
+
+
+@pytest.fixture(autouse=True)
+def no_log_handler_outlives_its_test() -> Iterator[None]:
+    """A program started inside a test logs to that test's output. Left behind, its handler finds
+    that output closed and writes a logging error into the output of whichever test logs next."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield
+    root.handlers[:] = handlers
+    root.setLevel(level)
 
 
 @pytest.fixture(autouse=True)

@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.109](https://github.com/mikeng-io/nora/compare/v8.0.108...v8.0.109) (2026-12-31)
+
+
+### Bug Fixes
+
+* **location:** a position of the last minutes needs no ping of the phone ([dcf7765](https://github.com/mikeng-io/nora/commit/dcf77650413c69fe92142fe2f9f724bd9df6ab16))
+* **location:** ask the phone where it is unknown whether somebody drives ([441c58d](https://github.com/mikeng-io/nora/commit/441c58d3a2455d5d75ae726f17e7afbf5d79dfc8))
+
 ## [8.0.108](https://github.com/mikeng-io/nora/compare/v8.0.107...v8.0.108) (2026-12-31)
 
 
