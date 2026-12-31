@@ -4,9 +4,11 @@ from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from nora.agent.tool_deps import LocationDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.domain.mobility import hour_of_week
 from nora.infra.sql import mobility as mobility_sql
 from nora.infra.sql.mobility import SqlMobilityStore
+from nora.location import wire as location_wire
 
 
 # The store is BOUND to a build here: these tests script the engine's answers statement by
@@ -43,6 +45,9 @@ class _Engine:
 
     def execution_options(self, **_: object) -> _Engine:
         return self
+
+    def get_execution_options(self) -> dict[str, object]:
+        return {}
 
     def connect(self) -> _Connection:
         return self.connection
@@ -84,6 +89,35 @@ async def test_rhythm_bins_splits_an_overnight_stay_across_the_hours_it_covers(m
 
     assert [b["hour_of_week"] for b in bins] == [22, 23, *range(24, 31)]
     assert all(b["total_dwell_ms"] == 3_600_000 and b["stay_count"] == 1 for b in bins)
+
+
+async def test_a_utc_install_reads_rhythm_in_utc(monkeypatch):
+    start = _ts(2026, 8, 17, 9)  # Monday 09:00 HKT is Monday 01:00 UTC, bucket 1.
+    engine = _Engine([
+        _Result([SimpleNamespace(started_ts=start, ended_ts=start + 30 * 60_000)]),
+    ])
+    monkeypatch.setattr(mobility_sql.time, "time", lambda: (start + 86_400_000) / 1000)
+
+    bins = await SqlMobilityStore(engine, build_id=1, tz_name="UTC").rhythm_bins(
+        subject_id="miles", window_ms=86_400_000,
+    )
+
+    assert [b["hour_of_week"] for b in bins] == [1]
+
+
+def test_the_location_tools_tell_times_in_the_zone_their_store_reads_in():
+    """Through the store scoped to the room's unit, which is the one a turn's tools hold."""
+    store = SqlMobilityStore(_Engine([]), tz_name="UTC")
+    deps = ToolDeps(
+        turn=TurnDeps(
+            store=None, conversation_id="g1", conversation_type="group",
+            persons=None, deliverer=None, metrics=None,
+            room=SimpleNamespace(platform="signal", conversation_id="g1", tagger=None),
+        ),
+        collaborators=ToolCollaborators(location=LocationDeps(mobility=store.for_audience("u"))),
+    )
+
+    assert location_wire.been_iso_impl(deps)(0) == "1970-01-01T00:00:00+00:00"
 
 
 async def test_places_and_routes_reads_are_select_only_and_capped():

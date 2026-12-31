@@ -69,7 +69,7 @@ class VertexTtsConfig(BaseModel):
 
     model: str = Field(default="gemini-3.8-flash-tts", min_length=1)
     location: str = ""
-    language_code: str = Field(default="en-US", min_length=1)
+    language_code: str = Field(default="yue-HK", min_length=1)
     timeout_seconds: float = Field(default=30.0, gt=0)
 
     @field_validator("location")

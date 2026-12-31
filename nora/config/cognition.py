@@ -226,7 +226,7 @@ class CognitionConfig(BaseModel):
     wake: WakeConfig = Field(default_factory=WakeConfig)
     reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
-    timezone: str = "UTC"
+    timezone: str = "Asia/Hong_Kong"
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     intention_events: bool = False  # An intention may say when and where it takes place.
     # The pass timeout must expire before this deadline. An expired wake releases its

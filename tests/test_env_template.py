@@ -31,7 +31,7 @@ def test_config_example_exists_and_parses():
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
         "engagement", "proactive", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
-        "documents", "external_files", "google", "google_cloud",
+        "documents", "external_files", "google", "google_cloud", "live_call",
         "identity_file", "policy_file",
         "obs", "evals", "skills", "work_queue",
     }
@@ -219,7 +219,7 @@ _MAY_DIFFER = {
     # zone and speaking language, and ships every platform off.
     "judge.model", "media.describe.audio.model", "media.describe.video.model",
     "speech.tts.format.model", "speech.tts.vertex.language_code",
-    "cognition.timezone", "platforms.signal.enabled",
+    "cognition.timezone", "analytics.tz_name", "live_call.language", "platforms.signal.enabled",
     # Three live opt-ins. Each is the deployment spending something the template must not
     # spend on a fresh operator's behalf, which is the same rule `image_gen.enabled` sits
     # under above — NOT drift.

@@ -732,7 +732,7 @@ enabled = false
 # deviation_silence_days = 2           # silent in every room and never home for N days
 
 # health_max_poll_gap_seconds = 900    # longest poll gap a healthy collector leaves
-# tz_name = "UTC"
+tz_name = "UTC"                      # the IANA zone the location summaries count days and hours in
 # metrics_port = 9103
 
 # [work_queue] — on AWS, what starts a Nora who runs without loops of her own (`nora work-door`) and
@@ -920,7 +920,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # [api.services.call-host]         # contracts = ["voice"], collections = ["voice.live-passes"]
 # recogniser_env = "NORA_SERVICE_CALL_HOST"
 
-# [live_call]
+[live_call]
+language = "en-US"                 # what she mostly speaks on a call
 # enabled = true                   # false by default
 # people = ["<person id>"]
 

@@ -43,7 +43,7 @@ def test_every_declaration_takes_its_type_and_default_from_the_config_model():
     assert {name: (one.kind, one.default) for name, one in SETTINGS.items()} == {
         "llm.provider": ("text", ""), "llm.model": ("text", None),
         "llm.reasoning_effort": ("text", "low"),
-        "cognition.timezone": ("text", "UTC"),
+        "cognition.timezone": ("text", "Asia/Hong_Kong"),
         "cognition.quiet_seconds": ("number", 1800.0),
         "heartbeat.enabled": ("flag", False), "search.enabled": ("flag", False),
         "search.provider": ("text", "tavily"), "social.enabled": ("flag", False),
