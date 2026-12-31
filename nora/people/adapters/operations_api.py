@@ -433,9 +433,7 @@ def management_operations_route(
         codes=codes, clock=clock,
     )
 
-    async def _own(
-        caller: Caller, body: Any,
-    ) -> OperationAnswer[ManagementOperation]:
+    async def _own(caller: Caller, body: Any) -> OperationAnswer[ManagementOperation]:
         if social is not None and isinstance(
                 body, (TurnOffSocialReadingOperation, TurnOnSocialReadingOperation)):
             return await social.submit(caller, kind=body.kind, operation_id=body.id)
@@ -446,6 +444,8 @@ def management_operations_route(
                 label=body.label)
         if proofs is not None and isinstance(body, RemoveProofOperation):
             return await proofs.remove(caller, operation_id=body.id, proof_id=body.subject)
+        if registrations is not None and isinstance(body, RegisterOperation):
+            return await registrations.submit(caller, register_asked(body))
         return unwired(OperationOutcome.UNAVAILABLE, None, clock())
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ManagementOperationItem]:
@@ -479,10 +479,6 @@ def management_operations_route(
         elif isinstance(body, RegistryOperation):
             answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if registry is None
                       else await registry.submit(request.caller, registry_asked(body)))
-        elif isinstance(body, RegisterOperation):
-            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock())
-                      if registrations is None
-                      else await registrations.submit(request.caller, register_asked(body)))
         else:
             answer = await _own(request.caller, body)
         return _answered(answer)
@@ -508,13 +504,10 @@ def management_operations_route(
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
         if links is not None:
             read = await links.settled_read(request.caller, read)
-        if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
-            # The same journal: an id is held by one kind, whichever reads it.
-            read = await grants.get(request.caller, operation_id=request.item_id)
-        if read.outcome is ReadOutcome.NOTHING_FOUND and registry is not None:
-            read = await registry.get(request.caller, operation_id=request.item_id)
-        if read.outcome is ReadOutcome.NOTHING_FOUND and registrations is not None:
-            read = await registrations.get(request.caller, operation_id=request.item_id)
+        # The same journal: an id is held by one kind, whichever reads it.
+        for owner in (grants, registry, registrations):
+            if read.outcome is ReadOutcome.NOTHING_FOUND and owner is not None:
+                read = await owner.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

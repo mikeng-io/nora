@@ -561,8 +561,7 @@ def _parts(
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units, clearances=own, names=names_of,
-            blobs=shared.blobs,
-            session=shared.session, run=searches.run),
+            blobs=shared.blobs, session=shared.session, run=searches.run),
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,

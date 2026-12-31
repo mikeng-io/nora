@@ -89,6 +89,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "doctrine-layers"): "answers in one page, false where no start recorded any",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
+    ("presence", "activity"): "answers in one page, false where somebody could not be told of",
     ("voice", "call-offers"): "there is one, or none for whoever may not call",
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "setups"): "there is one, and it is the whole list",
