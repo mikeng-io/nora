@@ -277,3 +277,17 @@ async def test_a_name_is_unavailable_while_who_is_in_the_rooms_cannot_be_read(
     search = specs(scenario, room_id=DM, scope=None)["graph_search"]
     refused = await search(person="Unknown person", **DAY)
     assert (refused["status"], refused["cause"]) == ("unavailable", "access_view_unavailable")
+
+
+async def test_a_scan_that_was_not_finished_and_more_than_fit_are_both_told(scenario, monkeypatch):
+    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    for index in range(3):
+        await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
+    for anchors in (RetrievalAnchors(kind="claim"),
+                    RetrievalAnchors(exact_terms=("generated repeated phrase",))):
+        found = await scenario.service().search(
+            READ, anchors, replace(BOUNDS, rows=1, depth=0, until=NOW), concerns=frozenset(),
+            as_of=None, already_shown=frozenset(), now=NOW)
+        assert len(found.rows) == 1
+        assert (found.status, found.limits, found.cause) == (
+            "partial", ("rows",), "exact_scan_unfinished"), anchors

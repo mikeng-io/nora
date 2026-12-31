@@ -28,7 +28,6 @@ from nora.memory.app.act_scope import act_event, pass_shown, resolve_graph_handl
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import Scope
-from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
 from nora.testing.query_embedder import FakeQueryEmbedder
@@ -40,11 +39,9 @@ from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _assembler, _called, _floor
 from tests.infra.test_retrieval_scope import (
     AT,
-    BOUNDS,
     DM,
     OTHER,
     PERSON,
-    READ,
     ROOM,
     UNIT,
     scenario,  # noqa: F401
@@ -162,22 +159,6 @@ async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch
     listed = await specs(scenario)["graph_search"](kind="claim")
     assert listed["status"] == "partial" and "limit" not in listed
     assert "(exact_scan_unfinished)" in listed["note"]
-
-
-async def test_a_scan_that_was_not_finished_and_more_than_fit_are_both_told(scenario, monkeypatch):
-    from nora.memory.adapters import query_engine_matches
-
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
-    for index in range(3):
-        await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
-    for anchors in (RetrievalAnchors(kind="claim"),
-                    RetrievalAnchors(exact_terms=("generated repeated phrase",))):
-        found = await scenario.service().search(
-            READ, anchors, replace(BOUNDS, rows=1, depth=0, until=NOW), concerns=frozenset(),
-            as_of=None, already_shown=frozenset(), now=NOW)
-        assert len(found.rows) == 1
-        assert (found.status, found.limits, found.cause) == (
-            "partial", ("rows",), "exact_scan_unfinished"), anchors
 
 
 async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenario):

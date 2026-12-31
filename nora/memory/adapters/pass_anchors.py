@@ -207,7 +207,6 @@ class SqlPassAnchors:
                     standing = standing[:declaration.window[2]]
                     wake_standing = tuple(standing)
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
-                left_out = read.left_out
             names.update(people)
             names.update(companions)
             if seeds.unshown_witness is not None:
@@ -259,9 +258,8 @@ class SqlPassAnchors:
             review_evidence=seeds.review_evidence,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
-            partial=(*seeds.partial, *((left_out,) if left_out else ())),
-            wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
-            standing=wake_standing, standing_cut=standing_cut,
+            partial=tuple(filter(None, (*seeds.partial, read.left_out))), wake_anchors=wake_anchors,
+            whole_unit=authority.whole_unit, standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads, matters=seeds.matters,
             unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
         )
