@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from nora.agent.egress import mask_coordinates
 from nora.app.api import public_operations, public_routes
 from nora.app.blobs_api import public_blobs
+from nora.clients.contract import Contract
+from nora.clients.mcp_tools import tools_of
 from nora.domain.api import (
     PEOPLE,
     PEOPLE_AND_MCP,
@@ -211,6 +213,22 @@ async def test_the_contract_a_client_is_given_is_its_own(aiohttp_client: Any) ->
     reads_alone = await aiohttp_client(_whole_door(_client()))
     _, document = await _said(await reads_alone.get("/v1/contract", headers=AUTH))
     assert not [where for where, _ in _entries(document) if "operations" in where]
+
+
+async def test_the_tools_an_outside_model_gets_from_its_contract_are_those_opened_to_it(
+    aiohttp_client: Any,
+) -> None:
+    """As `nora mcp` makes them: each opened way to read a collection, and each granted kind."""
+    client = await aiohttp_client(_whole_door(_client("intake.stop", "files.publish")))
+    _, document = await _said(await client.get("/v1/contract", headers=AUTH))
+    tools = tools_of(Contract(document, caller="mcp"))
+    assert {name for name, tool in tools.items() if tool.changes} == {
+        "do_intake_stop", "do_files_publish"}
+    read = {"attachments", "claims", "documents", "drafts", "health", "holdings", "media", "offers",
+            "threads"}
+    assert read <= {name.partition("_")[2].replace("graph_", "").replace("files_", "")
+                    for name, tool in tools.items() if not tool.changes}, sorted(tools)
+    assert "person" not in tools["list_media"].input_schema["properties"]
 
 
 async def test_a_person_is_given_the_whole_contract(aiohttp_client: Any) -> None:

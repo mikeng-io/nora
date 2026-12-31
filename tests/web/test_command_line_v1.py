@@ -49,7 +49,7 @@ from nora.people import OPERATOR_TOKEN_ENV
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
+from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute, open_to_mcp
 from tests.web.test_client_sign_ins_v1 import HydraAnswers
 
 OPERATOR = "synthetic-operator-token-001"
@@ -92,6 +92,7 @@ class Whisper(_Strict):
     kind: Literal["whisper"]
 
 
+@open_to_mcp("id", "kind", "subject", "outcome", "reason", "recorded_at")
 class Record(BaseModel):
     id: str
     kind: str
@@ -101,16 +102,19 @@ class Record(BaseModel):
     recorded_at: datetime
 
 
+@open_to_mcp("id", "label")
 class Widget(BaseModel):
     id: str
     label: str
 
 
+@open_to_mcp("room", "tag")
 class WidgetFilter(BaseModel):
     room: str | None = None
     tag: list[str] = []
 
 
+@open_to_mcp("words", "least")
 class WidgetWords(BaseModel):
     words: str
     least: int = 0
