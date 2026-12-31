@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.118](https://github.com/mikeng-io/nora/compare/v8.0.117...v8.0.118) (2026-12-31)
+
+
+### Performance
+
+* **deploy:** the embedder gets its four cores and gives way to everybody else ([d40519c](https://github.com/mikeng-io/nora/commit/d40519cebd42eaf8c010541056f503990fc512d1))
+
 ## [8.0.117](https://github.com/mikeng-io/nora/compare/v8.0.116...v8.0.117) (2026-12-31)
 
 
