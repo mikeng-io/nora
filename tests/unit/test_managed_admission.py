@@ -44,11 +44,13 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import unit_address
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_admission import (
     IMPORT_KIND,
     FileAdmission,
+    PreparedImport,
     plan,
     prepare,
 )
@@ -121,6 +123,9 @@ primary = true
 """
 
 
+ONLY_PRIVATE = '[units.alone]\nprimary = true\n[dm]\npersons = ["ada"]\n'
+
+
 def _sources(tmp_path, identity=IDENTITY, policy=POLICY):
     identity_path = tmp_path / "identity.toml"
     policy_path = tmp_path / "policy.toml"
@@ -155,6 +160,14 @@ def test_plan_counts_the_exact_effect(tmp_path):
     }
     again = plan(identity_path, policy_path)
     assert again.import_id == result.import_id
+
+
+def test_a_policy_with_only_private_chats_is_prepared_for_import(tmp_path):
+    prepared = prepare(*_sources(tmp_path, policy=ONLY_PRIVATE))
+    assert isinstance(prepared, PreparedImport), prepared
+    assert prepared.policy.named_units() == {"alone"} and prepared.policy.rooms() == ()
+    assert [(row.subject, row.action, row.resource) for row in prepared.statements] == [
+        (Identity("ada"), Action.DIRECT, unit_address("alone"))]
 
 
 async def test_admission_imports_guild_open_room_dm_and_admin_with_matching_answers(

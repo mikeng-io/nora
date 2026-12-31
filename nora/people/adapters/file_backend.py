@@ -385,7 +385,7 @@ class FileTopologySource(TopologySource):
         if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
             raise RuntimeError("room discovery is incomplete")
         out: set[Scope] = {INSTANCE_SCOPE}
-        out |= {Scope(ScopeKind.UNIT, unit) for unit in self._policy.units()}
+        out |= {Scope(ScopeKind.UNIT, unit) for unit in self._policy.named_units()}
         out |= {
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()
