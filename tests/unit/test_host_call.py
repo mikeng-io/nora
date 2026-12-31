@@ -440,6 +440,18 @@ async def seeing() -> AsyncIterator[_Call]:
     await asyncio.gather(made.running, return_exceptions=True)
 
 
+async def test_the_record_is_told_with_all_words_whether_the_camera_is_on(call):
+    await call.says(PersonSaid("Hello"), _sound(1), NoraSaid("Hi."), TurnOver())
+    call.page.come.put_nowait(Picture(type="picture", jpeg="AAAA"))
+    await call.settle()
+    await call.says(PersonSaid("And now?"), _sound(1), NoraSaid("I see."), TurnOver())
+    call.page.come.put_nowait(CameraOff(type="camera_off"))
+    await call.settle()
+    await call.says(PersonSaid("Now?"))
+    assert [(m.text, m.camera) for m in call.written("said")] == [
+        ("Hello", False), ("Hi.", False), ("And now?", True), ("I see.", True), ("Now?", False)]
+
+
 async def test_a_picture_waits_for_its_marks_and_is_given_once_with_them(seeing):
     assert seeing.pictures() == [] and seeing.written("seen")[0].number == 1
     await seeing.looked_at(1, "Ada")

@@ -285,7 +285,7 @@ SPOKEN_TURN = (
 #: A request of a live call: her own words of what was asked for, over lines that are a reading.
 CALL_REQUEST_TURN = (
     "They asked for this aloud in your live call with them, which goes on meanwhile. The request "
-    "is in your own words from the call. Lines marked [aloud] are what was said, as "
+    "is in your own words from the call. Lines marked as from a live call are what was said, as "
     "heard, so a word of them may be wrong. Your answer is written here and you tell "
     "them of it in the call, so make it short and complete. What only a written message may ask "
     "for is not offered to you here: say so, and that they can write it to you."

@@ -16,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage
-from nora.domain.spoken import SPOKEN_KEY, call_handle, spoken_envelope, spoken_state
+from nora.domain.spoken import (
+    SPOKEN_KEY,
+    call_handle,
+    camera_on,
+    spoken_envelope,
+    spoken_state,
+)
 from nora.infra.sql.changes import publish
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import graph_visible
@@ -35,6 +41,8 @@ class CallLine:
     heard: bool
     identities: tuple[str, ...]
     asserted_at: Any
+    #: Whether the camera was on while it was said; None where that is not known.
+    camera: bool | None = None
 
 
 def _of_call(room: str, pass_id: str) -> tuple[sa.ColumnElement[bool], ...]:
@@ -44,11 +52,11 @@ def _of_call(room: str, pass_id: str) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def settle_line_in(
     conn: AsyncConnection, row_id: int, *, body: str | None,
-    state: Literal["settled", "cut_off"], heard: bool = True,
+    state: Literal["settled", "cut_off"], heard: bool = True, camera: bool | None = None,
 ) -> bool:
-    """End an open line with the words it holds for good; None keeps those it began with. A line of
-    hers of which nothing was `heard` was not said. False when it had ended before or
-    was withdrawn."""
+    """End an open line with the words it holds for good; None keeps those it began with, and what
+    is known of its camera. A line of hers of which nothing was `heard` was not said. False when it
+    had ended before or was withdrawn."""
     exchanges = SqlExchanges()
     old_ts = await exchanges.lock_message(conn, row_id)
     row = (await conn.execute(sa.select(
@@ -57,7 +65,8 @@ async def settle_line_in(
     if row is None or spoken_state(row.raw_json) != "open":
         return False
     raw = json.loads(row.raw_json)
-    raw[SPOKEN_KEY] = {**raw[SPOKEN_KEY], "state": state}
+    raw[SPOKEN_KEY] = {**raw[SPOKEN_KEY], "state": state,
+                       **({} if camera is None else {"camera": camera})}
     said = heard or not row.is_nora
     values: dict[str, Any] = {
         "raw_json": json.dumps(raw),
@@ -102,13 +111,14 @@ async def call_lines(
     """What was said in a call and may still be read, in order."""
     rows = await conn.execute(sa.select(
         _M.id, _M.graph_id, _M.is_nora, _M.delivery_status, _M.identities, _M.asserted_at,
+        _M.raw_json,
     ).where(*_of_call(room, pass_id), _M.unit == unit, _M.graph_id.is_not(None),
             _M.hidden_at.is_(None), _M.delivery_status != DeliveryStatus.WITHHELD.value,
             graph_visible(MESSAGES)).order_by(_M.ts, _M.id))
     return tuple(CallLine(
         row.id, row.graph_id, bool(row.is_nora),
         row.delivery_status == DeliveryStatus.SENT.value, tuple(row.identities or ()),
-        row.asserted_at) for row in rows)
+        row.asserted_at, camera_on(row.raw_json)) for row in rows)
 
 
 class SqlSpokenLines:
@@ -121,15 +131,16 @@ class SqlSpokenLines:
         self._nora, self._clock = nora_sender, clock
 
     async def write_line(self, person_id: str, unit: str, pass_id: str, ordinal: int,
-                         by: Literal["person", "nora"], text: str) -> int:
+                         by: Literal["person", "nora"], text: str,
+                         camera: bool | None) -> int:
         hers = by == "nora"
         row_id: int = await self._records.append(
             message=NormalizedMessage(
                 platform=PORTAL, conversation_id=person_id, conversation_type="dm",
                 sender_id=self._nora if hers else person_id, sender_name=None,
                 timestamp=int(self._clock().timestamp() * 1000), body=text, voice=True,
-                raw=spoken_envelope(pass_id, ordinal), message_id=call_handle(pass_id, ordinal),
-                admitted_unit=unit),
+                raw=spoken_envelope(pass_id, ordinal, camera=camera),
+                message_id=call_handle(pass_id, ordinal), admitted_unit=unit),
             is_nora=hers, person_id=None if hers else person_id,
             # Hers is not said until something of it was heard.
             delivery_status=DeliveryStatus.PENDING if hers else DeliveryStatus.SENT,
@@ -141,8 +152,8 @@ class SqlSpokenLines:
             await heard_line_in(conn, row_id, text)
 
     async def close_line(
-        self, row_id: int, *, text: str | None, cut_off: bool, heard: bool,
+        self, row_id: int, *, text: str | None, cut_off: bool, heard: bool, camera: bool | None,
     ) -> None:
         async with self._engine.begin() as conn:
-            await settle_line_in(conn, row_id, body=text, heard=heard,
+            await settle_line_in(conn, row_id, body=text, heard=heard, camera=camera,
                                  state="cut_off" if cut_off else "settled")

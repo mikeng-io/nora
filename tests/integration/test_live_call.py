@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 from nora.domain.framing import LIVE_HEADER
 from nora.domain.lineage import ROW, Lineage, message
-from nora.domain.spoken import call_hold, spoken_state
+from nora.domain.spoken import call_hold, camera_on, spoken_state
 from nora.engagement.live import CallRefused, LiveCall
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -147,6 +147,38 @@ async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):
     assert lines[2]["graph_id"] is None or lines[2]["graph_id"] not in kept
 
 
+async def test_a_calls_lines_say_later_what_was_known_of_the_camera_wherever_they_are_read(calls):
+    call, _ = await calls.open()
+    for by, text, camera in (("person", "Fixture hello lanternword", False),
+                             ("nora", "Fixture sight lanternword", True),
+                             ("person", "Fixture reply lanternword", None)):
+        # The camera comes on, where it does, once the line has begun.
+        line, _ = call.begin_line(by, "Fixture", camera=False if camera else camera)
+        call.hear(line, text, camera=camera)
+        call.settle_line(line, said=None, cut_off=False)
+    await calls.passes.end(call)
+    said = ("[live call, camera off] {}Fixture hello lanternword",
+            "[live call, camera on] {}Fixture sight lanternword",
+            "[live call] {}Fixture reply lanternword")
+    assert ["camera" in json.loads(row["raw_json"])["spoken"]
+            for row in await portal_lines(calls.world)] == [True, True, False]
+    [deed] = await calls.rows(GRAPH_DEED)
+    assert deed["text"].startswith("Live call, camera on at some time: ")
+
+    later, opening = await calls.open()
+    context = opening.instructions
+    transcript = context[context.index("<transcript"):context.index("</transcript>")]
+    assert all(line.format("") in transcript for line in said)
+    remembered = context[
+        context.index("<connected_records"):context.index("</connected_records>")]
+    assert all(line.format("“") in remembered for line in said)
+    searched = await later.look("look-1", "graph_search", {"query": "lanternword"})
+    assert all(line.format("“") in searched.said for line in said), searched.said
+    exact = await later.look("look-2", "transcript_search", {"words": "lanternword"})
+    assert all(line.format("") in exact.said for line in said), exact.said
+    await calls.passes.end(later)
+
+
 async def test_a_call_that_is_lost_keeps_of_her_line_only_what_was_heard(calls):
     call, _ = await calls.open()
     theirs, _ = call.begin_line("person", "When is")
@@ -185,7 +217,7 @@ async def _died(calls: Calls, call: LiveCall) -> None:
 
 async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(calls):
     call, _ = await calls.open()
-    heard, _ = call.begin_line("nora", "I was")
+    heard, _ = call.begin_line("nora", "I was", camera=True)
     call.hear(heard, "I was just about to say")
     call.heard_so_far(heard, "I was just")
     call.begin_line("nora", "Nobody heard this")
@@ -197,6 +229,7 @@ async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(call
     await calls.recover()
     assert _states(await portal_lines(calls.world)) == [
         ("I was just", "cut_off", "sent"), ("Nobody heard this", "cut_off", "withheld")]
+    assert camera_on((await portal_lines(calls.world))[0]["raw_json"]) is True
     assert len(await calls.rows(GRAPH_DEED)) == 1
     assert [row["kind"] for row in await calls.stimuli()] == ["leftovers"]
 

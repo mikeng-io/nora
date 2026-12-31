@@ -41,7 +41,7 @@ from nora.calls.domain.speech import (
 )
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.faces import FoundFace
-from nora.domain.spoken import spoken_state
+from nora.domain.spoken import camera_on, spoken_state
 from nora.domain.usage import ModelCall, keep_usage
 from nora.engagement.live import LiveCall
 from nora.engagement.portal_records import portal_owners
@@ -233,9 +233,9 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
     assert sum(len(m) for m in path.came if isinstance(m, bytes)) == 48_000
 
     [_deed] = await _in_time(lambda: path.calls.rows(GRAPH_DEED))
-    kept = [(row["body"], spoken_state(row["raw_json"]))
+    kept = [(row["body"], spoken_state(row["raw_json"]), camera_on(row["raw_json"]))
             for row in await portal_lines(path.calls.world)]
-    assert kept == [("When is supper?", "settled"), ("At seven.", "settled")]
+    assert kept == [("When is supper?", "settled", False), ("At seven.", "settled", False)]
     [took] = path.took
     assert (took.job, took.model, took.input_tokens, took.output_tokens) == (
         "calling", "her-voice", 117, 32)

@@ -389,7 +389,7 @@ async def read_deed_items(
     room = _call_room(found)
     return found if room is None else (*found, *(DeedItem(
         line.graph_id, "spoken_line", line.asserted_at, room_key(PORTAL, room), "live",
-        {"heard": line.is_nora and line.heard}, line.identities,
+        {"heard": line.is_nora and line.heard, "camera": line.camera}, line.identities,
     ) for line in await call_lines(conn, unit, room, pass_id)))
 
 

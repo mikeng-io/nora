@@ -6745,13 +6745,15 @@
   {
     "module": "nora.infra.sql.spoken_lines",
     "symbol": "call_lines",
-    "fingerprint": "44e92cde5375775caa2c",
+    "fingerprint": "46f82ce5fe363b98632d",
     "count": 1,
     "tables": "messages",
     "purpose": "Lines of one live call",
     "guard": "guarded",
-    "owner": "95939530dd976689659c",
-    "proof": "Lists the visible said lines of one exact call in its unit, for that call's deed."
+    "owner": "e59b438a09f15ce48f59",
+    "proof": "Lists the visible said lines of one exact call in its unit, for that call's deed.",
+    "replaces": "44e92cde5375775caa2c",
+    "replacement_reason": "Also returns each line's envelope, for what is known of the camera while it was said."
   },
   {
     "module": "nora.infra.sql.spoken_lines",
@@ -6783,7 +6785,7 @@
     "tables": "messages",
     "purpose": "Lines of one live call",
     "guard": "guarded",
-    "owner": "b076c4615564ac8dd9a3",
+    "owner": "85ffdf6e1e6be67ef9fe",
     "proof": "Locks the exact line of a live call that the same transaction ends; a withdrawn line is not read."
   },
   {
