@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import replace
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -25,7 +24,7 @@ from nora.domain.access_contract import (
     ResourceRegistry,
     Statement,
     StatementsByPlace,
-    evaluate,
+    judge,
     resolve_question,
 )
 from nora.domain.access_contract import Verdict as ContractVerdict
@@ -38,21 +37,35 @@ from nora.domain.managed import (
     check_unavailable,
     complete,
 )
-from nora.infra.sql.engine import reading
-from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_PERSON
+from nora.infra.sql.engine import DRIVER_FAULTS, reading
+from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
+from nora.people.app.access_comparison import Everybody
 from nora.people.domain.grant_store import GrantStore
 
 log = logging.getLogger("nora.people.managed")
 _ANSWER_SECONDS = 5.0
+#: No answer from the database, or a row that the contract cannot read.
+_UNREAD: tuple[type[Exception], ...] = (
+    SQLAlchemyError, *DRIVER_FAULTS, OSError, TimeoutError, ValueError)
 
 
 def _what_stands(asked: Collection[EffectiveQuestion]) -> sa.CompoundSelect[tuple[str | None, ...]]:
-    """The statements these questions are about, and whoever of their people is suspended."""
-    # One statement of SQL, so all of it is of one moment.
-    people = sa.bindparam("people", sorted({q.sender.id for q in asked if q.sender is not None}),
-                          type_=pg.ARRAY(sa.Text))
-    actions = sa.bindparam("actions", sorted({q.action.value for q in asked}),
-                           type_=pg.ARRAY(sa.Text))
+    """Under each id asked about: its statements, and a row without an action if it is suspended."""
+    # One statement of SQL, so all of it is of one moment, who somebody is now included. A link
+    # retires an id first and moves its statements after that: until then they are the survivor's.
+    people = sa.func.unnest(sa.bindparam(
+        "people", sorted({q.sender.id for q in asked if q.sender is not None}),
+        type_=pg.ARRAY(sa.Text))).table_valued(
+            sa.column("id", sa.Text), name="people").render_derived()
+    alias, former = MANAGED_ALIAS.alias("alias").c, MANAGED_ALIAS.alias("former").c
+    named = sa.select(
+        people.c.id.label("asked"), sa.func.coalesce(alias.person_id, people.c.id).label("now"),
+    ).join_from(people, alias.person_id.table, alias.former_person_id == people.c.id,
+                isouter=True).cte("named")
+    known = sa.union_all(
+        sa.select(named.c.asked, named.c.now.label("held")),
+        sa.select(named.c.asked, former.former_person_id)
+        .join_from(named, former.person_id.table, former.person_id == named.c.now)).cte("known")
     places = sorted({(place.kind.value, place.key) for q in asked for place in q.reach})
     place = sa.func.unnest(
         sa.bindparam("kinds", [kind for kind, _ in places], type_=pg.ARRAY(sa.Text)),
@@ -60,15 +73,25 @@ def _what_stands(asked: Collection[EffectiveQuestion]) -> sa.CompoundSelect[tupl
     ).table_valued(
         sa.column("kind", sa.Text), sa.column("key", sa.Text), name="place").render_derived()
     held, nothing = ACCESS_STATEMENT.c, sa.null().cast(sa.Text)
+    there = sa.and_(held.resource_kind == place.c.kind, held.resource_key == place.c.key)
+    about = held.action == sa.any_(sa.bindparam(
+        "actions", sorted({q.action.value for q in asked}), type_=pg.ARRAY(sa.Text)))
+    what = held.action, held.resource_kind, held.resource_key, held.effect
     return sa.union_all(
-        sa.select(held.subject_id, held.action, held.resource_kind, held.resource_key, held.effect)
-        .join_from(ACCESS_STATEMENT, place, sa.and_(
-            held.resource_kind == place.c.kind, held.resource_key == place.c.key))
-        .where(sa.or_(held.subject_id == sa.any_(people), held.subject_id.is_(None)),
-               held.action == sa.any_(actions)),
-        sa.select(MANAGED_PERSON.c.person_id, nothing, nothing, nothing, nothing)
-        .where(MANAGED_PERSON.c.person_id == sa.any_(people),
-               MANAGED_PERSON.c.lifecycle == PersonLifecycle.SUSPENDED.value))
+        sa.select(known.c.asked, *what)
+        .join_from(known, ACCESS_STATEMENT, held.subject_id == known.c.held)
+        .join(place, there).where(about),
+        sa.select(nothing, *what).join_from(ACCESS_STATEMENT, place, there)
+        .where(held.subject_id.is_(None), about),
+        sa.select(named.c.asked, nothing, nothing, nothing, nothing)
+        .join_from(named, MANAGED_PERSON, MANAGED_PERSON.c.person_id == named.c.now)
+        .where(MANAGED_PERSON.c.lifecycle == PersonLifecycle.SUSPENDED.value))
+
+
+def _statement(row: sa.Row[tuple[str | None, ...]]) -> Statement:
+    return Statement(
+        ANYONE if row.asked is None else Identity(row.asked), Action(row.action),
+        ResourceAddress(ResourceKind(row.resource_kind), row.resource_key), Effect(row.effect))
 
 
 class RecordGrantStore(GrantStore):
@@ -91,23 +114,19 @@ class RecordGrantStore(GrantStore):
         try:
             async with asyncio.timeout(self._answer_seconds), self._reads.connect() as conn:
                 rows = (await conn.execute(_what_stands(asked))).all()
-        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+            suspended = {Identity(row.asked) for row in rows if row.action is None}
+            statements = StatementsByPlace(
+                _statement(row) for row in rows if row.action is not None)
+        except _UNREAD as exc:
+            # A row the contract cannot read may be a deny, so nobody it is about gets an answer.
             log.error("access record unread: error=%s", type(exc).__name__)
             return tuple(check_denied() if one is None else check_unavailable("store-failure")
                          for one in effective)
-        suspended = {Identity(row.subject_id) for row in rows if row.action is None}
-        statements = StatementsByPlace(
-            Statement(
-                ANYONE if row.subject_id is None else Identity(row.subject_id), Action(row.action),
-                ResourceAddress(ResourceKind(row.resource_kind), row.resource_key),
-                Effect(row.effect))
-            for row in rows if row.action is not None)
         return tuple(
-            allowed() if evaluate(
-                replace(question, suspended=True) if question.sender in suspended else question,
-                statements, registry) is ContractVerdict.ALLOWED
+            allowed() if one is not None and one.sender not in suspended
+            and judge(one, statements) is ContractVerdict.ALLOWED
             else check_denied()
-            for question in questions)
+            for one in effective)
 
     async def rebuild(
         self,
@@ -118,9 +137,14 @@ class RecordGrantStore(GrantStore):
         return complete()
 
 
-async def suspended_on_record(engine: AsyncEngine) -> dict[str, bool]:
-    """Every person on record, and whether they are suspended."""
-    person = MANAGED_PERSON.c
+async def everybody_on_record(engine: AsyncEngine) -> Everybody:
+    """Every person on record with whether they are suspended, and every id that is retired."""
+    person, nothing = MANAGED_PERSON.c, sa.null().cast(sa.Text)
     async with reading(engine).connect() as conn:
-        rows = (await conn.execute(sa.select(person.person_id, person.lifecycle))).all()
-    return {row.person_id: row.lifecycle == PersonLifecycle.SUSPENDED.value for row in rows}
+        rows = (await conn.execute(sa.union_all(
+            sa.select(person.person_id, person.lifecycle),
+            sa.select(MANAGED_ALIAS.c.former_person_id, nothing)))).all()
+    return Everybody(
+        {row.person_id: row.lifecycle == PersonLifecycle.SUSPENDED.value
+         for row in rows if row.lifecycle is not None},
+        frozenset(row.person_id for row in rows if row.lifecycle is None))

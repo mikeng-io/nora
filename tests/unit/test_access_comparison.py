@@ -6,9 +6,9 @@ from collections.abc import Mapping
 
 import pytest
 
-from nora.domain.access_contract import ANYONE, Action, ResourceKind
+from nora.domain.access_contract import ANYONE, Action, Identity, ResourceKind
 from nora.domain.resource_registry import INSTANCE
-from nora.people import Comparison, compare_access
+from nora.people import Comparison, Everybody, compare_access
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,
@@ -41,7 +41,7 @@ class _Changing(FakeGrantStore):
 
     async def ask(self, questions, registry):
         self.asked += 1
-        if self.asked == 5:  # two people, nobody, somebody unknown, and then what is left
+        if self.asked == 6:  # two people, nobody, somebody unknown, all of them, and what is left
             await self.rebuild(registry, self._then)
         return await super().ask(questions, registry)
 
@@ -60,13 +60,14 @@ class _Ending(RegistryDescription):
 async def _compare(
     record: FakeGrantStore, published: FakeGrantStore,
     suspended: Mapping[str, bool] | None = None, registry: RegistryDescription = TREE,
+    former: frozenset[str] = frozenset(),
 ) -> Comparison:
     people = {ID_A.id: False, ID_B.id: False} if suspended is None else suspended
 
-    async def standings() -> Mapping[str, bool]:
-        return people
+    async def everybody() -> Everybody:
+        return Everybody(people, former)
 
-    return await compare_access(record, published, registry, standings)
+    return await compare_access(record, published, registry, everybody)
 
 
 async def _store(*held, store: FakeGrantStore | None = None) -> FakeGrantStore:
@@ -100,7 +101,7 @@ async def test_a_change_that_was_being_published_is_no_difference() -> None:
     now = (*HELD, allow(ID_A, Action.VIEW, S))
     published = await _store(*HELD, store=_Changing(now))
     found = await _compare(await _store(*now), published)
-    assert found.differing == 0 and published.asked == 5
+    assert found.differing == 0 and published.asked == 6
 
 
 async def test_a_listing_that_ends_meanwhile_hides_no_difference() -> None:
@@ -130,3 +131,31 @@ async def test_somebody_unknown_is_asked_about_too() -> None:
         await _store(allow(ANYONE, Action.SPEAK, R)), await _store(), {})
     # Nobody and somebody unknown: there is no one else.
     assert found.by[Action.SPEAK, ResourceKind.GROUP_ROOM].only_record_allows == 2
+
+
+async def test_what_the_grants_still_hold_of_a_former_id_is_found() -> None:
+    former = frozenset({"id-former"})
+    left = allow(Identity("id-former"), Action.MANAGE_ROOMS, S)
+    found = await _compare(await _store(*HELD), await _store(*HELD, left), former=former)
+    assert (found.people, found.former) == (2, 1)
+    differing = {key: one.only_published_allows for key, one in found.by.items() if one.differing}
+    # The server and its one room; nothing of the rooms that anyone may look at.
+    assert differing == {(Action.MANAGE_ROOMS, ResourceKind.SPACE): 1,
+                         (Action.MANAGE_ROOMS, ResourceKind.GROUP_ROOM): 1}
+    assert (await _compare(await _store(*HELD), await _store(*HELD), former=former)).differing == 0
+
+
+class _Mixing(FakeGrantStore):
+    """Gives everybody in one call the answer of the first who asks."""
+
+    async def ask(self, questions, registry):
+        first = {(one.action, one.resource): one for one in reversed(questions)}
+        return await super().ask([first[one.action, one.resource] for one in questions], registry)
+
+
+async def test_answers_that_go_to_the_wrong_one_of_several_are_found() -> None:
+    record = _Mixing()
+    await record.rebuild(TREE, HELD)
+    found = await _compare(record, await _store(*HELD))
+    assert {action for (action, _), one in found.by.items() if one.differing} == {
+        Action.SPEAK, Action.DIRECT}

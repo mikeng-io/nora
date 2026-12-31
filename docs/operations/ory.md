@@ -682,7 +682,7 @@ docker exec nora uv run --no-sync python -m nora access compare
 
 It asks both about every person, nobody and somebody unknown, on every resource, for every action, and prints how many
 answers were alike and how many were not, by action and kind of resource: numbers alone, never a name, an id or a
-room. It only reads. Twelve people and sixty rooms take a few seconds. What differs is asked again up to twice, three
+room. Of an id that was retired by a link it asks whether Keto still holds something. It only reads. Twelve people and sixty rooms take a few seconds. What differs is asked again up to twice, three
 seconds apart, so a change that is being published meanwhile is not counted.
 
 | it ends with | exit | what to do |
@@ -690,7 +690,7 @@ seconds apart, so a change that is being published meanwhile is not counted.
 | `no difference` | 0 | nothing |
 | `… differences` | 1 | `only record`: the record allows and Keto does not. `only grants`: Keto allows what the record does not. A line above it says how many narrowed people wait to be published; run it again once none does |
 | `what was answered is alike, but not everything was` | 2 | see the lines above it: a service gave no answer, or Nora has not listed a server's rooms within the last minute |
-| `nothing compared: …` | 2 | the reason stands there |
+| `nothing compared: …` | 2 | the reason stands there, or the kind of fault alone |
 
 ## Sources
 

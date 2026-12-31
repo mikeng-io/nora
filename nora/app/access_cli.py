@@ -10,12 +10,11 @@ import time
 from collections.abc import Callable
 
 from aiohttp import ClientSession
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.config import Config
 from nora.domain.resource_registry import DiscoveredRooms, PolicyRegistry
-from nora.infra.ory import KetoClient, OrySignInError
+from nora.infra.ory import KetoClient
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.resource_registry import StoredChannelDirectory
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -24,8 +23,8 @@ from nora.people import (
     KetoGrantStore,
     RecordGrantStore,
     compare_access,
+    everybody_on_record,
     ory_session,
-    suspended_on_record,
 )
 from nora.policy import PolicyError, load_policy
 
@@ -63,15 +62,14 @@ async def run_comparison(cfg: Config, url: str) -> int:
     except _UnreadError as exc:
         print(f"nothing compared: {exc}")
         return NOT_WHOLE
-    except (SQLAlchemyError, OSError, TimeoutError, OrySignInError) as exc:
-        # The reason itself may hold an address or a row.
-        print(f"nothing compared: a service did not answer ({type(exc).__name__})")
+    except Exception as exc:  # noqa: BLE001 — a traceback could show an address or a row
+        print(f"nothing compared: it could not be read ({type(exc).__name__})")
         return NOT_WHOLE
     finally:
         await engine.dispose()
     print("\n".join(_table(found)))
-    print(f"{found.people} people, nobody and somebody unknown; {found.resources} resources; "
-          f"{time.monotonic() - began:.0f} s")
+    print(f"{found.people} people, {found.former} former ids, nobody and somebody unknown; "
+          f"{found.resources} resources; {time.monotonic() - began:.0f} s")
     if blocks:
         print(f"{blocks} people whose access was narrowed and is not published yet: "
               "what differs may be theirs")
@@ -113,7 +111,7 @@ async def _compared(cfg: Config, engine: AsyncEngine) -> tuple[Comparison, int, 
             write_url="", timeout_seconds=managed.timeout_seconds, api_key=key))
         found = await compare_access(
             RecordGrantStore(engine), published, registry,
-            functools.partial(suspended_on_record, engine))
+            functools.partial(everybody_on_record, engine))
     return found, len(await SqlStatementRecord(engine).blocked_subjects()), whole
 
 

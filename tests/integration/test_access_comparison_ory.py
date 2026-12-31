@@ -13,6 +13,7 @@ from uuid import uuid4
 import aiohttp
 import pytest
 import sqlalchemy as sa
+from asyncpg import InterfaceError
 
 from nora.app import cli
 from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
@@ -51,6 +52,7 @@ pytestmark = pytest.mark.integration
 GUILD = "100000000000000777"
 CHANNELS = {f"10000000000000{n:04d}": f"channel-{n}" for n in range(40)}
 PEOPLE = [f"made-up-person-{n:02d}" for n in range(12)]
+FORMER = "made-up-former-id"
 UNIT = unit_address("family")
 ROOMS = [f"made-up-room-{n:02d}" for n in range(20)]
 POLICY = f"""\
@@ -102,14 +104,23 @@ class _Installation:
     keto: KetoClient
     capsys: pytest.CaptureFixture[str]
 
-    async def compare(self) -> tuple[int, str]:
+    async def compare(self, *, listed: bool = True) -> tuple[int, str]:
+        """With the server's channels just listed, as a running Nora does every few seconds, or
+        with a listing too old to go by: how long the test takes decides neither."""
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE resource_channel_listing SET listed_at = statement_timestamp()"
+                " - make_interval(hours => :old)"), {"old": 0 if listed else 1})
         parser = argparse.ArgumentParser()
         cli.add_subcommands(parser.add_subparsers(), argparse.ArgumentParser(add_help=False))
         args = parser.parse_args(["access", "compare"])
         code = await args.func(args)
         told = self.capsys.readouterr()
-        for secret in (*PEOPLE, *ROOMS, *CHANNELS, *CHANNELS.values(), GUILD, "family", "Family"):
+        for secret in (*PEOPLE, FORMER, *ROOMS, *CHANNELS, *CHANNELS.values(), GUILD, "family",
+                       "Family"):
             assert secret not in told.out + told.err
+        if not told.out.startswith("nothing compared"):
+            assert listed == ("not every server's rooms are listed now" not in told.out)
         return code, told.out
 
     async def all_that_stands(self) -> tuple[Any, ...]:
@@ -146,6 +157,8 @@ async def installed(
                 account=ManagedAccount(str(uuid4()), person, "signal", frozenset({
                     Identifier("signal", "uuid", f"made-up-line-{number}")}), AccountState.BOUND),
                 membership=None)).status is OutcomeStatus.COMPLETE
+        assert (await bindings.add_alias(former_id=FORMER, person_id=PEOPLE[0])
+                ).status is OutcomeStatus.COMPLETE
         assert (await record.change(add=_statements(), operation_id="made-up")
                 ).status is OutcomeStatus.COMPLETE
         async with aiohttp.ClientSession() as http:
@@ -164,9 +177,10 @@ async def test_an_installation_that_agrees_and_each_planted_difference(
     before = await installed.all_that_stands()
     code, told = await installed.compare()
     assert code == 0, told
-    assert "12 people, nobody and somebody unknown; " in told and "\nno difference\n" in told
+    assert "12 people, 1 former ids, nobody and somebody unknown; " in told
+    assert "\nno difference\n" in told
     # The instance, the unit, the server, sixty rooms, and one of their own for each somebody.
-    assert " 76 resources; " in told
+    assert " 77 resources; " in told
     assert float(told.split(" resources; ")[1].split(" s\n")[0]) < 60
     assert await installed.all_that_stands() == before  # it changed nothing
 
@@ -186,6 +200,13 @@ async def test_an_installation_that_agrees_and_each_planted_difference(
     assert _row(told, "view", "group_room")[-3:] == ["0", "1", "0"]
     assert (await installed.keto.patch_tuples(deletes=[stray])).status is OutcomeStatus.COMPLETE
 
+    # And one it was left with when somebody's id was retired.
+    left = RelationTuple("Unit", UNIT.key, "grant_view", subject_id=f"identity:{FORMER}")
+    assert (await installed.keto.patch_tuples(inserts=[left])).status is OutcomeStatus.COMPLETE
+    code, told = await installed.compare()
+    assert code == 1 and _row(told, "view", "unit")[-3:] == ["0", "1", "0"]
+    assert (await installed.keto.patch_tuples(deletes=[left])).status is OutcomeStatus.COMPLETE
+
     # What the record alone holds: a deny that was never published.
     unpublished = Statement(Identity(PEOPLE[0]), Action.DELEGATE, INSTANCE, Effect.DENY)
     assert (await SqlStatementRecord(installed.engine).change(
@@ -199,12 +220,8 @@ async def test_an_installation_that_agrees_and_each_planted_difference(
 async def test_what_could_not_be_asked_is_never_called_alike(
     installed: _Installation, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with installed.engine.begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE resource_channel_listing SET listed_at = now() - interval '1 hour'"))
-    code, told = await installed.compare()
-    assert code == 2 and "not every server's rooms are listed now" in told
-    assert "no difference" not in told
+    code, told = await installed.compare(listed=False)
+    assert code == 2 and "no difference" not in told
 
     managed = installed.cfg.identity.managed
     for changed, reason in (
@@ -223,7 +240,22 @@ async def test_what_could_not_be_asked_is_never_called_alike(
     monkeypatch.setattr(
         cli, "_database_url", lambda _: "postgresql+asyncpg://nora:nora@127.0.0.1:1/nora")
     code, told = await installed.compare()
-    assert code == 2 and "nothing compared: a service did not answer" in told
+    assert code == 2 and "nothing compared: it could not be read" in told
+
+
+@pytest.mark.parametrize("fault", [
+    InterfaceError(f"closed while it read {PEOPLE[0]}"), ValueError(f"{PEOPLE[0]!r} is no id"),
+    RuntimeError(ROOMS[0])], ids=lambda fault: type(fault).__name__)
+async def test_a_fault_tells_its_kind_and_no_value(
+    installed: _Installation, monkeypatch: pytest.MonkeyPatch, fault: Exception,
+) -> None:
+    async def _breaks(_engine: object) -> None:
+        raise fault
+
+    monkeypatch.setattr("nora.app.access_cli.everybody_on_record", _breaks)
+    code, told = await installed.compare()  # which looks for every name in what was printed
+    assert (code, told) == (
+        2, f"nothing compared: it could not be read ({type(fault).__name__})\n")
 
 
 def _row(told: str, action: str, kind: str) -> list[str]:
