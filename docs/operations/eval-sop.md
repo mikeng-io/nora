@@ -208,6 +208,24 @@ account. Agents sharing that account must leave approval to the operator.
    (`nora_eval_ckpt_story_...`) before a live plan of the same commit: a live trial
    refuses a state that was lived without a model.
 
+   People answer Nora where the story has a `replies.yaml`, a list of entries:
+
+   ```yaml
+   - id: r1                     # no event's id
+     room: table
+     words: [[rain, 落雨], [three, 三點]]  # her message holds one of each group
+     who: lou
+     after_minutes: 5           # at least 1
+     text: I will look
+     from: "2026-11-20T12:00:00+08:00"   # optional: she wrote it then or later
+     until: "2026-11-20T18:00:00+08:00"  # optional: and before this
+   ```
+
+   A word fits wherever its letters stand in her message, in capitals or not: `rain`
+   is in `train`. `from` and `until` are about the time of her message, not of the
+   reply. More than 50 replies in one part are an ERROR. The file is part of the
+   story's digest, so a change to it makes new states.
+
    Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
    privately for plan, template builds, and run. The plan records the authority's
    driver, host, port, and database. Keep that identity consistent for build and run.
@@ -275,8 +293,9 @@ account. Agents sharing that account must leave approval to the operator.
    only the earlier provenance fields.
 
    A trial on an invented story has its seconds per phase in its receipt row and on the
-   run's output. Its `story.lived` event holds what Nora wrote and where, her plans and
-   notes, and every reflection with its time.
+   run's output. Its `story.lived` event holds what Nora wrote and where, each reply with
+   its time and the message of hers that called it forth, her plans and notes, and every
+   reflection with its time.
 
    Keep prompts, response bodies, room content, restore inputs and credentials
    on the host. Share only approved summaries, counts and opaque references.

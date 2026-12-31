@@ -6,7 +6,8 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -26,9 +27,54 @@ _STAMPS = ("asserted_at", "recorded_at", "tombstoned_at", "claimed", "settled", 
 _WRITTEN = {"sent": MESSAGES, "plans": INTENTION, "notes": CLAIM}
 
 
+@dataclass(frozen=True, slots=True)
+class Called:
+    """A reply as the event it is, and the message of Nora's that calls it forth."""
+
+    event: Event
+    to_ms: int
+    to_text: str
+
+
+async def called_forth(
+    engine: AsyncEngine, story: Story, *, since_ms: int, until_ms: int,
+) -> tuple[Called, ...]:
+    """The replies due in `[since, until)` to what Nora really sent, by their times. The first
+    message that fits calls one forth, so one record always gives the same, each once."""
+    if not story.replies:
+        return ()
+    m = MESSAGES.c
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(m.platform, m.conversation_id, m.ts, m.body).where(
+            m.is_nora == 1, m.delivery_status == "sent", m.body.is_not(None),
+        ).order_by(m.ts, m.id))).all()
+    where = {address(story, room): room.key for room in story.rooms.values()}
+    due = []
+    for reply in story.replies:
+        fits = (row for row in rows
+                if where.get((row.platform, row.conversation_id)) == reply.room
+                and reply.answers(row.body, row.ts))
+        if (to := next(fits, None)) is not None:
+            due.append((int(to.ts) + reply.after_ms, reply, to))
+    taken = {(event.room, event.stamp_ms) for event in story.said}
+    called = []
+    for stamp, reply, to in sorted(due, key=lambda one: one[0]):
+        while (reply.room, stamp) in taken:  # as for two events of one second
+            stamp += 1
+        taken.add((reply.room, stamp))
+        called.append(Called(Event(
+            reply.id, datetime.fromtimestamp(stamp / 1000, UTC), "message", reply.who, stamp,
+            room=reply.room, text=reply.text), int(to.ts), to.body))
+    return tuple(sorted((one for one in called if since_ms <= one.event.stamp_ms < until_ms),
+                        key=lambda one: one.event.stamp_ms))
+
+
 async def require_as_played(engine: AsyncEngine, story: Story, until_ms: int) -> None:
-    """Nora has on record what was said before then: all of it, in order, each by who said it and
-    in those words, with the words of the voice messages and what the pictures show."""
+    """Nora has on record what was said before then: all of it and each reply that was due, in
+    order, each by who said it and in those words, with the words of the voice messages and what
+    the pictures show."""
+    replies = await called_forth(engine, story, since_ms=0, until_ms=until_ms)
+    said = (*story.said, *(one.event for one in replies))
     m, held = MESSAGES.c, MEDIA_OBJECTS.c
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(
@@ -38,7 +84,7 @@ async def require_as_played(engine: AsyncEngine, story: Story, until_ms: int) ->
             sa.select(held.sha256, held.title, held.description, held.content))}
     where = {room.key: address(story, room) for room in story.rooms.values()}
     played = sorted(((event.stamp_ms, *where[given(event.room)], event.who, event)
-                     for event in story.said if event.stamp_ms < until_ms),
+                     for event in said if event.stamp_ms < until_ms),
                     key=lambda one: one[:3])
     if [tuple(row)[:3] for row in rows] != [one[:3] for one in played]:
         raise EvidenceError("story: what Nora has on record is not what was played")

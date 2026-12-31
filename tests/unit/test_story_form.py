@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import json
 import tomllib
@@ -62,6 +63,12 @@ def test_loading_opens_nothing_that_was_written_for_us(monkeypatch, tmp_path):
     story = load_story(directory, outside=outside_bytes)
     assert set(opened) == {"story.yaml", "events.jsonl", "outside.yaml"}
     assert MARK not in repr(story)
+    assert story.replies == ()
+    # Its name from before a story could have replies: the states that were kept of it still fit.
+    parts = [(directory / name).read_bytes() for name in ("story.yaml", "events.jsonl",
+                                                          "outside.yaml")]
+    assert story.digest == hashlib.sha256(
+        b"".join(hashlib.sha256(part).digest() for part in parts)).hexdigest()
 
 
 @pytest.mark.parametrize(("change", "refusal"), [
@@ -116,6 +123,50 @@ def test_the_digest_covers_what_is_played_and_nothing_else(story, tmp_path):
     assert story(events=_set("m2", text="no")).digest != before
     (tmp_path / "pair" / "outside.yaml").write_text("[]")
     assert story().digest != before
+
+
+def _reply(**changes):
+    return {"id": "r1", "room": "table", "who": "lou", "words": [["rain", "落雨"]],
+            "after_minutes": 5, "text": "I will look"} | changes
+
+
+@pytest.mark.parametrize(("change", "refusal"), [
+    ({"case": "one"}, "entry 1: has the unknown case"),
+    ({"id": "m1"}, r"\(m1\): the id is used twice"),
+    ({"room": "hall"}, r"entry 1 \(r1\): 'hall' is not among the rooms"),
+    ({"room": "dm_lou", "who": "kai"}, "'kai' is not in dm_lou"),
+    ({"who": "nora"}, "'nora' is not in table"),
+    ({"words": ["rain"]}, "words: must be one or more groups"),
+    ({"words": []}, "words: must be one or more groups"),
+    ({"words": [[]]}, "words: must be one or more groups"),
+    ({"words": [[" "]]}, "words: must be words"),
+    ({"after_minutes": 0}, "after_minutes: must be a whole number of minutes"),
+    ({"after_minutes": 1.5}, "after_minutes: must be a whole number of minutes"),
+    ({"text": ""}, "text: must be words"),
+    ({"from": "2026-11-20T12:00:00Z"}, "from: must be a time with seconds"),
+    ({"from": "2026-11-20T12:00:00+08:00", "until": "2026-11-20T12:00:00+08:00"},
+     "until: must be after from"),
+])
+def test_a_reply_that_breaks_the_form_is_named(story, tmp_path, change, refusal):
+    (tmp_path / "pair" / "replies.yaml").write_text(yaml.safe_dump([_reply(**change)]))
+    with pytest.raises(StoryError, match=refusal):
+        story()
+
+
+def test_replies_are_part_of_what_is_played(story, tmp_path):
+    file, before = tmp_path / "pair" / "replies.yaml", story().digest
+    digests = set()
+    for told in ([_reply()], [_reply(after_minutes=6)]):
+        file.write_text(yaml.safe_dump(told))
+        assert [reply.id for reply in story().replies] == ["r1"]
+        digests.add(story().digest)
+    assert len(digests - {before}) == 2
+    file.write_text(yaml.safe_dump([_reply(), _reply()]))
+    with pytest.raises(StoryError, match="the id is used twice"):
+        story()
+    file.write_text("")
+    with pytest.raises(StoryError, match="must be a list of replies"):
+        story()
 
 
 def test_a_story_is_played_from_the_bytes_that_were_read_once(story, tmp_path):

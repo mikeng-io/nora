@@ -388,10 +388,11 @@ async def run_window(
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
     stop: Callable[[], bool] | None = None,
     on_the_way: Callable[[datetime], Awaitable[None]] | None = None, goes_on: bool = False,
+    nearer: Callable[[datetime], Awaitable[datetime]] | None = None,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller. `stop` is read
-    after every drain and raises `WindowStopped` with no wake in flight. `on_the_way` brings in what
-    happens up to each jump. The unit `goes_on` after `until`: `left_undone` tells what stays."""
+    """Advance `(since, until]` through the real wake poller. `stop`: read after each drain, raises
+    `WindowStopped`. `on_the_way`: brings in what happens up to each jump. `nearer`: an earlier end
+    by what she has done. The unit `goes_on` after the end: `left_undone` tells what stays."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     clock.begin_window(until)
@@ -433,6 +434,9 @@ async def run_window(
                     owner = "graph_stimulus_claim claimant=proactive state=claimed"
                     await asyncio.sleep(0.02)
                     continue
+                if nearer is not None and (end := await nearer(until)) < until:
+                    until = max(end, clock())
+                    last_tick = _last_poller_tick(since, until, tick_seconds)
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
