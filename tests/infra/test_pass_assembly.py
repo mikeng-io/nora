@@ -683,7 +683,7 @@ async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
         sa.event.remove(engine, "before_cursor_execute", capture)
     assert "claim:profile-about" in str(profiles[key].block())
     # Every share of the claims comes from one look at those edges.
-    assert sum("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql
+    assert sum("FROM edge JOIN claim" in sql and "nora_graph_revoked" in sql
                for sql in statements) == 1
 
 

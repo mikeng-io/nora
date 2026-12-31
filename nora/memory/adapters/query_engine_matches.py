@@ -489,23 +489,26 @@ async def _claims_about(
 ) -> dict[ClaimShare, list[str]]:
     """Each share's claims, the newest by turns, so no subject or part crowds out another."""
     c, e = CLAIM.c, EDGE.c
-    about = sa.select(e.src_id, e.dst_id, e.dst_id.in_(sa.select(ENTITY.c.id).where(
-        ENTITY.c.unit == read.unit, ENTITY.c.pointer_kind == "room",
-    )).label("of_room")).where(
-        e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
-        e.state == "live", graph_visible(EDGE), not_about_sighting(e),
-    ).distinct().subquery()
     shares = {part: share for share, (parts, _) in CLAIM_SHARES.items() for part in parts}
-    claim = sa.select(c.id, c.part, c.asserted_at).where(
-        c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
+    # Talks and trips are about somebody far more often than claims are, and whether a row was
+    # taken back is a query of its own: only what is chosen here is asked about.
+    chosen = sa.select(
+        e.id.label("edge"), e.unit, e.dst_id, c.id, c.part, c.asserted_at,
+    ).select_from(EDGE.join(CLAIM, sa.and_(c.unit == e.unit, c.id == e.src_id))).where(
+        e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about", e.state == "live",
+        not_about_sighting(e), c.state.in_(("live", "awaiting_weighing")),
         c.part.in_(tuple(shares)),
         # Only what is about a room says where its conversation stands, so only that is shown.
-        sa.or_(c.part != "situation", about.c.of_room),
+        sa.or_(c.part != "situation", e.dst_id.in_(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == read.unit, ENTITY.c.pointer_kind == "room"))),
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
-        graph_visible(CLAIM),
-    ).limit(1).lateral()
+    ).cte("chosen").prefix_with("MATERIALIZED")
+    claim = sa.select(chosen.c.id, chosen.c.part, chosen.c.asserted_at, chosen.c.dst_id).where(*(
+        ~sa.func.nora_graph_revoked(chosen.c.unit, chosen.c[key], table.name, chosen.c[key])
+        for table, key in ((EDGE, "edge"), (CLAIM, "id"))
+    )).distinct().subquery()
     turn = sa.func.row_number().over(
-        partition_by=(about.c.dst_id, claim.c.part),
+        partition_by=(claim.c.dst_id, claim.c.part),
         order_by=(claim.c.asserted_at.desc(), claim.c.id),
     )
     # A fact holds however old it is: it comes round twice as often as newer habits.
@@ -513,7 +516,7 @@ async def _claims_about(
     turns = sa.select(
         claim.c.id, claim.c.asserted_at, waits.label("turn"),
         sa.case(shares, value=claim.c.part).label("share"),
-    ).select_from(about.join(claim, sa.true())).subquery()
+    ).subquery()
     first = sa.select(
         turns.c.share, turns.c.id, turns.c.asserted_at, sa.func.min(turns.c.turn).label("turn"),
     ).group_by(turns.c.share, turns.c.id, turns.c.asserted_at).subquery()

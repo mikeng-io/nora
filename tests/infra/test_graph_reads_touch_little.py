@@ -13,10 +13,20 @@ import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.graph_revocations import GRAPH_RESTORE_REVOCATION
 from nora.memory.adapters.query_engine_holdings import range_rows
 from nora.memory.adapters.query_engine_ranges import newest_room_items
+from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.managed_member_access import claims_page
-from tests.infra.test_retrieval_scope import AT, PERSON, READ, UNIT, claim_values, write_edge
+from tests.infra.test_retrieval_scope import (
+    AT,
+    BOUNDS,
+    PERSON,
+    READ,
+    UNIT,
+    claim_values,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 ROOM = f"signal:{READ.conversation_id}"
@@ -90,6 +100,34 @@ async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_al
             conn, UNIT, (READ.conversation_id, "another-name"), AT - timedelta(days=365), AT, 3)
         assert [key for key, *_ in found] == ["template", "many-1", "many-2"]
     assert await _pages(scenario, *sent[0]) < 150
+
+
+async def test_what_is_known_of_somebody_is_found_without_every_talk_about_them(
+    scenario: Any, sent: list[tuple[str, Any]],
+) -> None:
+    await scenario.item("somebody")
+    for name in ("known", "edge-taken-back", "edge-gone", "taken-back"):
+        await scenario.graph.create(CLAIM, claim_values(
+            name, identities=[PERSON], exposure="external", origin_room=ROOM, part="fact"))
+        await write_edge(scenario, name, "somebody", "about")
+    async with scenario.engine.begin() as conn:
+        for kind, key in (("graph", "taken-back"), ("edge", "edge:about:edge-taken-back:somebody"),
+                          ("graph", "edge:about:edge-gone:somebody")):
+            await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+                unit=UNIT, key_kind=kind, key_value=key))
+        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+        await conn.execute(sa.text("""
+            INSERT INTO edge SELECT (jsonb_populate_record(NULL::edge, to_jsonb(e)
+                || jsonb_build_object('id', 'talk-' || n, 'src_id', 'talk-' || n))).*
+              FROM edge e, generate_series(1, 5000) n WHERE e.src_id = 'known'"""))
+        await conn.execute(sa.text("ANALYZE edge"))
+    sent.clear()
+    result = await scenario.service().retrieve(
+        READ, RetrievalAnchors(), BOUNDS, claim_subjects=("somebody",))
+    assert result.claims is not None
+    assert [row.graph_id for row in result.claims.rows] == ["known"]
+    (asked,) = [one for one in sent if "array_agg" in one[0] and "row_number" in one[0]]
+    assert await _pages(scenario, *asked) < 5000
 
 
 async def test_who_may_know_a_claim_is_asked_once_and_never_of_each(
