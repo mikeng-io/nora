@@ -137,9 +137,10 @@ async def test_profile_preserves_unavailable_and_partial_and_identifies_empty(sc
     assert profile(empty, anchor, {}).status == "nothing_found"
 
     await about(scenario, "untraversed-claim", anchor.graph_id)
-    partial = await anchored(scenario, anchor, bounds=replace(BOUNDS, depth=0))
-    assert partial.status == "partial"
-    selection = profile(partial, anchor, {})
+    full = await anchored(scenario, anchor, bounds=replace(BOUNDS, depth=0))
+    assert full.status == "ok"
+    # The claim about them is past the limit, so that there is none is not known.
+    selection = profile(full, anchor, {})
     assert (selection.status, selection.limits) == ("partial", ("depth",))
 
     missing = await anchored(scenario, anchor, room=ReadingRoom("signal", "absent-room"))

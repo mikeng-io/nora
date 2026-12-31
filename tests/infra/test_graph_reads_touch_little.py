@@ -160,7 +160,7 @@ async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
         async def open_rows(self, ids: tuple[str, ...], *, projection: str) -> Any:
             assert projection == "shape"
             opened.append(len(ids))
-            return Row(status="ok", cause=None, rows_withheld=False, values=[
+            return Row(status="ok", cause=None, stop=None, rows_withheld=False, values=[
                 Row(graph_id=key, unavailable=None, shown=int(key) >= hidden) for key in ids])
 
     async def _next(after: int | None, cap: int) -> list[int]:
@@ -173,8 +173,8 @@ async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
 
     hidden = 0
     assert (len((await _page()).values), opened) == (126, [151])
-    hidden = 900  # as many as before are still looked past before the page is said to be partial
+    hidden = 900  # as many as before are still looked past before the page is said to be cut
     page = await _page()
     assert (page.status, len(page.values)) == ("ok", 126)
     hidden = 4000
-    assert ((await _page()).status, sum(opened)) == ("partial", 151 + 4 * 251)
+    assert ((await _page()).reasons, sum(opened)) == (("range_candidates",), 151 + 4 * 251)

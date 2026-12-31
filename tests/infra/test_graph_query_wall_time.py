@@ -285,7 +285,7 @@ async def _time_recall_set(retrieval, queries, bounds):
         started = perf_counter()
         result = await time_retrieval_vector(retrieval, vector, bounds)
         elapsed.append(1000 * (perf_counter() - started))
-        assert result.ids and not result.outside_window, result
+        assert result.ids and "time_window" not in result.reasons, result
     return elapsed
 
 
@@ -562,7 +562,6 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
     assert "idx_graph_search_embedding_256" in read["indexes"], read
     assert read["temp_read"] == read["temp_written"] == 0, read
     if read["ids"] != ["fixture-guess:1"]:
-        assert read["status"] == "partial", read
         assert read["stop"] == {"operation": "vector", "bound": "candidates"}, read
 
 

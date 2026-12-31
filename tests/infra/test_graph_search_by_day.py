@@ -127,7 +127,7 @@ async def test_kinds_take_turns_and_a_list_that_was_cut_says_so(scenario):
     # Half for what she concluded, and the other half shared by what was said and what she did.
     assert Counter(key.split(":")[0] for _, key in listed["keys"]) == {
         "claim": 20, "deed": 10, "exchange": 10}
-    assert listed["status"] == "partial" and "more than is listed" in listed["note"]
+    assert listed["status"] == "ok" and "There is more than is shown (rows)" in listed["note"]
 
 
 async def test_a_window_of_more_than_one_read_scans_says_that_it_was_cut(scenario, monkeypatch):
@@ -137,7 +137,8 @@ async def test_a_window_of_more_than_one_read_scans_says_that_it_was_cut(scenari
     assert (await search(person=PERSON, **DAY))["status"] == "ok"
     for number in range(3):
         await scenario.claim(f"claim:{number}", identities=[OTHER])
-    assert (await search(**DAY))["status"] == "partial"
+    cut = await search(**DAY)
+    assert (cut["status"], cut["limit"]) == ("ok", "rows")
     # What is remembered of somebody else is no part of what was asked.
     assert (await search(person=PERSON, **DAY))["status"] == "ok"
 
@@ -199,7 +200,7 @@ async def test_a_list_goes_on_past_what_may_not_be_told_until_it_is_full(scenari
     listed = await specs(scenario)["graph_search"](**DAY)
     told = [number for number in range(90) if number not in hidden][:40]
     assert listed["keys"] == [["claim", f"claim:{number}"] for number in told]
-    assert listed["status"] == "partial" and "more than is listed" in listed["note"]
+    assert listed["status"] == "ok" and "There is more than is shown (rows)" in listed["note"]
 
 
 @pytest.mark.parametrize("asked", ({}, {"kind": "claim"}))
@@ -276,3 +277,17 @@ async def test_a_name_is_unavailable_while_who_is_in_the_rooms_cannot_be_read(
     search = specs(scenario, room_id=DM, scope=None)["graph_search"]
     refused = await search(person="Unknown person", **DAY)
     assert (refused["status"], refused["cause"]) == ("unavailable", "access_view_unavailable")
+
+
+async def test_a_scan_that_was_not_finished_and_more_than_fit_are_both_told(scenario, monkeypatch):
+    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    for index in range(3):
+        await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
+    for anchors in (RetrievalAnchors(kind="claim"),
+                    RetrievalAnchors(exact_terms=("generated repeated phrase",))):
+        found = await scenario.service().search(
+            READ, anchors, replace(BOUNDS, rows=1, depth=0, until=NOW), concerns=frozenset(),
+            as_of=None, already_shown=frozenset(), now=NOW)
+        assert len(found.rows) == 1
+        assert (found.status, found.limits, found.cause) == (
+            "partial", ("rows",), "exact_scan_unfinished"), anchors

@@ -6,9 +6,8 @@ GRAPH_TYPES: tuple[BlockType, ...] = (
     _t(
         "open_matters",
         "The plans, questions and ongoing matters of this unit that are still open, by name. "
-        "Something new about one of them belongs to it: open it with graph_read and revise it. "
-        "A partial list leaves some out.",
-        store="cognitive_graph.open_matters",
+        "Something new about one of them belongs to it: open it with graph_read and revise it.",
+        "limit", store="cognitive_graph.open_matters",
         id="handle for graph_read", sort="plan, question or ongoing",
         begins="when a plan begins", until="when it ends",
     ),

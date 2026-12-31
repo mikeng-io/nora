@@ -13,7 +13,6 @@ from nora.domain.ticks import due_tick_of_at
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.retrieval import (
     ReadingRoom,
-    RetrievalLimit,
     RetrievalResult,
     RetrievalStatus,
     RetrievedRow,
@@ -56,7 +55,7 @@ class Profile:
     name: str | None
     parts: tuple[tuple[ClaimPart, tuple[RetrievedRow, ...]], ...]
     status: RetrievalStatus
-    limits: tuple[RetrievalLimit, ...]
+    limits: tuple[str, ...]
     cause: str | None
 
 
@@ -158,7 +157,9 @@ def profile(result: RetrievalResult, entity: EntityAnchor, names: Mapping[str, s
                             key=lambda row: _order(row, items))))
         for part in _PROFILE_PARTS
     )
-    status = "nothing_found" if result.status == "ok" and not claims else result.status
+    status = result.status
+    if status == "ok" and not claims:
+        status = "partial" if result.limits else "nothing_found"
     return Profile(_profile_name(entity, rows, names), parts, status, result.limits, result.cause)
 
 
@@ -209,7 +210,7 @@ class Standing:
     settled: tuple[SettledIntention, ...]
     situation: tuple[Situation, ...]
     status: RetrievalStatus
-    limits: tuple[RetrievalLimit, ...]
+    limits: tuple[str, ...]
     cause: str | None
     deeds: tuple[RetrievedRow, ...] = ()
 

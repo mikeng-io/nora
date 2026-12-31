@@ -18,7 +18,6 @@ from nora.memory.adapters.graph_row_render import (
     render_related_rows,
     row_handles,
     when,
-    with_edge_note,
 )
 from nora.memory.adapters.matters import MATTERS_SHOWN, SUMMARY_CHARS, OpenMatter
 from nora.memory.app.act_scope import graph_handles
@@ -34,18 +33,16 @@ def _graph_block(
     result: RetrievalResult | Profile, body: str, *, name: str,
     attrs: tuple[tuple[str, str], ...] = (),
 ) -> ContextBlock:
-    if result.status == "unavailable":
+    status: str = result.status
+    if status == "unavailable":
         body = ""
-        attrs += (("status", "unavailable"),)
-    elif result.status == "partial":
-        rows = (result.rows if isinstance(result, RetrievalResult)
-                else (row for _, part in result.parts for row in part))
-        body = with_edge_note(body, rows)
-        attrs += (("status", "partial"),)
-        if result.limits:
-            attrs += (("limit", ", ".join(result.limits)),)
-    elif not body:
-        attrs += (("status", "empty"),)
+    elif status != "partial":
+        # That a block is empty is told only where there is no more than is shown.
+        status = "" if body or result.limits else "empty"
+    if status:
+        attrs += (("status", status),)
+    if result.limits:
+        attrs += (("limit", ", ".join(result.limits)),)
     if result.cause:
         attrs += (("cause", result.cause),)
     return ContextBlock(name=name, body=compose_body(body), attrs=attrs, when_empty="self_close")
@@ -126,7 +123,7 @@ class GraphPresentationBlocks:
         empty = not shown and result.status not in ("unavailable", "partial")
         return _graph_block(
             result, "\n".join(elements), name="profiles",
-            attrs=(("status", "empty"),) if empty and elements else (),
+            attrs=(("status", "empty"),) if empty and elements and not result.limits else (),
         ), tuple(shown)
 
     def matters_block(self, matters: Sequence[OpenMatter], *, read: bool) -> ContextBlock:
@@ -134,10 +131,10 @@ class GraphPresentationBlocks:
         them; none is shown."""
         told, cut = matters[:MATTERS_SHOWN], len(matters) > MATTERS_SHOWN
         handles = graph_handles({matter.id for matter in told})
-        status = "unavailable" if not read else "partial" if cut else "" if told else "empty"
+        status = "unavailable" if not read else "" if told else "empty"
         return ContextBlock(
             name="open_matters", when_empty="self_close",
-            attrs=(("status", status),) if status else (),
+            attrs=(("status", status),) if status else (("limit", "rows"),) if cut else (),
             body=compose_body(render_elements(
                 told, tag="matter",
                 attrs=lambda one, _: (

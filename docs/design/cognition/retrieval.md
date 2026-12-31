@@ -177,9 +177,9 @@ Declared bounds are ceilings, never targets: a read may stop short of them.
 
 Retrieval runs on the engine's cost and past-time rules
 ([query engine](query-engine.md#cost)): its anchors, candidates, revision
-hops, frontier edges, evidence rows, returned rows and time are its budget,
-and a step that stops at a bound before it has seen every matching row makes
-the read partial.
+hops, frontier edges, evidence rows, returned rows and time are its budget.
+A step that is full names its limit, and one out of time or hops what it did not read
+([more is not unread](query-engine.md#more-is-not-unread)).
 
 ## Rules
 
@@ -207,8 +207,7 @@ the read partial.
 - A claim is returned with the newest items about its subject recorded after
   it was asserted, inside the read's time window and bounded in total across
   the read, so a fresh direct statement beats stale understanding before
-  reflection has revised it. Newer items left unexamined mark the read
-  partial.
+  reflection has revised it. Newer items left unexamined are a limit of the read.
 - Raw location fixes are never indexed; presence events and computed episodes
   such as stays and trips are the read surface.
 - Structural edges support evidence lookup; a person is never a fan-out to
@@ -270,4 +269,4 @@ the read partial.
 - **Profiles, a room's situations, lessons and learned skills each have places of their
   own**, so many situations never push out what lasts. Within one kind the subjects and
   the parts of a claim take turns, a fact coming round twice as often because it holds
-  however old it is, and only the block whose claims did not all fit reports itself partial.
+  however old it is, and only the block whose claims did not all fit names that limit.

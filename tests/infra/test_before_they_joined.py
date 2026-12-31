@@ -3,7 +3,9 @@ that a room, a private chat and the pages answer alike. B is the one who joined;
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import pytest
@@ -13,13 +15,17 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import SAME_PERSON, AcquaintanceLink
 from nora.domain.api import ReadOutcome
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ACQUAINTANCE, PORTAL, ROW, Lineage, LineageEntry, LiveRoom
 from nora.domain.lineage import message as said_in
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
+from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.adapters.query_engine_search import lexical_ids
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.holdings import HOLDING_BUDGET, HoldingReads
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import (
     ReadingRoom,
@@ -234,6 +240,11 @@ async def test_a_row_nobody_could_look_at_is_left_out_and_said_to_be(world) -> N
         kept = await read.open_rows(("claim:note", "claim:plan"), projection="structure")
         said = await read.open_rows(("msg:any-other",), projection="structure")
         again = await read.open_rows(("claim:plan",), projection="structure")
+        fit = replace(BUDGET, anchors=1)
+    async with engine.open_audience(
+            THE_ROOM, frozenset(), GraphReadTime(datetime.now(UTC)), fit) as read:
+        full = await read.open_rows(("claim:note", "claim:plan"), projection="structure")
+    assert full.reasons == ("open_anchors", LINKS_UNREAD) and full.rows_withheld
     assert told.status == again.status == "ok", "another read of the same session is whole"
     for found, shown in ((kept, ["claim:plan"]), (said, [])):
         assert found.rows_withheld and found.cause == LINKS_UNREAD
@@ -331,3 +342,17 @@ async def test_what_a_promise_rests_on_is_closed_like_what_a_note_cites(world) -
     await edge(world, "intention:made", "exchange:any-other", "rests_on")
     await _link(world)
     assert await _told(world, THE_ROOM, {"exchange:any-other", "msg:any-other"}) == set()
+
+
+async def test_a_pass_that_could_not_look_who_somebody_is_says_so_at_once(world) -> None:
+    engine = _engine(world)
+    anchors = SqlPassAnchors(world.engine, engine._access.access, engine._access._lineage)
+    now = datetime.now(UTC)
+    changed = GraphStimulus(
+        UNIT, "new_item", "claim:plan", now, "claim", dependents=("claim:note",))
+    seeds = partial(anchors.build, declaration("wake"), WakeInput((changed,)),
+                    PassScope(THE_ROOM, UNIT), now)
+    assert (await seeds()).partial == ()
+    engine._access.access.acquaintance_links = _down
+    unsure = await seeds()
+    assert unsure.cause is None and unsure.partial == (LINKS_UNREAD,)

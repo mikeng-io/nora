@@ -29,6 +29,6 @@ class SqlMessageGraphIds:
             budget,
         ) as read:
             result = await read.message_keys(tuple(ids))
-        if result.status != "ok":
+        if not result.whole:
             raise RetrievalUnavailableError(result.cause or "message_anchor_bound")
         return {row.native_id: row.graph_id for row in result.values}

@@ -131,5 +131,5 @@ async def test_a_search_outside_reflection_is_cut_only_past_the_safe_length(scen
     assert ("rows_omitted" in found) is cut
     assert len(found["keys"]) + found.get("rows_omitted", 0) == 20
     if cut:
-        assert found["status"] == "partial"
+        assert found["status"] == "ok"
         assert f"{found['rows_omitted']} rows left out to fit" in found["note"]

@@ -139,7 +139,7 @@ class _Found:
 
 def _whole(result: GraphReadResult[T]) -> tuple[T, ...]:
     """What a step reached; one that failed or was stopped leaves the read unsettled."""
-    if result.status != "ok":
+    if not result.whole:
         raise Unsettled
     return result.values
 
@@ -187,9 +187,9 @@ async def _served(
     whole = True
     for part in _steps(steps, _CLIMBED):
         edges, _ = await read.edge_batch(tuple(part), ("serves", "rests_on"))
-        whole = whole and edges.status != "partial"
+        whole = whole and edges.stop is None
         links = [(row.edge.source, row.edge.target)
-                 for row in (edges.values if edges.status == "partial" else _whole(edges))
+                 for row in _whole(replace(edges, stop=None))
                  if row.edge is not None and row.edge.source in part]
         current = dict(_whole(await read.current(tuple(dict.fromkeys(t for _, t in links)))))
         for source, target in links:

@@ -215,13 +215,17 @@ async def test_a_bounded_history_scan_is_partial(persons):
     graph = _GraphRetrieval(_graph_result(
         "partial", hits=[{"who": "Tyler Cortez", "line": "收隊先，等陣覆你"}],
         coverage="partial", match_count=None, match_count_at_least=1,
+        limit="rows", cause="exact_scan_unfinished",
     ))
     tools, metrics, _ = _build(persons, graph=graph)
     result = await _call(tools["transcript_search"], words="收隊")
     assert result["status"] == "partial"
     assert result["coverage"] == "partial"
     assert result["match_count_at_least"] == 1
-    assert "reached its bound" in result["note"]
+    assert result["note"].startswith(
+        "There is more than is shown (rows). "
+        "Not all of this could be read (exact_scan_unfinished).")
+    assert "never that nobody said it" in result["note"]
     assert _statuses(metrics)["partial"] == 1.0
 
 

@@ -33,9 +33,9 @@ from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.matters import overdue
 from nora.memory.domain.presentations import OpenIntention
-from nora.memory.domain.query_engine import NEWER_ITEMS
+from nora.memory.domain.query_engine import NEWER_ITEMS, ending_note, told_apart
 from nora.memory.domain.registration import EPISODE_SOURCES
-from nora.memory.domain.retrieval import RetrievedRow, edge_cause
+from nora.memory.domain.retrieval import RetrievedRow, edge_causes
 from nora.memory.domain.row_header import (
     DO_NOT_SHARE,
     HOW,
@@ -445,14 +445,9 @@ def _edge(row: RetrievedRow, handles: Mapping[str, str]) -> str:
                      handles[row.content["dst_id"]])
 
 
-def partial_note(reasons: str) -> str:
-    return f"Graph read is partial: {reasons}."
-
-
 def with_edge_note(body: str, rows: Iterable[RetrievedRow]) -> str:
-    if body and (cause := edge_cause(rows)):
-        return f"{partial_note(cause)}\n{body}"
-    return body
+    note = body and ending_note(*told_apart(edge_causes(rows)))
+    return f"{note}\n{body}" if note else body
 
 
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:

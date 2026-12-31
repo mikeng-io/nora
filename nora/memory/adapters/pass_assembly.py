@@ -29,15 +29,19 @@ from nora.memory.domain.pass_inputs import (
     pass_query,
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
+from nora.memory.domain.query_engine import LINKS_UNREAD
 from nora.memory.domain.retrieval import (
     ACCESS_UNREAD,
+    DEEDS_UNREAD,
+    OCCURRENCES_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
+    SETTLED_UNREAD,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
-    edge_cause,
+    edge_causes,
 )
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -95,11 +99,7 @@ class PassAssembler:
                     result = replace(result, rows=tuple(
                         row for row in result.rows if row.graph_id in permitted
                     ))
-                    if result.status != "unavailable" and check.status == "partial":
-                        result = replace(
-                            result, status="partial",
-                            limits=tuple(dict.fromkeys((*result.limits, *check.limits))),
-                        )
+                    result = result.ended_by(*check.limits, check.cause)
         except (RetrievalUnavailableError, TimeoutError) as exc:
             cause = "graph_read_timeout" if isinstance(exc, TimeoutError) else str(exc)
             result = RetrievalResult("unavailable", bounds, cause=cause)
@@ -154,8 +154,7 @@ class PassAssembler:
         bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)
         seeds, result, claims, records = await self._read_pass(
             choice, data, scope, bounds, now, clock)
-        if seeds.partial is not None and result.status != "unavailable":
-            result = replace(result, status="partial", cause=result.cause or seeds.partial)
+        result = result.ended_by(*seeds.partial)
         if isinstance(data, WakeInput) and result.status != "unavailable":
             seed_pass_rooms(seeds.room_entities)
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
@@ -343,15 +342,19 @@ def _presentation_order(
         ))
         if seeds.whole_unit and result.status != "unavailable":
             # A wake reads its intentions apart from the walk: the walk's own limits say
-            # nothing about them, only whether that read was cut or a row did not come back.
-            shown_ids = {row.graph_id for row in result.rows}
-            cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)
-            cause = "standing_limit" if cut else edge_cause(standing.rows)
-            standing = replace(standing, status="partial" if cause else "ok", limits=(),
-                               cause=cause)
+            # nothing about them, nor does a talk or a thing it lost; only what they are shown with.
+            missing = not {row.graph_id for row in result.rows}.issuperset(seeds.standing)
+            standing = replace(standing, limits=(), cause=None).ended_by(
+                "standing_limit" if seeds.standing_cut else None,
+                *(("standing_unread", result.cause) if missing else (
+                    cause for cause in (
+                        SETTLED_UNREAD, DEEDS_UNREAD, OCCURRENCES_UNREAD, LINKS_UNREAD)
+                    if cause in (result.cause or ""))),
+                *edge_causes(standing.rows))
         situations = claims.of_share("situations")
-        if situations.status in ("partial", "unavailable") and result.status != "unavailable":
-            standing = replace(standing, status=situations.status, cause=situations.cause)
+        if situations.status == "unavailable" and result.status != "unavailable":
+            standing = replace(standing, status="unavailable", cause=situations.cause)
+        standing = standing.ended_by(*situations.limits, situations.cause)
         block, ids = builder.standing_block(
             standing, seeds.room_ref, seeds.room_entities,
             whole_unit=seeds.whole_unit,

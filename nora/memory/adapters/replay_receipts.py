@@ -109,7 +109,7 @@ class SqlReplayReceipts:
         opened = await operator.open_rows(
             tuple(item.graph_id for item in items), projection="structure"
         )
-        if opened.status != "ok":
+        if not opened.whole:
             raise RetrievalUnavailableError(opened.cause or "replay_candidate_bound")
         rows = {row.graph_id: row for row in opened.values}
         pending: dict[str, tuple[ReplayItem, str | None]] = {}
@@ -155,7 +155,7 @@ class SqlReplayReceipts:
                 budget,
             ) as audience:
                 visible = await audience.open_rows(tuple(ids), projection="structure")
-            if visible.status != "ok":
+            if not visible.whole:
                 raise RetrievalUnavailableError(visible.cause or "replay_audience_bound")
             admitted = {row.graph_id for row in visible.values if row.state == "live"}
             for graph_id in ids:

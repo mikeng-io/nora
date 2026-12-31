@@ -93,7 +93,7 @@ async def linked(
         rows, found = await read.edge_batch(batch, types)
         walk.links |= {row.graph_id: row.edge for row in walk.take(rows) if row.edge is not None}
         walk.ends |= found
-        if rows.status == "ok":
+        if rows.whole:
             walk.linked |= {key: walk.linked.get(key, frozenset()) | wanted for key in batch}
     links = [link for _, link in sorted(walk.links.items()) if link.type in wanted
              and (link.source in keys or link.target in keys)]

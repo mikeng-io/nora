@@ -95,7 +95,7 @@ async def _grounded(
         return []
     wanted = tuple(dict.fromkeys(key for id_, _, cited in rows for key in (id_, *cited)))
     result = await session.open_rows(wanted, projection="structure")
-    if result.status != "ok":
+    if not result.whole:
         raise RetrievalUnavailableError(result.cause or "learned_skills_unread")
     # A forgotten or deleted row proves nothing about who may read the skill.
     present = {
