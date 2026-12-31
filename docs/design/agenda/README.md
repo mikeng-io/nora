@@ -120,7 +120,8 @@ selects how the proactive pass is framed and how its words are rendered.
   scheduler.
 - **One path to speak.** Every kind reaches a room through the fire path and its
   guards. A new way for her to speak is a new kind through that path, never a new
-  send path beside it.
+  send path beside it. A group room says in its settings whether she may write first
+  there; a [direct room](../identity/direct-messages.md#when-nora-writes-first) takes only what was asked for in it.
 - **Kinds are dispatched by lookup.** An unregistered kind on a due delivery, or a
   payload missing what its kind requires, is a wiring fault. The delivery resolves
   to failed, is never left claimed, delivers nothing and counts as failed. It is never

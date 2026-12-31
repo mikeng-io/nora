@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.0.112](https://github.com/mikeng-io/nora/compare/v8.0.111...v8.0.112) (2026-12-31)
+
+
+### Features
+
+* **agenda:** bring a reminder asked for in the web chat to that chat ([046ba54](https://github.com/mikeng-io/nora/commit/046ba54608911b6f518c7e605e5db4de2d50e995))
+* **memory:** refuse a plan from a private chat that names another chat ([3c2b5bf](https://github.com/mikeng-io/nora/commit/3c2b5bf58353f3f9d55f4c2e620b23b985adf010))
+
+
+### Bug Fixes
+
+* **agenda:** end a private reminder at once without its permission ([0a00037](https://github.com/mikeng-io/nora/commit/0a00037024e3ab636e73d05abad708aa67ae88cf))
+* **agenda:** end a private reminder that waits a day for permission ([f8b0822](https://github.com/mikeng-io/nora/commit/f8b0822c6ebf0304c676652e361b43297adcc6fb))
+* **memory:** a refused plan tells nothing about chats the person cannot see ([edc9b23](https://github.com/mikeng-io/nora/commit/edc9b2323b4acd49310d680a7c01d641a29d5c80))
+* **memory:** say plainly that Nora cannot write in another chat later ([52be579](https://github.com/mikeng-io/nora/commit/52be579c63f03d2e0335a2cdd31efc2202c87175))
+
+## [8.0.111](https://github.com/mikeng-io/nora/compare/v8.0.110...v8.0.111) (2026-12-31)
+
+
+### Bug Fixes
+
+* **presence:** the web app is not told as down ([7d4f5e3](https://github.com/mikeng-io/nora/commit/7d4f5e3bc671318d3b3c2f8577cef93791cc67c6))
+
 ## [8.0.110](https://github.com/mikeng-io/nora/compare/v8.0.109...v8.0.110) (2026-12-31)
 
 

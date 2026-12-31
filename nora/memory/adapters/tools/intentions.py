@@ -12,6 +12,7 @@ from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.memory.adapters.tools.draft_offer import DRAFT_NOW, may_draft
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
 from nora.memory.adapters.tools.shared import repeats_note, what_is_left
@@ -67,8 +68,12 @@ _REFUSALS = {
     "private_words": "This repeats words you read here that are not the matter's own. "
         "The matter stays as it was. State only how it now stands, or tell them you could not "
         "change it.",
-    "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
-        "for when it comes up.",
+    "not_asked_here": "You write first in a private chat only for what its person asked you in "
+        "that chat. Keep it for when it comes up.",
+    "names_another_chat": "What you plan here arrives in this private chat only, and this names "
+        "another chat. If it is to be written there, do not plan it: tell the person now that "
+        "from here you cannot write there later, nor prepare a message for it. If it is a "
+        "reminder for this person themselves, state it again without the room.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
@@ -247,7 +252,8 @@ def _make_graph_commit(deps):
 
         Args:
             operations: Intention operations in order. Content says what you intend and
-                why. A person's awaited answer is the closing_evidence. Asked on portal to
+                why. A person's awaited answer is the closing_evidence. A new message planned
+                on portal arrives there only: never plan one for another chat. Asked on portal to
                 change a group's matter, cite that message and state the matter as it now
                 stands, without why or what else was said. owner is who does it, owed_to who
                 it is for: nora, an identity ID or a shown person's entity handle or full ID.
@@ -296,6 +302,9 @@ def _make_graph_commit(deps):
             operations, admission, metrics, "graph_commit", parse,
             now=getattr(deps, "now_fn", None), weekday=True,
         )
+        for op, entry in zip(operations, result["operations"], strict=True):
+            if entry.get("reason") == "names_another_chat" and await may_draft(deps, op):
+                entry["note"] = DRAFT_NOW
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
             and entry.get("status") == "admitted"

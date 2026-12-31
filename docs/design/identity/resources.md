@@ -81,7 +81,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 ## Added and discovered
 
 Units, spaces and rooms are **added** by somebody who manages rooms there: in the [control
-panel](../web/control-panel.md), on the command line or, for a room, [from inside
+panel](../web/control-panel.md), on the operator's command line at the host or, for a room, [from inside
 it](administration.md#registering-a-room). It is one operation wherever it is asked for, and it records who
 asked. A space's rooms can also be **discovered**: its platform adapter reports the channels the
 container holds, and each becomes a room of the space keyed by its channel id.

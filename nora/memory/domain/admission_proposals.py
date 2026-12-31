@@ -57,6 +57,12 @@ class PassContext:
         """The pass's room when it is a person's portal room."""
         return self.room if self.room and split_room(self.room)[0] == PORTAL else None
 
+    @property
+    def asker(self) -> str | None:
+        """Whom the pass answers in their portal room."""
+        return (split_room(self.portal_room)[1]
+                if self.portal_room and self.occasion == "called" else None)
+
     def provenance(self) -> dict[str, str]:
         return {
             "writer": self.writer, "occasion": self.occasion, "pass": self.pass_id,

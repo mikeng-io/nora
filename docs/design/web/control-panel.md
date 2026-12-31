@@ -23,8 +23,8 @@ action](../identity/access.md#the-access-model), and shows each of them the page
 the others.
 
 It holds no rule and no power of its own. What it shows are reads of [Nora's API](../api/README.md), and what it changes
-are operations of her [one management boundary](../identity/access.md#one-management-boundary), which the command line
-has as well. So neither can do what the other cannot.
+are operations of her [one management boundary](../identity/access.md#one-management-boundary), which the operator's
+command line on the private door shares at the host.
 
 ## The area
 

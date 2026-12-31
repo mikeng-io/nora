@@ -8,9 +8,10 @@ from typing import Protocol
 
 from nora.access import IdentityAccess
 from nora.app.loop_nudges import LoopNudges
+from nora.domain.lineage import PORTAL
 from nora.domain.models import ConversationTarget
 from nora.domain.work_nudges import WorkKind, send_nudge
-from nora.engagement.slot_keys import resolve_slot_room
+from nora.engagement.slot_keys import resolve_room
 from nora.engagement.slots import ConversationSlots
 from nora.memory import DueIntention, ProactiveClaim, Unfinished
 from nora.obs.metrics import Metrics
@@ -43,9 +44,12 @@ class ProactiveLanding:
 
     async def resolve(self, due: DueIntention) -> ConversationTarget | None:
         if due.origin_room is not None:
-            candidate = resolve_slot_room(self._policy.rooms(), due.origin_room, unit=due.unit)
+            candidate = resolve_room(self._policy, due.origin_room, unit=due.unit)
             if candidate is None:
                 return None
+            if candidate.platform == PORTAL:
+                holder = await self._access.direct_holder(PORTAL, candidate.primary_id)
+                return ConversationTarget(PORTAL, holder or candidate.primary_id, "dm")
             direct = not candidate.ids.isdisjoint(
                 await self._access.direct_addresses(candidate.platform),
             )

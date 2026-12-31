@@ -26,7 +26,7 @@ def build_proactive(
     turn = ProactiveFire(
         room, agent, assembler,
         claims, memory_wire.act_envelope(engine),
-        memory_wire.delivery_arbitration(engine, room.policy), clock, sending,
+        memory_wire.delivery_arbitration(engine, room.policy, room.access), clock, sending,
     )
     return ProactivePoller(
         claims, slots, ProactiveLanding(room.policy, room.access, room.adapters), turn,

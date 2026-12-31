@@ -2,6 +2,11 @@
 # What a machine of backend tests needs. No part uses another, so it waits only for the slowest.
 set -euo pipefail
 
+twice() {
+  # A registry drops a connection now and then, and one lost download held a release back.
+  "$@" || { echo "once more: $*"; sleep 5; "$@"; }
+}
+
 drawing() {
   # Ubuntu's server is slow now and then, so only the machine whose tests draw a chart asks it.
   local found=0
@@ -18,7 +23,7 @@ media() {
   # A static build of the release Debian ships in our images; .github/ci-images.txt pins its bytes.
   local image container tool
   image="$(python3 -m scripts.ci_images ref mwader/static-ffmpeg:7.1.1)"
-  docker pull --quiet "$image"
+  twice docker pull --quiet "$image"
   container="$(docker create "$image")"
   for tool in ffmpeg ffprobe; do
     sudo docker cp "$container:/$tool" "/usr/local/bin/$tool"
@@ -33,14 +38,17 @@ browser() {
 }
 
 ory() {
-  docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
+  local compose=(docker compose -p nora-ory-contract -f deploy/ory/compose.yaml)
+  twice "${compose[@]}" pull --quiet
+  "${compose[@]}" up -d --wait --wait-timeout 90
 }
 
 images() {
   # Nearly every machine needs them. Fetched here, a lost download is not a red test.
   local image
   for image in $(grep -oE '^(pgvector|rustfs)/[^@]+' .github/ci-images.txt); do
-    docker pull --quiet "$(python3 -m scripts.ci_images ref "$image")"
+    image="$(python3 -m scripts.ci_images ref "$image")"
+    twice docker pull --quiet "$image"
   done
 }
 
@@ -48,7 +56,7 @@ names=(drawing browser ory media images)
 pids=()
 for name in "${names[@]}"; do
   # Each line is printed as it comes, so a part that hangs still shows how far it got.
-  bash -euo pipefail -c "$(declare -f "$name"); $name" 2>&1 | sed -u "s/^/$name | /" &
+  bash -euo pipefail -c "$(declare -f twice "$name"); $name" 2>&1 | sed -u "s/^/$name | /" &
   pids+=("$!")
 done
 

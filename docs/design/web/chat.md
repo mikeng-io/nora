@@ -30,7 +30,7 @@ appears in it, and nothing said in it is sent there.
   as any other, and takes the room's one turn slot.
 - **It is said on Nora's own surface.** No platform stands between, so Nora states what
   a platform would. The surface is her API, one for every client of it: a message from
-  the [command line](../api/callers.md#the-command-line) is said there too. There is no
+  the [command line](../api/clients.md#the-command-line) is said there too. There is no
   account to resolve or link. The sender is the signed-in person and the room is their
   portal room; Nora stamps both, and neither is taken from the request. The message's
   handle on this surface is its operation's identity, so sending it twice records it

@@ -180,8 +180,10 @@ def tool_specs(deps):
     return _build(deps)
 
 
-def delivery_arbitration(engine: AsyncEngine, policy: Policy) -> DeliveryArbitration:
-    return DeliveryArbitration(SqlDeliveryHistory(engine), policy)
+def delivery_arbitration(
+    engine: AsyncEngine, policy: Policy, access: IdentityAccess,
+) -> DeliveryArbitration:
+    return DeliveryArbitration(SqlDeliveryHistory(engine), policy, access)
 
 
 def act_envelope(

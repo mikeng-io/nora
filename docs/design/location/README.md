@@ -58,7 +58,7 @@ writes one thing: a place a person [saves](#place-resolution). People's position
 
 The read behind the portal's [map](../web/map.md) is the one exception to names-only and
 episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made for one
-signed-in viewer rather than a room. No [MCP client](../api/callers.md#mcp) can call it, and
+signed-in viewer rather than a room. No [MCP client](../api/clients.md#mcp) can call it, and
 Nora only for the viewer themself, in [their own web chat](#position-reads). For each person [that viewer may see](../web/map.md#who-sees-whom)
 it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records),
 with the place it is at and since when, and the [saved places](#place-resolution) that viewer may

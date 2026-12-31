@@ -232,7 +232,9 @@ revoked caller learns nothing from a connection it already held.
   told of as *access changed*, once when it is lost and once when it is back, and the others go
   on. A connection of which no part answers is refused or closed; one that carries what the
   caller alone reads, which asks nothing about access, stays open while access is away.
-- A connection whose own session, client sign-in or MCP grant ends is closed.
+- `/v1/changes` is closed to [MCP clients](clients.md#mcp). The door supports live changes for
+  browser sessions and person client sign-ins, and the portal subscribes today; a connection
+  whose own session or client sign-in ends is closed.
 
 ## What a request may cost
 
@@ -261,10 +263,14 @@ caller ignores what it does not know. The contract document is generated from th
 a process serves, never written by hand.
 
 - It is an OpenAPI document that any common tool can read: each route says in a sentence what
-  it is for and how its caller signs in. The public part names the portal's address alone.
+  it is for and how its caller signs in. The public part names the portal's address alone, and
+  for an [MCP client](clients.md#mcp) the public door serves only the filtered document opened
+  to MCP and its grant.
 - What OpenAPI has no word for is said on each route in a field that begins with `x-nora-`: the
-  contract, the collection, the operation kinds and those *unsupported*, who may call it, what sort
-  of route it is and the outcomes it may have. A Python server's shared types write them (`web/`);
-  one in another language writes the same. A kind bound to a run has a required field `run`.
+  contract, the collection, the operation kinds and those *unsupported*, who may call it,
+  whether a kind needs [fresh proof](../web/sign-in.md#fresh-proof), whether a route, field or
+  kind is opened to MCP, what sort of route it is and the outcomes it may have. A Python
+  server's shared types write them (`web/`); one in another language writes the same. A kind
+  bound to a run has a required field `run`.
 - The portal shows that part as a page to whoever is signed in. The page loads nothing from
   elsewhere, and trying a route there is a request like any other, with that person's rights.

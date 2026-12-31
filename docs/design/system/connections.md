@@ -19,7 +19,7 @@ links:
 
 A **connection** is one outside service that an instance uses under one account. Without any, Nora runs and is
 connected to nothing. Each is made, paused and ended while she runs, from the
-[control panel](../web/control-panel.md) or the command line, and no other notices.
+[control panel](../web/control-panel.md) or the operator's command line at the host, and no other notices.
 
 ## How one stands
 
@@ -83,17 +83,18 @@ A credential goes in and never comes out: no read, page, command, log or export 
 exception is the process that uses it, which is handed its own. What is told is that there is one, since when and by whom.
 
 ```
-page or command line ─► public door ─► seals it at once ─► database, sealed
-                        (cannot open it)                        │
-service ◄── the process that uses it ◄── main process opens it ◄┘◄── master key
+page ──────────────────────► public door (cannot open) ─┐
+                                                        ├─► seals at once ─► database, sealed
+operator CLI (at the host) ─► private door ─────────────┘                       │
+service ◄── the process that uses it ◄──────────────────── main process opens ◄─┘◄── master key
 ```
 
 - **Each has a key of its own**, and the **master key** locks those keys, so changing the master key enters no
   credential anew. The parts are a maintained library's; Nora invents no cryptography.
 - **A sealed value is bound to its place**: to the instance, the service, the name and the version it was given for. Moved
   elsewhere it does not open. Each instance has a master key of its own.
-- **The door seals and cannot open.** It holds only the public half of a key, and it has a database user of its own that may add
-  a credential and not read one. The main process and each bridge have theirs.
+- **The public door seals and cannot open.** It holds only the public half of a key, and it has a database user of its own that may add
+  a credential and not read one. The private-door path seals a submitted credential before anything is stored, logged or traced. The main process and each bridge have theirs.
 - **The main process alone opens one**, for the process that uses it and for no other. That process, such as a bridge, the
   position collector or the [call host](../voice/live-call.md#parts), asks for its own on the private door when it starts and now and then while it waits, and is told when it
   changed or was paused. It keeps it in memory alone.
@@ -109,7 +110,8 @@ service ◄── the process that uses it ◄── main process opens it ◄�
   when and how it ended. The record belongs to a database user that no running process
   uses, and the others can add to it and change nothing.
 - **Who may** is [manage credentials](../identity/access.md#the-access-model) on the instance, with [fresh
-  proof](../web/sign-in.md#fresh-proof) by a passkey or a second factor. It is apart from managing settings, so
+  proof](../web/sign-in.md#fresh-proof) by a passkey or a second factor, or the operator at the host on
+  the private door, recorded as the actor. It is apart from managing settings, so
   whoever chooses a model cannot replace a bot.
 - **On the command line it is read from standard input**, never from an argument, which others on the host
   could see. Any password manager can feed it, and Nora knows none.
@@ -155,7 +157,7 @@ answer without a shell.
   she says in the web app that she cannot answer yet.
 - **A second model checks what she learns**, and never the one she thinks with. It is named at the host. It stands among
   the steps until it has answered a check, for until then nothing that has to be checked is kept.
-- **The command line does the same steps**, each the same operation. At the host it uses the operator's credential;
+- **At the host, the operator's command line does the same steps** on the private door, each the same operation;
   the first person is then registered with a set-up link as here, because a passkey is made in a browser.
 - **Nothing is allowed before.** Until a statement allows it nobody is answered, wherever she is added.
 
