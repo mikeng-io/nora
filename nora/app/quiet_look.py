@@ -21,19 +21,15 @@ from nora.policy import Policy
 class QuietLooks:
     """Wired only while the switch is on. `seconds`: how long a room is quiet before a look."""
 
-    def __init__(
-        self, engine: AsyncEngine, policy: Policy, seconds: float,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    ) -> None:
+    def __init__(self, engine: AsyncEngine, policy: Policy, seconds: float) -> None:
         self._engine, self._policy, self._quiet = engine, policy, timedelta(seconds=seconds)
-        self._now = now  # the queue's own time, which its rows are due by
 
     def owed(self, message: NormalizedMessage, decision: EngageDecision) -> datetime | None:
         """When a look at what was just said is due; None where Nora may not speak unasked."""
         if (not decision.ambient or message.conversation_type != "group" or message.voice
                 or message.edit_of is not None or not self._may_speak(message)):
             return None
-        return self._now() + self._quiet
+        return datetime.now(UTC) + self._quiet
 
     def _may_speak(self, message: NormalizedMessage) -> bool:
         return self._policy.proactive_allowed(
