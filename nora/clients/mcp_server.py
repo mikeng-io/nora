@@ -53,6 +53,14 @@ _INSTRUCTIONS = (
 _ASK_AGAIN = "not known to have ended; the same call with this operation_id as id asks again"
 
 
+def _own_version() -> str:
+    """The version of the distribution this module came in: Nora's own, or `nora-cli` alone."""
+    try:
+        return metadata.version("nora")
+    except metadata.PackageNotFoundError:
+        return metadata.version("nora-cli")
+
+
 class _ProtocolError(Exception):
     """A request that is answered with an error of JSON-RPC."""
 
@@ -183,7 +191,7 @@ class McpServer:
             raise _ProtocolError(_INVALID_PARAMS, "protocolVersion must be text")
         return {"protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "nora", "version": metadata.version("nora")},
+                "serverInfo": {"name": "nora", "version": _own_version()},
                 "instructions": _INSTRUCTIONS}
 
     def _tools(self, *, again: bool = False) -> dict[str, Tool]:

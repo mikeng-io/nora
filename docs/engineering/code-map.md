@@ -52,7 +52,9 @@ and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are 
 to move.
 
 Outside `nora/`: the portal in `portal/`, a static app ([ADR 0044](../adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md));
-and the services in `deploy/`.
+the services in `deploy/`; and the distribution `nora-cli` in `packages/nora-cli/`, the `nora`
+command where Nora is not installed. Its build takes `nora/clients/` and `nora/host_cli/` from here, so
+no copy of them is kept.
 
 `tests/test_architecture_doc.py` keeps this map connected to the tree in one direction: every
 package and top-level module under `nora/` appears here. A name this map lists that no longer

@@ -1,0 +1,171 @@
+# The command line `nora-cli` of a published release: to PyPI, then to the Homebrew tap. It stands
+# apart from the images, so neither holds the other back. PyPI trusts this file's name and the
+# environment `pypi` instead of a token.
+name: publish-cli
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, such as v8.0.125
+        required: true
+        type: string
+      dry_run:
+        description: Build and try it, and publish nothing
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: publish-cli
+  cancel-in-progress: false
+  # Every release waits in line. By default a later one cancels the one that waits.
+  queue: max
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'mikeng-io/nora' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (!github.event.release.draft && !github.event.release.prerelease &&
+        startsWith(github.event.release.tag_name, 'v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Take only a published stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo '::error::The tag is not of the form vX.Y.Z.'
+            exit 1
+          }
+          state=$(gh release view "$TAG" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')
+          test "$state" = 'false false' || {
+            echo "::error::$TAG is a draft or a pre-release."
+            exit 1
+          }
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ steps.release.outputs.version }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.4'
+          python-version: '3.12'
+          enable-cache: false
+      - name: Build both files, and try each in an environment of its own outside the repository
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: python3 scripts/build_nora_cli.py --out "$RUNNER_TEMP/dist" --version "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nora-cli
+          path: ${{ runner.temp }}/dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-pypi:
+    needs: build
+    if: >-
+      github.event_name == 'release' ||
+      (!inputs.dry_run && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/nora-cli/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nora-cli
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          # A second run of a release goes on to the tap. PyPI never takes other bytes for a file.
+          skip-existing: true
+
+  update-homebrew-tap:
+    needs: [build, publish-pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ needs.build.outputs.version }}
+          persist-credentials: false
+      - name: Write the formula from what PyPI says it published
+        run: |
+          set -euo pipefail
+          # PyPI may take minutes to tell of a new release.
+          curl --fail --silent --show-error --location --retry 20 --retry-delay 15 \
+            --retry-all-errors --output "$RUNNER_TEMP/pypi.json" \
+            "https://pypi.org/pypi/nora-cli/$VERSION/json"
+          python3 scripts/render_homebrew_formula.py --version "$VERSION" \
+            --pypi-json "$RUNNER_TEMP/pypi.json" --out "$RUNNER_TEMP/Formula/nora.rb"
+          ruby -c "$RUNNER_TEMP/Formula/nora.rb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/Formula/nora.rb
+          retention-days: 30
+          if-no-files-found: error
+      - name: See whether the tap takes it
+        id: tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_TOKEN" != true ]; then
+            echo '::notice::HOMEBREW_TAP_TOKEN is not set, so the Homebrew tap stays as it is. The formula is in the artifact homebrew-formula.'
+            exit 0
+          fi
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [ "$latest" != "v$VERSION" ]; then
+            echo "::notice::$latest is the newest release, so the tap does not go to v$VERSION."
+            exit 0
+          fi
+          echo 'update=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.tap.outputs.update == 'true'
+        with:
+          repository: mikeng-io/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Put the formula into the tap
+        if: steps.tap.outputs.update == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p tap/Formula
+          cp "$RUNNER_TEMP/Formula/nora.rb" tap/Formula/nora.rb
+          cd tap
+          git add Formula/nora.rb
+          if git diff --cached --quiet; then
+            echo "::notice::The tap has nora $VERSION already."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "nora $VERSION"
+          git push
