@@ -227,7 +227,7 @@ test("the walk opens every route of the router and every page of the control pan
 /* addresses */
 
 /** The places that are no collection, and the collections: a plural noun, or one that has no plural. A new one is added here on purpose. */
-const PLACES = ["/", "/sign-in", "/sign-in/issuer/$step", "/approve", "/set-up", "/privacy", "/terms", "/circle", "/graph", "/pictures", "/nora", "/music", "/you", "/settings", "/api", "/status", "/health", "/panel", "/$"];
+const PLACES = ["/", "/sign-in", "/sign-in/issuer/$step", "/set-up", "/privacy", "/terms", "/circle", "/graph", "/pictures", "/nora", "/music", "/you", "/settings", "/api", "/status", "/health", "/panel", "/$"];
 const COLLECTIONS = ["threads", "people", "rooms", "documents", "files"];
 const PANEL = ["overview", "people", "rooms", "connections", "behaviour", "audit-log", "usage", "prices", "health", "instance", "set-up"];
 

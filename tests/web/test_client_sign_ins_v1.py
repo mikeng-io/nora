@@ -60,8 +60,9 @@ class HydraAnswers:
 
     def approve(self, sign_in: str, subject: str, *, kinds: Any = "all",
                 name: str = "nora command line", at: str = "2026-12-20T10:00:00.123456789Z",
-                ended: int = 0, mark: Any = None) -> str:
-        approval = ({"sign_in": sign_in, "name": name, "ended": ended, "kinds": kinds}
+                ended: int = 0, client_class: str = "command_line", mark: Any = None) -> str:
+        approval = ({"sign_in": sign_in, "name": name, "ended": ended, "kinds": kinds,
+                     "client_class": client_class}
                     if mark is None else mark)
         self.consents.append({
             "consent_request_id": sign_in, "handled_at": at,
@@ -226,7 +227,8 @@ async def test_a_consent_nora_did_not_record_is_no_client_sign_in_and_one_misrea
     assert body["outcome"] == "ok" and body["payload"]["items"] == []
     assert (await world.get(SIGN_INS, token))[0] == 401
     world.hydra.approve("another", "alice", mark={
-        "sign_in": "not-this-one", "name": "", "ended": 0, "kinds": "all"})
+        "sign_in": "not-this-one", "name": "", "ended": 0, "kinds": "all",
+        "client_class": "command_line"})
     assert (await world.get(SIGN_INS, ALICE))[0] == 503
 
 
@@ -297,14 +299,39 @@ async def test_a_client_submits_only_the_kinds_its_approval_names(world: _World)
 @pytest.mark.parametrize("mark", [
     {"kinds": None}, {"kinds": [1]}, {"sign_in": ""}, {"sign_in": None}, {"name": None},
     {"ended": None}, {"ended": "0"}, {"ended": False},
+    {"client_class": None}, {"client_class": "browser"}, {"client_class": ["mcp"]},
+    {"client_class": "mcp"},  # which never has every kind of the person's
 ])
 async def test_an_approval_that_does_not_say_all_of_what_was_approved_lets_nobody_in(
     world: _World, mark: dict[str, Any],
 ) -> None:
-    whole = {"sign_in": "one", "name": "n", "ended": 0, "kinds": "all"}
+    whole = {"sign_in": "one", "name": "n", "ended": 0, "kinds": "all",
+             "client_class": "command_line"}
     assert (await world.get(SESSIONS, world.hydra.approve("one", "alice", mark=whole)))[0] == 200
     world.hydra.consents.clear()
     token = world.hydra.approve("one", "alice", mark={**whole, **mark})
+    assert (await world.get(SESSIONS, token))[0] == 401
+    world.hydra.consents.clear()
+    old = {name: said for name, said in whole.items() if name != "client_class"}
+    assert (await world.get(SESSIONS, world.hydra.approve("one", "alice", mark=old)))[0] == 401
+
+
+async def test_an_mcp_clients_token_reaches_nothing_that_is_not_opened_to_it(
+    world: _World,
+) -> None:
+    _, contract = await world.get("/v1/contract", ALICE)
+    token = world.hydra.approve("model", "alice", kinds=["management.end_session"],
+                                client_class="mcp")
+    paths = [path for path, methods in contract["paths"].items() if "get" in methods]
+    assert {"/v1/contract", SIGN_INS, SESSIONS, "/v1/changes"} <= set(paths)
+    for path in paths:
+        assert await world.get(path.replace("{", "").replace("}", ""), token) == (
+            404, {"error": "not_found"}), path
+    assert await world.end(token, "model") == (404, {"error": "not_found"})
+    assert world.hydra.ends == []
+    # The person sees it among theirs and ends it, and then it is nobody.
+    assert [i["id"] for i in (await world.get(SIGN_INS, ALICE))[1]["payload"]["items"]] == ["model"]
+    assert (await world.end(ALICE, "model"))[1]["outcome"] == "complete"
     assert (await world.get(SESSIONS, token))[0] == 401
 
 

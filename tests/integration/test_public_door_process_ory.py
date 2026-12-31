@@ -21,15 +21,32 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+)
 from nora.domain.changes import media_changed
 from nora.domain.identity import Identifier
-from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    OutcomeStatus,
+    PersonLifecycle,
+)
 from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaBlob, media_json
 from nora.infra.ory import KratosClient, KratosProviderClient
 from nora.infra.sql import engine as engine_module
+from nora.infra.sql.audit_log_reads import SqlAuditReads, Viewer
 from nora.infra.sql.changes import LISTENER_NAME, publish
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOCIAL_ITEM
@@ -475,6 +492,34 @@ async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(
     assert [s for s in secrets if s in logged] == []
 
 
+async def _allow_a_client(world: Any, hydra: Any) -> str:
+    """The person allows a command line in the browser; its id at the issuer."""
+    # That module takes `paused` from here.
+    from tests.integration.test_client_sign_in_ory import DEVICE_GRANT, _Browser
+
+    # Whoever manages needs a proof they set up, which this person has not.
+    room = ResourceAddress(ResourceKind.GROUP_ROOM, f"{ROOM[0]}/{ROOM[1]}")
+    managed = world.process.parts.shared.managed
+    assert (await managed.statements.change(operation_id="generated-release", release=(
+        Statement(Identity(world.person), Action.MANAGE_GRANTS, room, Effect.ALLOW, authored()),
+    ))).status is OutcomeStatus.COMPLETE
+
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as http:
+        browser = _Browser(http, world.base, world.token)
+        async with http.post(f"{hydra.public_url}/oauth2/register", json={
+                "grant_types": [DEVICE_GRANT], "token_endpoint_auth_method": "none",
+                "scope": "offline_access", "audience": ["https://nora.example"]}) as resp:
+            client: str = (await resp.json())["client_id"]
+        async with http.post(f"{hydra.public_url}/oauth2/device/auth", data={
+                "client_id": client, "audience": "https://nora.example"}) as resp:
+            flow = await resp.json()
+        consent = await browser.to_consent(flow["verification_uri"], flow["user_code"])
+        status, said = await browser.post(
+            "decision", {"challenge": consent, "client_id": client, "approve": True})
+        assert status == 200, said
+    return client
+
+
 async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_without_it(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -493,6 +538,7 @@ async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_witho
             client = {"Authorization": "Bearer ory_at_invented"}
             assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "ok"
             assert (await world.get(listed, headers=client))[0] == 401
+            allowed = await _allow_a_client(world, hydra)
             # An ending is told on the door's own stream, as the door is built.
             async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
                 assert stream.status == 200
@@ -506,3 +552,13 @@ async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_witho
             assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "unavailable"
             assert (await world.get("/v1/management/sessions", headers=world.headers))[0] == 200
             await until_ready(world.process)
+    # What was still to be entered in the audit log was, before the door let go of its pool.
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
+    try:
+        reads = SqlAuditReads(engine)
+        seen = await reads.logged_entries(Viewer(person=world.person), limit=9)
+        assert [(e.kind, e.actor, e.targets) for e in seen] == [
+            ("sign_in.client_approved", "person", (allowed,))]
+        assert await reads.logged_entries(Viewer(instance=True), limit=9) == []
+    finally:
+        await engine.dispose()

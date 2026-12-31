@@ -18,6 +18,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import EngagementRequest
 from nora.engagement.stages.indicate import ACK, GAVE_UP
+from nora.people import marked_in_the_portal
 from nora.platform.bridge.rehydrate import message_from_dict
 
 log = logging.getLogger("nora.app.turn_access")
@@ -90,11 +91,14 @@ def closing(ledger: list[dict[str, Any]], *, may: bool = True) -> tuple[bool, bo
 
 def request_of(work: Any) -> EngagementRequest:
     payload = work.payload
+    message = message_from_dict(payload["message"])
     return EngagementRequest(
-        message=message_from_dict(payload["message"]),
+        message=message,
         decision=_decision_from_dict(payload["decision"]), tag_id=payload["tag_id"],
-        # Older work rows default to an ordinary tag.
-        occasion=payload.get("occasion", "tag"), message_row_id=payload.get("message_row_id"))
+        # Older work rows default to an ordinary tag. What administers is told here and not by the
+        # door that took the message, so that no model ever reads it.
+        occasion="room_command" if marked_in_the_portal(message)
+        else payload.get("occasion", "tag"), message_row_id=payload.get("message_row_id"))
 
 
 async def end_mark(runner: Any, work: Any) -> None:

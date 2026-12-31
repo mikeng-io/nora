@@ -149,6 +149,7 @@
  "narrowed otherwise": [
   "infra/sql/activity.py:SqlActivityStore.record",
   "infra/sql/aggregate_crossings.py:SqlAggregateCrossings.publish_crossings",
+  "infra/sql/audit_log_reads.py:_seen",
   "infra/sql/mobility.py:SqlMobilityStore.corridors_for_subject",
   "infra/sql/mobility.py:SqlMobilityStore.fixes_by_id",
   "infra/sql/mobility.py:SqlMobilityStore.fixes_since",

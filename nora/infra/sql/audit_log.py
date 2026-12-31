@@ -25,6 +25,7 @@ from nora.infra.sql.schema_audit_log import (
     AUDIT_LOG_USAGE,
     SERVICE_INSTANCE,
 )
+from nora.infra.sql.schema_managed import MANAGED_PERSON
 from nora.infra.sql.schema_registry import PLATFORM_ADDRESS, RESOURCE, ROOM
 
 log = logging.getLogger("nora.infra.sql.audit_log")
@@ -138,8 +139,10 @@ class SqlAuditLog:
             [self._row(row, units, rooms) for row in new],
         ).returning(AUDIT_LOG.c.id, AUDIT_LOG.c.parent_id))).all()
         if targets := [{"entry_id": entry.id, "position": 1, "type": entry.kind.of,
-                        "name": entry.target}
-                       for entry in entries if entry.kind.of and entry.target]:
+                        "name": entry.target if entry.object_id is None else None,
+                        "object_id": entry.object_id}
+                       for entry in entries
+                       if entry.kind.of and (entry.target or entry.object_id)]:
             await conn.execute(sa.insert(AUDIT_LOG_TARGET), targets)
         if used := [{"entry_id": entry.id, **asdict(entry.usage)}
                     for entry in entries if entry.usage is not None]:
@@ -158,6 +161,8 @@ class SqlAuditLog:
         return {
             "id": entry.id, "service_instance_id": self.id, "kind": entry.kind.name,
             "actor": entry.actor, "cause": entry.cause, "unit_id": unit,
+            "person_id": None if entry.person is None else sa.select(MANAGED_PERSON.c.id).where(
+                MANAGED_PERSON.c.person_id == entry.person).scalar_subquery(),
             "room_id": room.id if room is not None else None,
             "unplaced": place.unit is not None and unit is None,
             "parent_id": entry.parent, "pass_id": entry.pass_id,
