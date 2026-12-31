@@ -12,21 +12,25 @@ from .schema import BRIDGE_WORK, MESSAGES
 
 #: How far back one spell is read. A longer talk is read by its newest lines.
 _LINES = 40
+#: How far back the looks that its lines opened are searched for, over the work of every room: a
+#: fixed cost however long the history is. A spell that reaches further has no look.
+_WORK_ROWS = 2000
 
 
 async def quiet_spell(
-    engine: AsyncEngine, *, platform: str, account_key: str, conversation_id: str, row_id: int,
+    engine: AsyncEngine, *, platform: str, conversation_id: str, row_id: int, work_id: int,
     gap_ms: int,
 ) -> tuple[str, ...] | None:
-    """The words of the spell that ends with the message `row_id`, oldest first. None when the
-    room went on after it, when it is gone, or when the spell holds anything that opened no look:
-    words of Nora's, or words to her."""
+    """The words of the spell that ends with the message `row_id`, whose look is `work_id`, oldest
+    first. None when the room went on after it, when it is gone, or when the spell holds anything
+    that opened no look: words of Nora's, or words to her."""
     m, w = MESSAGES.c, BRIDGE_WORK.c
+    shown = (m.hidden_at.is_(None) & graph_visible(MESSAGES)).label("shown")
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(
-            m.id, m.ts, m.body,
-            (m.hidden_at.is_(None) & graph_visible(MESSAGES)).label("shown")).where(m.platform == platform, m.conversation_id == conversation_id)
-            .order_by(m.id.desc()).limit(_LINES))).all()
+        rows = (await conn.execute(sa.select(m.id, m.ts, m.body, shown).where(
+            m.platform == platform, m.conversation_id == conversation_id,
+        ).order_by(m.ts.desc(), m.id.desc()).limit(_LINES))).all()
+        rows = sorted(rows, key=lambda row: -row.id)  # as they arrived, whatever a sender's clock
         if not rows or rows[0].id != row_id or not rows[0].shown:
             return None
         spell = [rows[0]]
@@ -35,10 +39,9 @@ async def quiet_spell(
                 break
             spell.append(row)
         looked = set(await conn.scalars(sa.select(w.payload["message_row_id"].as_integer()).where(
-            w.platform == platform, w.account_key == account_key,
+            w.id.between(work_id - _WORK_ROWS, work_id), w.platform == platform,
             w.conversation_id == conversation_id, w.kind == "turn",
-            w.payload["occasion"].as_string() == QUIET_LOOK,
-            w.payload["message_row_id"].as_integer().in_([row.id for row in spell]))))
-    if looked != {row.id for row in spell}:
+            w.payload["occasion"].as_string() == QUIET_LOOK)))
+    if not {row.id for row in spell} <= looked:
         return None
     return tuple(row.body for row in reversed(spell) if row.shown and row.body)

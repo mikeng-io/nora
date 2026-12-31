@@ -44,8 +44,8 @@ class QuietLooks:
         if not self._may_speak(message):
             return None
         return await quiet_spell(
-            self._engine, platform=work.platform, account_key=work.account_key,
-            conversation_id=work.conversation_id, row_id=work.payload["message_row_id"],
+            self._engine, platform=work.platform, conversation_id=work.conversation_id,
+            row_id=work.payload["message_row_id"], work_id=work.id,
             gap_ms=int(self._quiet.total_seconds() * 1000))
 
     async def take(self, work: Any, message: NormalizedMessage) -> QuietLook | None:
