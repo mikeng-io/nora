@@ -106,12 +106,13 @@ async def test_what_is_known_of_somebody_is_found_without_every_talk_about_them(
     scenario: Any, sent: list[tuple[str, Any]],
 ) -> None:
     await scenario.item("somebody")
-    for name in ("known", "edge-taken-back", "taken-back"):
+    for name in ("known", "edge-taken-back", "edge-gone", "taken-back"):
         await scenario.graph.create(CLAIM, claim_values(
             name, identities=[PERSON], exposure="external", origin_room=ROOM, part="fact"))
         await write_edge(scenario, name, "somebody", "about")
     async with scenario.engine.begin() as conn:
-        for kind, key in (("graph", "taken-back"), ("edge", "edge:about:edge-taken-back:somebody")):
+        for kind, key in (("graph", "taken-back"), ("edge", "edge:about:edge-taken-back:somebody"),
+                          ("graph", "edge:about:edge-gone:somebody")):
             await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
                 unit=UNIT, key_kind=kind, key_value=key))
         await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
