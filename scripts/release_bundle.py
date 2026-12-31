@@ -34,10 +34,16 @@ BUILDS = {
     'instagram-bridge': ('deploy/instagram-bridge', 'deploy/instagram-bridge/Dockerfile'),
     'bridge-projection': ('.', 'deploy/bridge-projection/Dockerfile'),
     'portal': ('.', 'deploy/portal/Dockerfile'),
+    'telegram-bridge': ('.', 'deploy/telegram-bridge/Dockerfile'),
 }
 # Built and pinned like the rest, but not every installation runs them, so `services` omits them.
 # An operator starts one by its Compose profile; the wrapper starts those of PORTAL_EXTENSION.
-OPT_IN = frozenset({'face-recogniser', 'portal'})
+OPT_IN = frozenset({'face-recogniser', 'portal', 'telegram-bridge'})
+# A service that a Compose file of its own describes: the profile it is behind, and the file.
+OVERLAYS = {'telegram-bridge': ('telegram', 'deploy/telegram-bridge/compose.yaml')}
+# Built for arm64 too, under the public tags alone. Never signal-bridge: its recipe says why.
+MULTI_ARCH = ('nora', 'portal', 'bridge-projection', 'discord-bridge', 'telegram-bridge',
+              'whatsapp-bridge', 'instagram-bridge', 'http-egress')
 PORTAL_EXTENSION = 'x-nora-portal'
 LIVE_CALL_EXTENSION = 'x-nora-live-call'
 #: Services of the extensions that run Nora's own image.
@@ -50,11 +56,12 @@ REUSE_RECIPES = {
     'voice-sidecar': '75e2c3ffadcac1db1cbcad7a57d29e8d9468b071e7145e8d90b696fd2d4f7532',
     'voice-wake': '07adf1ebfc31508963b0298917adf03aa5cae5951dff85df2cf48572414aa101',
     'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
-    'signal-bridge': '3938fae9fb74de2d66214df3218dbf92f0aad42f4f73b181b6a3368860ee6096',
+    'signal-bridge': '0c7d954e9beb8c171d033ed24676372c1fc444f4a124bc13c42031026d9ccc7e',
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
     'whatsapp-bridge': '666941f37a6238faaea6005cfaad3c0cacada9b28442e42efc10aa7177aa40cc',
     'instagram-bridge': '50166e262042865efc2198708e8fb953f2a742cf570e93b15994d5d62f8007fd',
     'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
+    'telegram-bridge': '3743c5dfcded996efdb84ebc7dbfb4df5a4f06ec82049423aea39973234b63fd',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
@@ -67,13 +74,16 @@ PYTHON_ENTRIES = {
     'signal-bridge': 'deploy/signal-bridge/wrapper.py',
     'discord-bridge': 'deploy/discord-bridge/entry.py',
     'bridge-projection': 'deploy/bridge-projection/entry.py',
+    'telegram-bridge': 'deploy/telegram-bridge/entry.py',
 }
 # Package roots an entrypoint may reach into. An import under a local root
 # that resolves to nothing is a missing dependency — the fingerprint refuses
 # rather than silently hashing a smaller set.
 _LOCAL_ROOTS = ('nora', 'deploy')
 
-REGISTRY = 'ghcr.io/mikeng-io/nora-'
+UPSTREAM, UPSTREAM_REGISTRY = 'mikeng-io/nora', 'ghcr.io/mikeng-io/nora-'
+REGISTRY = os.environ.get('NORA_IMAGE_REGISTRY') or UPSTREAM_REGISTRY  # a fork sets its own
+AMD64, ARM64 = 'linux/amd64', 'linux/arm64'
 TAG = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 VERSION = re.compile(TAG.pattern + r'(?:-([1-9][0-9]*)-g([0-9a-f]{7,40}))?')
 SHA = re.compile(r'[0-9a-f]{40}')
@@ -128,8 +138,31 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
             raise ValueError('Nora artifact stamp must match selected release')
 
 
+def with_overlays(compose: dict, commit: str = '') -> dict:
+    """The model with each service of OVERLAYS, off behind its profile, and what its file adds to
+    the others. The file is read at `commit`, else in the checkout."""
+    if set(OVERLAYS) <= set(compose['services']):
+        return compose
+    result = copy.deepcopy(compose)
+    for name, (profile, path) in OVERLAYS.items():
+        text = run('git', 'show', f'{commit}:{path}') if commit else Path(path).read_text()
+        for service, added in yaml.safe_load(text)['services'].items():
+            if service == name:
+                result['services'][name] = {**added, 'profiles': [profile]}
+                continue
+            base = result['services'][service]
+            for key, value in added.items():  # anything but a list or a mapping is a TypeError
+                base[key] = base[key] + value if isinstance(value, list) else {**base[key], **value}
+    return result
+
+
+def source_model(commit: str) -> dict:
+    return with_overlays(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')), commit)
+
+
 def released_services(compose: dict) -> dict:
     """Every service a release describes, those of the web app's and the calls' included."""
+    compose = with_overlays(compose)
     return {**compose['services'], **{
         name: service for extension in (PORTAL_EXTENSION, LIVE_CALL_EXTENSION)
         for name, service in compose.get(extension, {}).get('services', {}).items()}}
@@ -177,7 +210,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
         prefix = f'{REGISTRY}{name}@'
         if not image.startswith(prefix) or not DIGEST.fullmatch(image[len(prefix):]):
             raise ValueError(f'invalid image digest for {name}')
-    result = copy.deepcopy(compose)
+    result = copy.deepcopy(with_overlays(compose))
     services = {**images, 'presence': images['nora'], 'analytics': images['nora']}
     for name, svc in released_services(result).items():
         svc.pop('build', None)
@@ -210,8 +243,17 @@ def api(repo: str, path: str, body: dict | None = None):
     return json.loads(output)
 
 
+def require_publisher(repo: str) -> None:
+    """Upstream, or a fork that says where its own images go."""
+    if not re.fullmatch(r'[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9][a-z0-9._/-]*', REGISTRY):
+        raise ValueError('NORA_IMAGE_REGISTRY must be the beginning of an image name')
+    if repo != UPSTREAM and REGISTRY == UPSTREAM_REGISTRY:
+        raise ValueError('a fork publishes under its own NORA_IMAGE_REGISTRY')
+
+
 def validate_release(tag: str, repo: str, *, checkout: bool = True) -> str:
-    if repo != 'mikeng-io/nora' or not TAG.fullmatch(tag):
+    require_publisher(repo)
+    if not TAG.fullmatch(tag):
         raise ValueError('only stable Nora releases may publish')
     commit = run('git', 'rev-parse', f'{tag}^{{commit}}')
     if checkout and run('git', 'rev-parse', 'HEAD') != commit:
@@ -244,11 +286,12 @@ def require_ci(repo: str, commit: str) -> None:
 def select(repo: str, channel: str, tag: str, candidate: str) -> dict:
     """Resolve the source once, before granting any job registry write permission."""
     if channel == 'master':
-        if not (repo == os.environ.get('GITHUB_REPOSITORY') == 'mikeng-io/nora'
+        require_publisher(repo)
+        if not (repo == os.environ.get('GITHUB_REPOSITORY')
                 and os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
                 and os.environ.get('GITHUB_REF') == 'refs/heads/master'
-                and os.environ.get('GITHUB_ACTOR') == 'mikeng-io'
-                and os.environ.get('GITHUB_TRIGGERING_ACTOR') == 'mikeng-io'
+                and {os.environ.get(f'GITHUB_{who}') for who in ('ACTOR', 'TRIGGERING_ACTOR')}
+                == {repo.partition('/')[0]}
                 and os.environ.get('MASTER_DEPLOY_ENABLED') == 'true'):
             raise ValueError('master deployment requires an admitted owner dispatch on master')
         if tag:
@@ -265,8 +308,7 @@ def select(repo: str, channel: str, tag: str, candidate: str) -> dict:
     else:
         commit = validate_release(tag, repo, checkout=False)
     validate_identity(tag, commit, channel)
-    compose = yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml'))
-    validate_builds(compose)
+    validate_builds(source_model(commit))
     refs = api(repo, 'git/matching-refs/heads/deployments')
     heads = [r['object']['sha'] for r in refs if r['ref'] == 'refs/heads/deployments']
     if len(heads) > 1:
@@ -274,7 +316,8 @@ def select(repo: str, channel: str, tag: str, candidate: str) -> dict:
     previous = heads[0] if heads else ''
     previous_manifest(repo, previous)  # unavailable/malformed state refuses selection
     return {'commit': commit, 'version': tag, 'channel': channel,
-            'matrix': list(BUILDS), 'previous': previous}
+            'matrix': list(BUILDS), 'previous': previous,
+            **({'arm64': list(MULTI_ARCH)} if channel == 'release' else {})}
 
 
 def validate_source(repo: str, channel: str, version: str, commit: str) -> str:
@@ -284,7 +327,8 @@ def validate_source(repo: str, channel: str, version: str, commit: str) -> str:
             raise ValueError('release tag differs from the selected source')
         return actual
     validate_identity(version, commit, channel)
-    if repo != 'mikeng-io/nora' or run('git', 'rev-parse', 'HEAD') != commit:
+    require_publisher(repo)
+    if run('git', 'rev-parse', 'HEAD') != commit:
         raise ValueError('checkout must be the selected Nora source')
     run('git', 'merge-base', '--is-ancestor', commit, 'origin/master')
     if run('git', 'describe', '--tags', '--match', 'v[0-9]*', commit) != version:
@@ -500,7 +544,7 @@ def build_inputs(name: str, commit: str, external: dict | None = None) -> dict:
         tree = run('git', 'rev-parse', f'{commit}:' + ('' if context == '.' else context))
     return {'context': tree, 'dockerfile': hashlib.sha256(recipe_bytes).hexdigest(),
             'publisher': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-            'workflow': workflow, 'platform': 'linux/amd64',
+            'workflow': workflow, 'platform': AMD64,
             'external': external or {},
             'reusable': name != 'nora' and REUSE_RECIPES.get(name) == (
                 hashlib.sha256(recipe_bytes).hexdigest())}
@@ -565,7 +609,7 @@ def bundle(directory: Path, version: str, commit: str, channel: str,
 
 def publish_image(args, commit: str, previous: dict) -> None:
     name = args.image
-    validate_builds(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')))
+    validate_builds(source_model(commit))
     external = {}
     if name == 'signal-bridge':
         run('bash', 'deploy/signal-cli/fetch.sh')
@@ -579,7 +623,9 @@ def publish_image(args, commit: str, previous: dict) -> None:
         external = {f.as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
                     for f in files}
     inputs = build_inputs(name, commit, external)
-    artifact = reusable_artifact(name, inputs, previous)
+    if (platform := getattr(args, 'platform', AMD64)) != AMD64 and name not in MULTI_ARCH:
+        raise ValueError(f'{name} is not published for {platform}')
+    artifact = reusable_artifact(name, inputs, previous) if platform == AMD64 else None
     if artifact is None:
         context, dockerfile = BUILDS[name]
         with tempfile.TemporaryDirectory(prefix='nora-release-build-') as temporary:
@@ -600,22 +646,23 @@ def publish_image(args, commit: str, previous: dict) -> None:
                 extra = ['--build-arg', f'NORA_VERSION={args.version}',
                          '--build-arg', f'NORA_GIT_SHA={commit}',
                          '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}']
-            elif name in {'signal-bridge', 'discord-bridge', 'instagram-bridge', 'whatsapp-bridge'}:
+            elif name.endswith('-bridge'):
                 extra = ['--build-arg', f'NORA_VERSION={args.version}']
             for filename in external:
                 (root / context / filename).write_bytes((Path(context) / filename).read_bytes())
             metadata = args.directory.resolve() / f'{name}.metadata.json'
             identity = f'sha-{commit}' if args.channel == 'master' else args.version
+            identity += '-arm64' if platform == ARM64 else ''
             # Separate mutable cache manifests from immutable deployment artifacts.
-            cache = f'{REGISTRY}{name}:buildcache-{inputs["platform"].replace("/", "-")}'
+            cache = f'{REGISTRY}{name}:buildcache-{platform.replace("/", "-")}'
             command = [
                 'docker', 'buildx', 'build', '--network=host', '--pull',
-                '--allow', 'network.host', '--platform', inputs['platform'], '--push',
+                '--allow', 'network.host', '--platform', platform, '--push',
                 '--cache-from', f'type=registry,ref={cache}',
                 '--metadata-file', str(metadata),
                 '--label', f'org.opencontainers.image.revision={commit}',
                 '--label', f'org.opencontainers.image.version={args.version}',
-                '--label', 'org.opencontainers.image.source=https://github.com/mikeng-io/nora',
+                '--label', f'org.opencontainers.image.source=https://github.com/{args.repo}',
                 *extra, '-f', str(root / dockerfile), '-t', f'{REGISTRY}{name}:{identity}',
                 str(root / context)]
             cache_to = ['--cache-to', f'type=registry,ref={cache},mode=max']
@@ -639,11 +686,32 @@ def publish_image(args, commit: str, previous: dict) -> None:
         'artifact': artifact}))
 
 
+def publish_tags(args, commit: str) -> None:
+    """Name every image of a release `:vX.Y.Z`, a reused one too, and `:latest` if GitHub calls the
+    release that, with arm64 beside amd64 for MULTI_ARCH. A host uses none of these."""
+    images: dict[str, list[str]] = {}
+    for name in BUILDS:  # all are read before the first is named
+        receipts = [json.loads((args.directory / part / f'{name}.json').read_text())
+                    for part in ('', *(['arm64'] * (name in MULTI_ARCH)))]
+        if any(one['selection'] != {'commit': commit, 'version': args.version, 'channel': 'release'}
+               for one in receipts):
+            raise ValueError(f'the receipts of {name} describe another selection')
+        images[name] = [one['artifact']['image'] for one in receipts]
+    latest = api(args.repo, 'releases/latest')['tag_name'] == args.version
+    for name, sources in images.items():
+        tags = [f'{REGISTRY}{name}:{tag}' for tag in (args.version, *(['latest'] * latest))]
+        run('docker', 'buildx', 'imagetools', 'create', *(f'--tag={tag}' for tag in tags), *sources)
+        made = json.loads(run('docker', 'buildx', 'imagetools', 'inspect', '--raw', tags[0]))
+        found = {one['platform']['architecture'] for one in made.get('manifests', [])}
+        if len(sources) > 1 and not {'amd64', 'arm64'} <= found:
+            raise ValueError(f'{tags[0]} lacks an architecture')
+        print(*tags, flush=True)
+
+
 def promote(repo: str, directory: Path) -> None:
     """One fast-forward Git-data commit; neither channel may replace a newer source."""
     manifest = json.loads((directory / 'release.json').read_text())
-    if repo != 'mikeng-io/nora':
-        raise ValueError('only the Nora repository may publish')
+    require_publisher(repo)
     validate_manifest(manifest)
     # Query refs rather than treating an arbitrary API error as a missing branch.
     refs = api(repo, 'git/matching-refs/heads/deployments')
@@ -694,21 +762,19 @@ def promote(repo: str, directory: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['select', 'matrix', 'build', 'bundle', 'promote'])
+    parser.add_argument('operation', choices=['select', 'build', 'bundle', 'promote', 'tags'])
     parser.add_argument('--tag', '--version', dest='version', default='')
     parser.add_argument('--channel', choices=['release', 'master'], default='release')
     parser.add_argument('--source', default='', help='full pinned source SHA')
     parser.add_argument('--previous-ref', default='', help='pinned previous deployments commit')
     parser.add_argument('--candidate', default='', help='optional assessed current master SHA')
-    parser.add_argument('--repo', default='mikeng-io/nora')
+    parser.add_argument('--repo', default=UPSTREAM)
     parser.add_argument('--image', choices=BUILDS)
+    parser.add_argument('--platform', choices=[AMD64, ARM64], default=AMD64)
     parser.add_argument('--directory', type=Path, default=Path('release-output'))
     args = parser.parse_args()
     if args.operation == 'select':
         print(json.dumps(select(args.repo, args.channel, args.version, args.candidate)))
-        return
-    if args.operation == 'matrix':
-        print(json.dumps(list(BUILDS)))
         return
     commit = validate_source(args.repo, args.channel, args.version, args.source)
     args.directory.mkdir(parents=True, exist_ok=True)
@@ -716,6 +782,8 @@ def main() -> None:
         if args.image is None:
             parser.error('--image is required for build')
         publish_image(args, commit, previous_manifest(args.repo, args.previous_ref))
+    elif args.operation == 'tags':
+        publish_tags(args, commit)
     else:
         compose, manifest = bundle(args.directory, args.version, commit, args.channel,
                                    previous_manifest(args.repo, args.previous_ref))
