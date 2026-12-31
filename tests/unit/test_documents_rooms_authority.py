@@ -30,14 +30,13 @@ from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeRecordStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 
 PEOPLE = ("generated-file-member", "generated-granted")
 ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
@@ -49,7 +48,7 @@ POLICY = Policy(conversations=(Conversation(
 
 
 async def _managed() -> tuple[ManagedServices, FakeTopologySource, FakeGrantStore]:
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    bindings, statements, grants = FakeBindingStore(), *fake_access()
     topology = FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)},
                                   units={"generated-unit"})
     services = ManagedServices(bindings, statements, grants, topology,
@@ -64,7 +63,6 @@ async def _managed() -> tuple[ManagedServices, FakeTopologySource, FakeGrantStor
     await statements.change(add=(Statement(
         Identity("generated-granted"), Action.VIEW, room, Effect.ALLOW, authored()),),
         operation_id="generated-view")
-    await services.authority.publish()
     return services, topology, grants
 
 

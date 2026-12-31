@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -30,16 +30,13 @@ from nora.domain.access_contract import (
 from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.managed import (
     CheckResult,
-    Outcome,
     PersonLifecycle,
     allowed,
     check_denied,
     check_unavailable,
-    complete,
 )
 from nora.infra.sql.engine import DRIVER_FAULTS, reading
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
-from nora.people.app.access_comparison import Everybody
 from nora.people.domain.grant_store import GrantStore
 
 log = logging.getLogger("nora.people.managed")
@@ -100,12 +97,9 @@ class RecordGrantStore(GrantStore):
     is the caller's, who sees to it that it did not move meanwhile."""
 
     def __init__(
-        self, engine: AsyncEngine, *, publishes_to: GrantStore | None = None,
-        answer_seconds: float = _ANSWER_SECONDS,
+        self, engine: AsyncEngine, *, answer_seconds: float = _ANSWER_SECONDS,
     ) -> None:
-        """`publishes_to` is kept for a release that still asks it, and is never asked here."""
         self._reads, self._answer_seconds = reading(engine), answer_seconds
-        self._published = publishes_to
 
     async def ask(
         self,
@@ -133,25 +127,3 @@ class RecordGrantStore(GrantStore):
             and judge(one, statements) is ContractVerdict.ALLOWED
             else check_denied()
             for one in effective)
-
-    async def rebuild(
-        self,
-        registry: ResourceRegistry,
-        statements: Iterable[Statement],
-    ) -> Outcome:
-        if self._published is None:
-            return complete()  # what is recorded is what is asked
-        return await self._published.rebuild(registry, statements)
-
-
-async def everybody_on_record(engine: AsyncEngine) -> Everybody:
-    """Every person on record with whether they are suspended, and every id that is retired."""
-    person, nothing = MANAGED_PERSON.c, sa.null().cast(sa.Text)
-    async with reading(engine).connect() as conn:
-        rows = (await conn.execute(sa.union_all(
-            sa.select(person.person_id, person.lifecycle),
-            sa.select(MANAGED_ALIAS.c.former_person_id, nothing)))).all()
-    return Everybody(
-        {row.person_id: row.lifecycle != PersonLifecycle.ACTIVE.value
-         for row in rows if row.lifecycle is not None},
-        frozenset(row.person_id for row in rows if row.lifecycle is None))

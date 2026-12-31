@@ -1,5 +1,5 @@
 """Integration tests: `graph` `threads` on Nora's public v1 door, under the member authority
-answered by pinned Ory Keto v26.2.0 over real Postgres at head."""
+answered from Nora's record over real Postgres at head."""
 
 from __future__ import annotations
 
@@ -42,7 +42,6 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -52,12 +51,12 @@ from nora.memory import wire as memory_wire
 from nora.memory.domain.threads import thread_address
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore
+from nora.people import AuthorityService
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.test_item_registration import _registration
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.record_access import WatchedRecord
 
 pytestmark = pytest.mark.integration
 
@@ -79,7 +78,7 @@ ADDR_FAMILY = ResourceAddress(ResourceKind.UNIT, "family")
 ADDR_GROUP = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-group")
 ADDR_OPEN = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-open")
 ADDR_OTHER = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-other")
-TOKEN_A = "synthetic-keto-threads-token-a"  # noqa: S105 — synthetic test fixture
+TOKEN_A = "synthetic-threads-token-a"  # noqa: S105 — synthetic test fixture
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 
 
@@ -101,28 +100,6 @@ def _screen() -> Any:
     return lambda text: scan_reply(text, content_checks=False) or guard.check(text)
 
 
-class _CountingKeto(KetoGrantStore):
-    """Counts the checks a read costs, and revokes A's group room on a chosen ask."""
-
-    def __init__(self, client: KetoClient, statements: SqlStatementRecord) -> None:
-        super().__init__(client)
-        self._statements = statements
-        self.authority: AuthorityService | None = None
-        self.asks = 0
-        self.questions = 0
-        self.revoke_on: int | None = None
-
-    async def ask(self, questions: Any, registry: Any) -> Any:
-        self.asks += 1
-        self.questions += len(questions)
-        if self.revoke_on == self.asks and self.authority is not None:
-            self.revoke_on = None
-            await _change(self._statements, self.authority, release=(
-                Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW, authored()),
-            ))
-        return await super().ask(questions, registry)
-
-
 class _FailingDirectRooms(IdentityAccess):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -137,7 +114,6 @@ class _FailingDirectRooms(IdentityAccess):
 async def _change(statements: SqlStatementRecord, authority: AuthorityService, **change: Any):
     out = await statements.change(**change, operation_id=f"op-{uuid4().hex[:8]}")
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _register(bindings: SqlBindingStore, person: str, signal: str) -> None:
@@ -181,84 +157,80 @@ async def _texts(http: aiohttp.ClientSession, base: str) -> tuple[int, list[Any]
         return resp.status, sorted(item["text"] or "" for item in items)
 
 
-async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -> None:
+async def test_graph_threads_member_authority(clean_pg_url: str) -> None:
     engine = create_sql_engine(clean_pg_url)
     try:
-        with ory_stack() as stack:
-            bindings = SqlBindingStore(engine)
-            statements = SqlStatementRecord(engine)
-            sessions = FakeSessionAuthority()
-            topology = FakeTopologySource(
-                rooms={SCOPE_GROUP.id: (UNIT.id, False), SCOPE_OPEN.id: (UNIT.id, False),
-                       SCOPE_OTHER.id: (UNIT_OTHER.id, False)},
-                units={UNIT.id, UNIT_OTHER.id},
-                primary_unit=UNIT.id,
-            )
-            await _register(bindings, "alice", DM_A)
-            await _register(bindings, "bob", DM_B)
-            sessions.mint(TOKEN_A, PersonSession(
-                session_id="sess-alice", external_id="alice", authenticated_at=NOW,
-                expires_at=EXPIRES, methods=("code",),
+        bindings = SqlBindingStore(engine)
+        statements = SqlStatementRecord(engine)
+        sessions = FakeSessionAuthority()
+        topology = FakeTopologySource(
+            rooms={SCOPE_GROUP.id: (UNIT.id, False), SCOPE_OPEN.id: (UNIT.id, False),
+                   SCOPE_OTHER.id: (UNIT_OTHER.id, False)},
+            units={UNIT.id, UNIT_OTHER.id},
+            primary_unit=UNIT.id,
+        )
+        await _register(bindings, "alice", DM_A)
+        await _register(bindings, "bob", DM_B)
+        sessions.mint(TOKEN_A, PersonSession(
+            session_id="sess-alice", external_id="alice", authenticated_at=NOW,
+            expires_at=EXPIRES, methods=("code",),
+        ))
+        async with aiohttp.ClientSession() as http:
+            grants = WatchedRecord(engine)
+            authority = AuthorityService(bindings, statements, grants, topology)
+            await _change(statements, authority, add=(
+                Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
+                          authored()),
+                Statement(Identity("bob"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
+                          authored()),
+                Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
+                Statement(Identity("alice"), Action.DIRECT, ADDR_FAMILY, Effect.ALLOW,
+                          authored()),
+                Statement(Identity("bob"), Action.VIEW, ADDR_OTHER, Effect.ALLOW,
+                          authored()),
             ))
-            async with aiohttp.ClientSession() as http:
-                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-                grants = _CountingKeto(keto, statements)
-                authority = AuthorityService(bindings, statements, grants, topology)
-                grants.authority = authority
-                await _change(statements, authority, add=(
-                    Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
-                              authored()),
-                    Statement(Identity("bob"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
-                              authored()),
-                    Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
-                    Statement(Identity("alice"), Action.DIRECT, ADDR_FAMILY, Effect.ALLOW,
-                              authored()),
-                    Statement(Identity("bob"), Action.VIEW, ADDR_OTHER, Effect.ALLOW,
-                              authored()),
-                ))
-                await _seed(engine)
-                access = _FailingDirectRooms(
-                    bindings=bindings, authority=authority, topology=topology,
-                )
-                registration = _registration(also=("alice", "bob"))
+            await _seed(engine)
+            access = _FailingDirectRooms(
+                bindings=bindings, authority=authority, topology=topology,
+            )
+            registration = _registration(also=("alice", "bob"))
 
-                def graph_of(member: Any) -> Any:
-                    return memory_wire.graph_query_engine(
-                        engine, access, _rooms(access), viewer_access=member)
+            def graph_of(member: Any) -> Any:
+                return memory_wire.graph_query_engine(
+                    engine, access, _rooms(access), viewer_access=member)
 
-                claims = memory_wire.subject_claims(engine, access, _rooms(access))
-                door = build_public_door(
-                    routes=public_routes(
-                        bindings=bindings, sessions=sessions, topology=topology,
-                        authority=authority, screen=_screen(),
-                        subject_claims=claims.read, thread_graph=graph_of,
-                    ),
-                    operations=public_operations(
-                        bindings=bindings, sessions=sessions, topology=topology,
-                        authority=authority, fresh_proof_seconds=300, claims=claims,
-                        statements=statements,
-                        memory_operations=memory_wire.memory_intake(engine, registration),
-                        thread_stops=memory_wire.thread_stops(engine, registration),
-                        thread_graph=graph_of,
-                    ),
-                    metrics=Metrics(), bindings=bindings, sessions=sessions,
-                )
-                runner = await serve(door, 0, host="127.0.0.1")
-                try:
-                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    await _assert_reads(http, base, engine, bindings, grants)
-                    await _assert_stop_and_room(http, base, engine)
-                    await _assert_failures(http, base, statements, authority, grants, access,
-                                           stack.containers[0])
-                finally:
-                    await runner.cleanup()
+            claims = memory_wire.subject_claims(engine, access, _rooms(access))
+            door = build_public_door(
+                routes=public_routes(
+                    bindings=bindings, sessions=sessions, topology=topology,
+                    authority=authority, screen=_screen(),
+                    subject_claims=claims.read, thread_graph=graph_of,
+                ),
+                operations=public_operations(
+                    bindings=bindings, sessions=sessions, topology=topology,
+                    authority=authority, fresh_proof_seconds=300, claims=claims,
+                    statements=statements,
+                    memory_operations=memory_wire.memory_intake(engine, registration),
+                    thread_stops=memory_wire.thread_stops(engine, registration),
+                    thread_graph=graph_of,
+                ),
+                metrics=Metrics(), bindings=bindings, sessions=sessions,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                await _assert_reads(http, base, engine, bindings, grants)
+                await _assert_stop_and_room(http, base, engine)
+                await _assert_failures(http, base, statements, authority, grants, access)
+            finally:
+                await runner.cleanup()
     finally:
         await engine.dispose()
 
 
 async def _assert_reads(
     http: aiohttp.ClientSession, base: str, engine: AsyncEngine, bindings: SqlBindingStore,
-    grants: _CountingKeto,
+    grants: WatchedRecord,
 ) -> None:
     async with http.get(f"{base}/v1/contract", headers=HEADERS_A) as resp:
         doc = await resp.json()
@@ -273,20 +245,20 @@ async def _assert_reads(
         statements += 1
 
     event.listen(engine.sync_engine, "before_cursor_execute", _count)
-    grants.asks = grants.questions = 0
+    grants.count_anew()
     status, texts = await _texts(http, base)
     listed = (statements, grants.asks, grants.questions)
     assert (status, texts) == (200, ["", "Group errand", "My own errand", "Open room errand"])
 
     statements = 0
-    grants.asks = grants.questions = 0
+    grants.count_anew()
     async with http.get(f"{base}/v1/graph/threads/{thread_address(UNIT.id, 'intention:group')}",
                         headers=HEADERS_A) as resp:
         assert resp.status == 200
         assert (await resp.json())["payload"]["text"] == "Group errand"
     detail = (statements, grants.asks, grants.questions)
     event.remove(engine.sync_engine, "before_cursor_execute", _count)
-    print(f"cost list={listed} detail={detail} (statements, keto asks, keto questions)")
+    print(f"cost list={listed} detail={detail} (statements, asks, questions)")
 
     # The read waits for no writer: it answers while the managed mutation lock is held.
     held, release = asyncio.Event(), asyncio.Event()
@@ -368,11 +340,12 @@ async def _assert_stop_and_room(
 
 async def _assert_failures(
     http: aiohttp.ClientSession, base: str, statements: SqlStatementRecord,
-    authority: AuthorityService, grants: _CountingKeto, access: _FailingDirectRooms,
-    keto: str,
+    authority: AuthorityService, grants: WatchedRecord, access: _FailingDirectRooms,
 ) -> None:
     # Access lost between the two questions of one read: unavailable, never the old answer.
-    grants.asks, grants.revoke_on = 0, 2
+    grants.count_anew()
+    grants.meanwhile[2] = lambda: _change(statements, authority, release=(
+        Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW, authored()),))
     assert (await _texts(http, base))[0] == 503
     # A deny on a room removes its rows from the next read.
     assert (await _texts(http, base)) == (200, ["My own errand", "Open room errand"])
@@ -384,5 +357,5 @@ async def _assert_failures(
         assert (await _texts(http, base))[0] == 503
     finally:
         access.fail = False
-    _docker("stop", keto)
+    grants.cut_off()
     assert (await _texts(http, base))[0] == 503

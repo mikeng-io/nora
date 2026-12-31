@@ -370,7 +370,6 @@ async def _seed_bootstrap(services, op, loser):
              Statement(Identity(loser), Action.VIEW, room_c_addr, Effect.DENY, authored())),
         operation_id="seed-journey-bootstrap")
     assert seeded.status is DONE, seeded
-    await services.authority.publish()
     return room_c_addr
 
 
@@ -522,7 +521,6 @@ async def _manage_access(world, a1, a2, disc, tg, op):
         release=tuple(Statement(Identity(op), a, unit_addr, Effect.ALLOW, authored())
                       for a in MANAGEMENT_ACTIONS - INSTANCE_ACTIONS),
         operation_id="revoke-journey-op")
-    await services.authority.publish()
     assert await change(a1, ROOM_A, allow=False) is DENIED
     assert await world.check(OP) is Verdict.ALLOWED
 

@@ -78,7 +78,7 @@ class _CountedGrants(FakeGrantStore):
     """Counts the questions put to the permission service."""
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.asked = 0
 
     async def ask(self, questions: Any, registry: Any) -> Any:
@@ -101,14 +101,14 @@ class Managed:
             return
         await self.statements.change(
             release=(SPEAK if room == "group" else DIRECT,), operation_id="generated-end")
-        await self.services.authority.publish()
 
     async def outage(self) -> None:
         self.grants.down = True
 
 
 async def _managed() -> Managed:
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _CountedGrants()
+    bindings, grants = FakeBindingStore(), _CountedGrants()
+    statements = grants.statements
     services = ManagedServices(
         bindings, statements, grants,
         FakeTopologySource(rooms={f"signal/{GROUP}": (UNIT, False),
@@ -122,7 +122,6 @@ async def _managed() -> Managed:
                                frozenset({Identifier("signal", "uuid", PERSON)}),
                                AccountState.BOUND))
     await statements.change(add=(SPEAK, SPEAK_SECOND, DIRECT), operation_id="generated-seed")
-    await services.authority.publish()
     return Managed(services, grants, bindings, statements)
 
 

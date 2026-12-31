@@ -30,6 +30,7 @@ from nora.domain.changes import management_notice
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkApproval, LinkRefusal, LinkSide, Operation
 from nora.infra.sql.changes import publish
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema import (
     MANAGED_LINK_DECISION,
     MANAGED_LINK_DELIVERY,
@@ -100,7 +101,7 @@ def _moment(name: str) -> sa.ColumnElement[datetime]:
 
 class SqlLinkRequests:
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._engine = Joining(engine)
 
     async def create(
         self, link: PendingLink, *, nonces: Mapping[LinkSide, str]
@@ -261,4 +262,4 @@ class SqlLinkRequests:
             return changed
 
     async def aclose(self) -> None:
-        await self._engine.dispose()
+        await self._engine.engine.dispose()

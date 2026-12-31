@@ -96,7 +96,7 @@
  },
  "nora/engagement/computer_context.py": {
   "functions": {
-   "ComputerContextReader._read": 158
+   "ComputerContextReader._read": 157
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -324,7 +324,7 @@
   "internal_docstrings": 1
  },
  "tests/contract/test_document_store_contract.py": {
-  "file_lines": 853,
+  "file_lines": 811,
   "internal_docstrings": 1
  },
  "tests/contract/test_media_interpreter_contract.py": {
@@ -443,7 +443,7 @@
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
-   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 131
+   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 130
   }
  },
  "tests/integration/test_managed_identity_journey.py": {
@@ -782,7 +782,7 @@
   "file_lines": 960
  },
  "tests/unit/test_documents_service.py": {
-  "file_lines": 1021
+  "file_lines": 1001
  },
  "tests/unit/test_domain_identity.py": {
   "comment_blocks": 1
@@ -817,7 +817,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 906
+  "file_lines": 905
  },
  "tests/unit/test_eval_main_shared_db_guard.py": {
   "internal_docstrings": 1
@@ -870,9 +870,6 @@
  },
  "tests/unit/test_link_publication.py": {
   "internal_docstrings": 1
- },
- "tests/unit/test_managed_authority.py": {
-  "file_lines": 873
  },
  "tests/unit/test_markdown.py": {
   "internal_docstrings": 2
@@ -971,7 +968,7 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 901
+  "file_lines": 893
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3

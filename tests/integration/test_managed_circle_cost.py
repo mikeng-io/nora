@@ -66,7 +66,6 @@ async def _seed(case, location, services, population):
     assert (await services.statements.change(
         add=to_add, operation_id=f"seed-cost-{population}",
     )).status.value == "complete"
-    assert (await services.authority.publish()).status.value == "complete"
     case.body = {"members": provider_rows}
     await case.collector.collect_once(case.circle, now_ms=now)
     return ids

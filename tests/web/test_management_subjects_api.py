@@ -203,7 +203,7 @@ async def test_a_page_over_the_statement_bound_ends_early_and_no_subject_is_cut(
                     Statement(Identity("carol"), Action.SPEAK, NORTH, Effect.DENY, authored()))
     routes = (subjects_route(
         topology=world.topology, authority=world.authority, reads=world.reads,
-        record=world.statements, bindings=world.bindings, services=world.services, bound=2),)
+        services=world.services, bound=2),)
     bounded = await aiohttp_client(build_public_door(
         routes=routes, metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     rid = await ids_of(_getter(await aiohttp_client(world.door())))
@@ -301,7 +301,6 @@ async def test_a_cursor_naming_whom_this_question_does_not_find_is_refused_alike
         Statement(Identity("bob"), Action.VIEW, HALL, Effect.ALLOW, derived_from(ROSTER)),
     ), operation_id="op-bob-leaves")
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await world.authority.publish()).status is OutcomeStatus.COMPLETE
     refused = {holder: await _raw(client, after(holder), "roomadmin")
                for holder in ("carol", "nobody-known", "quiet", "bob")}
     assert refused["carol"][0] == 400
@@ -369,23 +368,6 @@ async def test_an_action_lost_before_release_releases_nothing(
     body = await response.json()
     assert response.status == 503 and body["outcome"] == "unavailable"
     assert body["payload"] is None
-
-
-async def test_pending_publication_reads_as_statements_does(
-    aiohttp_client: Any, tmp_path: Any,
-) -> None:
-    world = await _seeded(tmp_path)
-    client = await aiohttp_client(world.door())
-    get = _getter(client)
-    rid = await ids_of(get)
-    await world.open_operation("grant_access", HALL, subject="bob", effect="allow")
-    items = (await get(_subjects(rid[FAMILY]), "unitadmin"))["payload"]["items"]
-    bob = next(item for item in items if _subject(item) == "bob")["statements"]
-    assert {(s["resource"], s["in_force"]) for s in bob} == {(rid[HALL], False), (rid[NORTH], True)}
-    await world.open_operation("revoke_access", NORTH, subject=None, effect="allow")
-    response = await client.get(_subjects(rid[FAMILY]), headers=_h("unitadmin"))
-    assert response.status == 503
-    assert (await get(_subjects(rid[HALL]), "roomadmin"))["outcome"] == "ok"
 
 
 async def test_reads_and_grant_questions_do_not_grow_with_places_or_people(

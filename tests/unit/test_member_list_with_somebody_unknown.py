@@ -20,7 +20,6 @@ from nora.domain.lineage import PORTAL, ROW, Lineage, LineageEntry, LiveRoom, Ro
 from nora.domain.managed import (
     AccountState,
     ObservedMember,
-    Outcome,
     OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
@@ -34,14 +33,13 @@ from nora.memory.domain.retrieval import ReadingRoom
 from nora.people.app.authentication import person_caller
 from nora.people.app.managed import ManagedServices
 from nora.people.app.roster_provisioning import RosterProvisioning
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 
 UNIT = Scope(ScopeKind.UNIT, "unit")
 FRIENDS, GAMES = ("signal", "friends"), ("signal", "games")
@@ -59,15 +57,6 @@ def _on(who: str, platform: str = "signal") -> Identifier:
     return Identifier(platform, "uuid" if platform == "signal" else "user_id", f"{platform}-{who}")
 
 
-class _Grants(FakeGrantStore):
-    down = False
-
-    async def rebuild(self, registry, statements):
-        if self.down:
-            return Outcome(OutcomeStatus.UNAVAILABLE, "down")
-        return await super().rebuild(registry, statements)
-
-
 class _Counted:
     """A store that notes each question it is asked from outside."""
 
@@ -83,13 +72,13 @@ class _Counted:
 class _World:
     def __init__(self, more: int = 0) -> None:
         rooms = (*ROOMS, *(("signal", f"more-{n}") for n in range(more)))
-        self.bindings, self.grants = FakeBindingStore(), _Grants()
+        self.bindings = FakeBindingStore()
+        self.statements, self.grants = fake_access()
         self.topology = FakeTopologySource(
             rooms={_scope(room).id: UNIT.id for room in rooms}, units={UNIT.id},
             spaces={SERVER.id: UNIT.id},
             room_spaces={_scope(room).id: SERVER.id for room in (LOUNGE, HALL)},
             room_aliases={"signal/friends-before": "signal/friends"}, primary_unit=UNIT.id)
-        self.statements = FakeStatementRecord()
         self.services = ManagedServices(
             self.bindings, self.statements, self.grants, self.topology,
             FakeIdentityRegistry(), FakeLinkRequests())
@@ -101,6 +90,7 @@ class _World:
                                           primary_id=who))
         self.lineage, self.reader = lineage, RetrievalAccess(self.access, lineage)
 
+    # A list that somebody left is unfinished, `topology.partial`, where not every room is known.
     async def listed(self, *who: str, scope=None, collection="friends", whole=True, also=(),
                      at=None):
         """One new read of a member list."""
@@ -214,7 +204,6 @@ async def test_what_a_suspended_member_keeps_opens_nothing(world):
     await world.statements.change(add=(Statement(
         Identity(carl), Action.DIRECT, address, Effect.ALLOW, authored()),),
         operation_id="direct-for-carl")
-    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
     asked = (("view", _scope(FRIENDS)), ("speak", _scope(FRIENDS)), ("direct", UNIT))
 
     async def signs_in() -> bool:
@@ -296,7 +285,6 @@ async def test_a_right_to_look_at_a_room_puts_nobody_in_it(world):
     address = await world.topology.address_of(UNIT)
     await world.statements.change(operation_id="over-all", add=(
         Statement(Identity(carl), Action.VIEW, address, Effect.ALLOW, authored()),))
-    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
     seen, room = await world.snapshot(), _scope(FRIENDS).id
     assert (seen.members[room], seen.present[room]) == ({anna, ben, carl}, {anna, ben})
 
@@ -304,15 +292,10 @@ async def test_a_right_to_look_at_a_room_puts_nobody_in_it(world):
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
     await world.bindings.set_lifecycle(
         person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
-    change = world.statements.change
-
-    async def fails(**asked):
-        return Outcome(OutcomeStatus.UNAVAILABLE, "down")
-
-    world.statements.change = fails
+    world.topology.partial = True
     entry = frozenset({_on("carl"), _on("zara")})
-    assert await world.listed("anna", also=[entry]) is OutcomeStatus.UNAVAILABLE
-    world.statements.change = change
+    assert await world.listed("anna", also=[entry]) is OutcomeStatus.INCOMPLETE
+    world.topology.partial = False
     assert await world.listed("zara", scope=_scope(GAMES), collection="games") is (
         OutcomeStatus.COMPLETE)
     assert await _members(world) == {await world.id("anna"), await world.id("carl")}
@@ -333,10 +316,9 @@ async def test_an_entry_naming_a_suspended_and_an_active_account_still_stops_the
 async def test_a_suspended_member_closes_the_room_before_the_list_is_in_force(world):
     await world.bindings.set_lifecycle(
         person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
-    world.grants.down = True
+    world.topology.partial = True
     assert await world.listed("anna", "carl") is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
+    world.topology.partial = False
     assert not await world.known()
 
 
@@ -394,16 +376,11 @@ async def test_a_list_that_is_older_undated_or_from_the_future_says_nothing_by_s
 
 
 async def test_an_earlier_list_that_is_finished_later_lowers_nothing_said_since(world):
-    change, down = world.statements.change, True
-
-    async def fails(**asked):
-        return Outcome(OutcomeStatus.UNAVAILABLE, "down") if down else await change(**asked)
-
-    world.statements.change = fails
-    assert await world.listed("anna", "ben") is not OutcomeStatus.COMPLETE
-    down = False
+    world.topology.partial = True
+    assert await world.listed("anna", "ben") is OutcomeStatus.INCOMPLETE
     await world.listed("anna", also=[frozenset({_on("anna"), _on("ben")})])
     assert not await world.known()
+    world.topology.partial = False
     assert await world.services.authority.reconcile()
     assert not await world.known(), "an older list took back what a newer one told"
 
@@ -476,10 +453,9 @@ async def test_what_another_scope_was_told_since_holds_until_the_next_list_is_in
     await _on_the_server(world, "anna", "eve", scope=UNIT)
     await world.unlink("eve", "discord")
     await _on_the_server(world, "anna", "eve", scope=UNIT)
-    world.grants.down = True
+    world.topology.partial = True
     assert await _on_the_server(world, "anna", scope=SERVER) is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
+    world.topology.partial = False
     assert not await world.known(LOUNGE), "a list that isn't in force stood for a newer one"
     await _on_the_server(world, "anna", scope=SERVER, whole=False)
     assert not await world.known(LOUNGE), "a partial list stood for a whole one"
@@ -512,10 +488,9 @@ async def test_a_list_from_before_the_count_is_not_taken_as_one_without_anybody_
     assert not await world.known() and not await world.known(GAMES)
     await world.listed("anna", whole=False)
     assert not await world.known(), "a partial list was taken as a count of all"
-    world.grants.down = True
-    assert await world.listed("anna", "ben", "carl", "dora") is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
+    world.topology.partial = True
+    assert await world.listed("anna", "ben") is OutcomeStatus.INCOMPLETE
+    world.topology.partial = False
     assert not await world.known(), "counted before it was in force"
     await world.listed("anna", "ben", "carl")
     assert await world.known() and not await world.known(GAMES)
@@ -560,39 +535,40 @@ async def test_a_partial_list_proves_nobody_gone_and_still_tells_of_somebody_unk
 
 async def test_a_list_that_is_not_in_force_yet_closes_its_room_and_opens_none(world):
     await world.unlink("carl")
-    world.grants.down = True
+    world.topology.partial = True
     assert await world.listed("anna", "carl") is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
+    world.topology.partial = False
     assert not await world.known(), "closed before the list took anybody away"
-    # Linked again before that list is finished: it says nothing of who holds the account now.
+    # Linked again before that list is finished: it opens nothing to who holds the account now.
     carl = await world.link_again("carl")
     assert await world.services.authority.reconcile()
-    assert carl not in {
-        m.person_id for m in await world.bindings.members_of(_scope(FRIENDS))}
+    assert not await _may(world, carl, "view", _scope(FRIENDS))
     assert not await world.known()
 
-    world.grants.down = True
-    assert await world.listed("anna", "carl") is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
+    world.topology.partial = True
+    assert await world.listed("anna") is OutcomeStatus.INCOMPLETE
+    world.topology.partial = False
     assert not await world.known(), "the count fell before its list was in force"
 
 
-async def test_a_first_list_opens_nothing_before_it_is_in_force():
-    world = _World()
-    world.grants.down = True
-    assert await world.listed("anna") is OutcomeStatus.INCOMPLETE
-    world.grants.down = False
-    await world.services.authority.publish()
-    assert not await world.known()
+async def test_a_list_that_fails_on_its_way_says_nothing_at_all(world, monkeypatch):
+    async def lost(**_asked):
+        raise ConnectionError
+
+    await world.unlink("carl")
+    members, marks = await _members(world), await world.bindings.member_list_marks()
+    with monkeypatch.context() as broken:
+        broken.setattr(world.statements, "change", lost)
+        assert await world.listed("anna", "carl") is OutcomeStatus.UNAVAILABLE
+    assert await _members(world) == members
+    assert await world.bindings.member_list_marks() == marks
+    assert await world.services.authority.reconcile() == ()
 
 
 async def test_a_room_that_anyone_may_view_is_closed_for_that_and_not_for_who_is_unknown(world):
     await world.statements.change(add=[Statement(
         ANYONE, Action.VIEW, await world.topology.address_of(_scope(FRIENDS)), Effect.ALLOW,
         authored())], operation_id="open")
-    await world.services.authority.publish()
     await world.unlink("carl")
     await world.listed("anna", "carl")
     seen = await world.snapshot()

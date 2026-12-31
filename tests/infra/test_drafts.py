@@ -68,11 +68,10 @@ from nora.persons import Persons
 from nora.platform.signal.send import SignalSender
 from nora.policy import Conversation, Policy
 from nora.testing.fakes import FakeAdapter
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.records import FakeRecordStore, FakeRosterSource
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import ANYBODY, asks_clearance
 from tests.infra.test_item_registration import engine  # noqa: F401
 from tests.test_doctrine_loader import write
@@ -239,13 +238,12 @@ async def world(engine: Any, aiohttp_client: Any, tmp_path: Any) -> World:
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
-    statements, grants = FakeStatementRecord(), FakeGrantStore()
+    statements, grants = fake_access()
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", room): (UNIT, False) for room in (HERE, THERE)},
         units={UNIT})
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(add=(_view(ADA, HERE), _view(ADA, THERE)), operation_id="op-seed")
-    await authority.publish()
     common: dict[str, Any] = {
         "drafts": world.drafts, "access": world, "clock": world.clock,
         "screen": lambda text: "leak" if SCREENED in text else None}

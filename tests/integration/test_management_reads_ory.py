@@ -1,4 +1,4 @@
-"""Integration test: real pinned Ory Keto v26.2.0 serving `management` `rooms` reads."""
+"""Integration test: `management` `rooms` reads over Nora's record in real Postgres."""
 
 from __future__ import annotations
 
@@ -36,17 +36,17 @@ from nora.domain.managed import (
 )
 from nora.domain.resource_registry import room_address, unit_address
 from nora.domain.rollup import room_key
-from nora.infra.ory.keto import KetoClient
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore, rooms_route
+from nora.people import AuthorityService, rooms_route
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
-from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.record_access import WatchedRecord
 
 pytestmark = pytest.mark.integration
 
@@ -57,7 +57,7 @@ GUILD_ID = "100000000000000901"
 DISC_CHAN_ID = "chan-disc-1"
 DISC_PRIMARY = f"{GUILD_ID}/{DISC_CHAN_ID}"
 
-TOKEN_A = "synthetic-keto-rooms-token-a"  # noqa: S105 — synthetic test fixture
+TOKEN_A = "synthetic-rooms-token-a"  # noqa: S105 — synthetic test fixture
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 
 
@@ -159,8 +159,8 @@ async def _assert_rooms_responses(http: aiohttp.ClientSession, base: str) -> Non
             assert _mask_volatile_bytes(raw_forb) == _mask_volatile_bytes(raw_inv)
 
 
-async def test_management_rooms_on_real_keto_handles_inheritance_denies_discovery_and_outage(
-    tmp_path: Path,
+async def test_management_rooms_handles_inheritance_denies_discovery_and_outage(
+    tmp_path: Path, clean_pg_url: str,
 ) -> None:
     policy = _load_test_policy(tmp_path)
     topology = FileTopologySource(policy)
@@ -171,9 +171,10 @@ async def test_management_rooms_on_real_keto_handles_inheritance_denies_discover
     convo_a = policy.conversation("signal", "sig-room-a-alt")
     assert convo_a is not None and convo_a.ids == frozenset({"sig-room-a", "sig-room-a-alt"})
 
-    bindings = FakeBindingStore()
+    engine = create_sql_engine(clean_pg_url)
+    bindings = SqlBindingStore(engine)
     sessions = FakeSessionAuthority()
-    statements = FakeStatementRecord()
+    statements = SqlStatementRecord(engine)
 
     for person_id, name, phone in (
         ("alice", "Alice", "+15550108001"),
@@ -205,65 +206,64 @@ async def test_management_rooms_on_real_keto_handles_inheritance_denies_discover
         ),
     )
 
-    with ory_stack() as stack:
-        async with aiohttp.ClientSession() as http:
-            keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-            authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
+    async with aiohttp.ClientSession() as http:
+        grants = WatchedRecord(engine)
+        authority = AuthorityService(bindings, statements, grants, topology)
 
-            out = await statements.change(
-                add=(
-                    Statement(
-                        Identity("alice"), Action.VIEW,
-                        unit_address("family"), Effect.ALLOW, authored(),
-                    ),
-                    Statement(
-                        Identity("alice"), Action.VIEW,
-                        room_address("signal", "sig-room-b"), Effect.DENY, authored(),
-                    ),
-                    Statement(
-                        ANYONE, Action.VIEW,
-                        room_address("signal", "sig-room-open"), Effect.ALLOW, authored(),
-                    ),
-                    Statement(
-                        Identity("bob"), Action.VIEW,
-                        room_address("signal", "sig-room-work"), Effect.ALLOW, authored(),
-                    ),
-                    Statement(
-                        Identity("alice"), Action.DIRECT,
-                        unit_address("family"), Effect.ALLOW, authored(),
-                    ),
+        out = await statements.change(
+            add=(
+                Statement(
+                    Identity("alice"), Action.VIEW,
+                    unit_address("family"), Effect.ALLOW, authored(),
                 ),
-                operation_id="op-seed-mgmt-rooms",
-            )
-            assert out.status is OutcomeStatus.COMPLETE
-            assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-
-            door = build_public_door(
-                routes=(
-                    rooms_route(
-                        bindings=bindings,
-                        topology=topology,
-                        authority=authority,
-                        room_label=functools.partial(room_label, policy),
-                        clock=lambda: NOW,
-                    ),
+                Statement(
+                    Identity("alice"), Action.VIEW,
+                    room_address("signal", "sig-room-b"), Effect.DENY, authored(),
                 ),
-                metrics=Metrics(),
-                bindings=bindings,
-                sessions=sessions,
-            )
-            runner = await serve(door, 0, host="127.0.0.1")
-            try:
-                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                await _assert_rooms_responses(http, base)
+                Statement(
+                    ANYONE, Action.VIEW,
+                    room_address("signal", "sig-room-open"), Effect.ALLOW, authored(),
+                ),
+                Statement(
+                    Identity("bob"), Action.VIEW,
+                    room_address("signal", "sig-room-work"), Effect.ALLOW, authored(),
+                ),
+                Statement(
+                    Identity("alice"), Action.DIRECT,
+                    unit_address("family"), Effect.ALLOW, authored(),
+                ),
+            ),
+            operation_id="op-seed-mgmt-rooms",
+        )
+        assert out.status is OutcomeStatus.COMPLETE
 
-                handle_a = room_handle(room_key("signal", "sig-room-a"))
-                _docker("stop", stack.containers[0])
-                for path in ("/v1/management/rooms", f"/v1/management/rooms/{handle_a}"):
-                    async with http.get(f"{base}{path}", headers=HEADERS_A) as r503:
-                        assert r503.status == 503, path
-                        b503 = await r503.json()
-                        assert b503["outcome"] == "unavailable"
-                        assert b503["payload"] is None
-            finally:
-                await runner.cleanup()
+        door = build_public_door(
+            routes=(
+                rooms_route(
+                    bindings=bindings,
+                    topology=topology,
+                    authority=authority,
+                    room_label=functools.partial(room_label, policy),
+                    clock=lambda: NOW,
+                ),
+            ),
+            metrics=Metrics(),
+            bindings=bindings,
+            sessions=sessions,
+        )
+        runner = await serve(door, 0, host="127.0.0.1")
+        try:
+            base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+            await _assert_rooms_responses(http, base)
+
+            handle_a = room_handle(room_key("signal", "sig-room-a"))
+            grants.cut_off()
+            for path in ("/v1/management/rooms", f"/v1/management/rooms/{handle_a}"):
+                async with http.get(f"{base}{path}", headers=HEADERS_A) as r503:
+                    assert r503.status == 503, path
+                    b503 = await r503.json()
+                    assert b503["outcome"] == "unavailable"
+                    assert b503["payload"] is None
+        finally:
+            await runner.cleanup()
+    await engine.dispose()

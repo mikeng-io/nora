@@ -55,7 +55,7 @@ def _allow(subject: Subject, room: tuple[str, str]) -> Statement:
     return Statement(subject, Action.VIEW, _addr(room), Effect.ALLOW, authored())
 
 
-async def _publish(world: World, *, add: tuple[Statement, ...] = (),
+async def _give(world: World, *, add: tuple[Statement, ...] = (),
                    release: tuple[Statement, ...] = ()) -> None:
     """Change who may view a room; the write reaches Keto even while its reads are failing."""
     down, world.grants.down = world.grants.down, False
@@ -63,34 +63,33 @@ async def _publish(world: World, *, add: tuple[Statement, ...] = (),
         assert (await world.statements.change(add=add, release=release,
                                               operation_id=f"op-{uuid4()}")
                 ).status is OutcomeStatus.COMPLETE
-        assert (await world.authority.publish()).status is OutcomeStatus.COMPLETE
     finally:
         world.grants.down = down
 
 
 async def _alice_loses_a(world: World) -> None:
-    await _publish(world, release=(_allow(Identity("alice"), ROOM_A),))
+    await _give(world, release=(_allow(Identity("alice"), ROOM_A),))
 
 
 async def _alice_regains_a(world: World) -> None:
-    await _publish(world, add=(_allow(Identity("alice"), ROOM_A),))
+    await _give(world, add=(_allow(Identity("alice"), ROOM_A),))
 
 
 async def _alice_gains_b(world: World) -> None:
-    await _publish(world, add=(_allow(Identity("alice"), ROOM_B),))
+    await _give(world, add=(_allow(Identity("alice"), ROOM_B),))
 
 
 async def _bob_loses_b(world: World) -> None:
-    await _publish(world, release=(_allow(Identity("bob"), ROOM_B),))
+    await _give(world, release=(_allow(Identity("bob"), ROOM_B),))
 
 
 async def _bob_gains_a(world: World) -> None:
-    await _publish(world, add=(_allow(Identity("bob"), ROOM_A),))
+    await _give(world, add=(_allow(Identity("bob"), ROOM_A),))
 
 
 async def _b_opened_to_anyone(world: World) -> None:
     """The write is whole before the next check; one in flight may refuse or close a stream."""
-    await _publish(world, add=(_allow(ANYONE, ROOM_B),))
+    await _give(world, add=(_allow(ANYONE, ROOM_B),))
 
 
 def _change(room: tuple[str, str]) -> Event:

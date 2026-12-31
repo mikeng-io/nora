@@ -584,14 +584,10 @@ KNOWN_CALLS = {
                                       'consolidate_people sa.delete MANAGED_IDENTITY_HOLD': 1,
                                       'consolidate_people sa.delete MANAGED_SCOPED_NAME': 1,
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
- # A statement's change notice is queued on its own transaction, and again when it is in force.
+ # A statement's change notice is queued on its own transaction.
  'infra/sql/statement_record.py': {'write_statements publish': 1,
-                                   'SqlStatementRecord.tell_in_force publish': 1,
-                                   'write_statements sa.delete ACCESS_STATEMENT': 1,
-                                   'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
+                                   'write_statements sa.delete ACCESS_STATEMENT': 1},
  'people/app/holder_link.py': {'HolderLinkService._open PendingLink.request operation': 1},
- # What the rows say, brought to the grant store; the operation that changed them is journaled.
- 'people/app/registry_steps.py': {'RegistryChanges.in_force self.authority.publish': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {

@@ -50,7 +50,7 @@ from nora.domain.rollup import room_key
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeBlobStore, FakeDocumentStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access, taken_back
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -166,8 +166,9 @@ async def _setup_world(
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
-    statements = FakeStatementRecord()
-    grants = grant_store if grant_store is not None else FakeGrantStore()
+    grants = grant_store or fake_access()[1]
+    statements = grants.statements
+    assert isinstance(statements, FakeStatementRecord)
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -188,7 +189,6 @@ async def _setup_world(
         operation_id="op-seed-blob-rooms",
     )
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     readers = managed_readers(
         (ROOM_A, ROOM_B), bindings=bindings, topology=topology, authority=authority, unit=UNIT.id)
     pages = managed_pages(
@@ -613,7 +613,7 @@ async def test_one_part_of_the_bytes_is_served_only_to_whoever_may_have_them_all
 async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
     aiohttp_client: Any, fail_second: bool,
 ) -> None:
-    grants = FakeGrantStore()
+    grants = fake_access()[1]
     armed = False
 
     async def _revoke_after_read(_key: str) -> None:
@@ -622,12 +622,10 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
         if fail_second:
             grants.down = True
         else:
-            grants._statements = frozenset(
-                st for st in grants._statements if st.resource != ADDR_A
-            )
+            taken_back(grants, ADDR_A)
 
     blobs = _HookedBlobStore(after_get=_revoke_after_read)
-    app, store, _, _, authority, _ = await _setup_world(blob_store=blobs, grant_store=grants)
+    app, store, _, _, _authority, _ = await _setup_world(blob_store=blobs, grant_store=grants)
     client = await aiohttp_client(app)
 
     sha = await blobs.put(data=PNG)
@@ -643,12 +641,13 @@ async def test_losing_access_after_bytes_read_never_releases_bytes_or_304(
     pos = await client.get(f"/v1/files/blobs/{key}", headers=HEADERS_A)
     assert pos.status == 200 and await pos.read() == PNG
 
+    held = grants.statements.statements
     for extra_headers in (
         {}, {"If-None-Match": f'"{sha}"'}, {"Range": "bytes=0-3"}, {"Range": "bytes=999-"},
     ):
+        grants.statements.statements = held
         grants.down = False
         armed = False
-        await authority.publish()
         blobs.reads = 0
         armed = True
 

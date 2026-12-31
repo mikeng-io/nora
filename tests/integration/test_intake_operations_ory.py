@@ -1,6 +1,6 @@
 """Integration tests: real Postgres `SqlMemoryIntake` and claims read on Nora's public v1 API
-door serving `intake` `dispute` and `forget`, with pinned Ory Keto v26.2.0 deciding access and
-pinned Ory Kratos v26.2.0 deciding whether a forget's proof is fresh."""
+door serving `intake` `dispute` and `forget`, with Nora's record deciding access and pinned
+Ory Kratos v26.2.0 deciding whether a forget's proof is fresh."""
 
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.ory import KratosClient, KratosPublicClient
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -48,13 +47,14 @@ from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore, KratosSessionAuthority
+from nora.people import AuthorityService, KratosSessionAuthority
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_item_registration import _UNIT, _registration
-from tests.integration.managed_ory import _docker, kratos_service, ory_stack
+from tests.integration.managed_ory import kratos_service
+from tests.integration.record_access import WatchedRecord
 from tests.integration.test_person_caller_ory import (
     _TEST_PASSWORD,
     _create_identity_with_password,
@@ -72,8 +72,8 @@ UNIT = Scope(ScopeKind.UNIT, _UNIT)
 ROOM_A = ("signal", "room-a")
 SCOPE_A = Scope(ScopeKind.ROOM, room_scope_id(*ROOM_A))
 ADDR_A = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-a")
-TOKEN_A = "synthetic-keto-intake-a"  # noqa: S105 — synthetic test fixture
-TOKEN_B = "synthetic-keto-intake-b"  # noqa: S105 — synthetic test fixture
+TOKEN_A = "synthetic-intake-a"  # noqa: S105 — synthetic test fixture
+TOKEN_B = "synthetic-intake-b"  # noqa: S105 — synthetic test fixture
 
 
 async def _register(
@@ -112,86 +112,84 @@ async def _count(engine: AsyncEngine, table: sa.Table) -> int:
         return int(await conn.scalar(sa.select(sa.func.count()).select_from(table)))
 
 
-async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> None:
+async def test_intake_dispute_and_forget_as_the_record_allows(clean_pg_url: str) -> None:
     engine = create_sql_engine(clean_pg_url)
     try:
-        with ory_stack() as stack:
-            bindings, statements = SqlBindingStore(engine), SqlStatementRecord(engine)
-            sessions = FakeSessionAuthority()
-            topology = FakeTopologySource(
-                rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id},
+        bindings, statements = SqlBindingStore(engine), SqlStatementRecord(engine)
+        sessions = FakeSessionAuthority()
+        topology = FakeTopologySource(
+            rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id},
+        )
+        await _register(bindings, sessions, "alice", TOKEN_A)
+        await _register(bindings, sessions, "bob", TOKEN_B)
+        graph = SqlCognitiveGraph(engine)
+        for claim_id, about in (("claim-1", "alice"), ("claim-2", "alice"),
+                                ("claim-3", "alice"), ("claim-bob", "bob")):
+            await _claim(graph, claim_id, about)
+        async with aiohttp.ClientSession() as http:
+            grants = WatchedRecord(engine)
+            authority = AuthorityService(bindings, statements, grants, topology)
+            seed = await statements.change(
+                add=(
+                    Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
+                    Statement(Identity("bob"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
+                ),
+                operation_id="op-seed-intake",
             )
-            await _register(bindings, sessions, "alice", TOKEN_A)
-            await _register(bindings, sessions, "bob", TOKEN_B)
-            graph = SqlCognitiveGraph(engine)
-            for claim_id, about in (("claim-1", "alice"), ("claim-2", "alice"),
-                                    ("claim-3", "alice"), ("claim-bob", "bob")):
-                await _claim(graph, claim_id, about)
-            async with aiohttp.ClientSession() as http:
-                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-                authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
-                seed = await statements.change(
-                    add=(
-                        Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
-                        Statement(Identity("bob"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
-                    ),
-                    operation_id="op-seed-intake-ory",
-                )
-                assert seed.status is OutcomeStatus.COMPLETE
-                assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-                reader = claims_reader(
-                    engine, bindings=bindings, authority=authority, topology=topology)
-                common = {"topology": topology, "authority": authority,
-                          "bindings": bindings, "sessions": sessions}
-                door = build_public_door(
-                    routes=public_routes(
-                        **common, subject_claims=reader.read, screen=lambda _text: None,
-                    ),
-                    operations=public_operations(
-                        **common, claims=reader, statements=statements, fresh_proof_seconds=300,
-                        memory_operations=memory_wire.memory_intake(
-                            engine, _registration(also=("alice", "bob"))),
-                        thread_stops=memory_wire.thread_stops(engine, _registration()),
-                        thread_graph=lambda _access: None,
-                    ),
-                    metrics=Metrics(), bindings=bindings, sessions=sessions,
-                )
-                runner = await serve(door, 0, host="127.0.0.1")
-                try:
-                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    headers = {"Authorization": f"Bearer {TOKEN_A}"}
+            assert seed.status is OutcomeStatus.COMPLETE
+            reader = claims_reader(
+                engine, bindings=bindings, authority=authority, topology=topology)
+            common = {"topology": topology, "authority": authority,
+                      "bindings": bindings, "sessions": sessions}
+            door = build_public_door(
+                routes=public_routes(
+                    **common, subject_claims=reader.read, screen=lambda _text: None,
+                ),
+                operations=public_operations(
+                    **common, claims=reader, statements=statements, fresh_proof_seconds=300,
+                    memory_operations=memory_wire.memory_intake(
+                        engine, _registration(also=("alice", "bob"))),
+                    thread_stops=memory_wire.thread_stops(engine, _registration()),
+                    thread_graph=lambda _access: None,
+                ),
+                metrics=Metrics(), bindings=bindings, sessions=sessions,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                headers = {"Authorization": f"Bearer {TOKEN_A}"}
 
-                    async def send(kind: str, subject: str) -> tuple[int, dict[str, object]]:
-                        body = {"id": str(uuid4()), "kind": kind, "unit": _UNIT,
-                                "subject": subject}
-                        async with http.post(
-                            f"{base}/v1/intake/operations", json=body, headers=headers,
-                        ) as resp:
-                            return resp.status, await resp.json()
+                async def send(kind: str, subject: str) -> tuple[int, dict[str, object]]:
+                    body = {"id": str(uuid4()), "kind": kind, "unit": _UNIT,
+                            "subject": subject}
+                    async with http.post(
+                        f"{base}/v1/intake/operations", json=body, headers=headers,
+                    ) as resp:
+                        return resp.status, await resp.json()
 
-                    async def shown() -> set[str]:
-                        async with http.get(
-                            f"{base}/v1/graph/claims?unit={_UNIT}", headers=headers,
-                        ) as resp:
-                            return {i["id"] for i in (await resp.json())["payload"]["items"]}
+                async def shown() -> set[str]:
+                    async with http.get(
+                        f"{base}/v1/graph/claims?unit={_UNIT}", headers=headers,
+                    ) as resp:
+                        return {i["id"] for i in (await resp.json())["payload"]["items"]}
 
-                    assert await shown() == {"claim-1", "claim-2", "claim-3"}
-                    for kind, subject in (("dispute", "claim-1"), ("forget", "claim-2")):
-                        status, body = await send(kind, subject)
-                        assert status == 200 and body["outcome"] == "complete", body
-                    status, body = await send("dispute", "claim-bob")
-                    assert body["payload"]["reason"] == "no_such_claim"  # type: ignore[index]
-                    assert await shown() == {"claim-3"}
-                    assert (await _count(engine, DISPUTE), await _count(engine, FORGET_REQUEST),
-                            await _count(engine, MEMORY_OPERATION)) == (1, 1, 3)
+                assert await shown() == {"claim-1", "claim-2", "claim-3"}
+                for kind, subject in (("dispute", "claim-1"), ("forget", "claim-2")):
+                    status, body = await send(kind, subject)
+                    assert status == 200 and body["outcome"] == "complete", body
+                status, body = await send("dispute", "claim-bob")
+                assert body["payload"]["reason"] == "no_such_claim"  # type: ignore[index]
+                assert await shown() == {"claim-3"}
+                assert (await _count(engine, DISPUTE), await _count(engine, FORGET_REQUEST),
+                        await _count(engine, MEMORY_OPERATION)) == (1, 1, 3)
 
-                    _docker("stop", stack.containers[0])
-                    status, body = await send("dispute", "claim-3")
-                    assert status == 503 and body["outcome"] == "unavailable"
-                    assert await _count(engine, MEMORY_OPERATION) == 3
-                    assert await _count(engine, DISPUTE) == 1
-                finally:
-                    await runner.cleanup()
+                grants.cut_off()
+                status, body = await send("dispute", "claim-3")
+                assert status == 503 and body["outcome"] == "unavailable"
+                assert await _count(engine, MEMORY_OPERATION) == 3
+                assert await _count(engine, DISPUTE) == 1
+            finally:
+                await runner.cleanup()
     finally:
         await engine.dispose()
 
@@ -230,11 +228,10 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
             topology = FakeTopologySource(
                 rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id},
             )
-            authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+            authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
             view = Statement(Identity(name), Action.VIEW, ADDR_A, Effect.ALLOW, authored())
             seed = await statements.change(add=(view,), operation_id="op-seed-intake-kratos")
             assert seed.status is OutcomeStatus.COMPLETE
-            assert (await authority.publish()).status is OutcomeStatus.COMPLETE
             door = build_public_door(
                 routes=public_routes(bindings=bindings, sessions=sessions),
                 operations=public_operations(

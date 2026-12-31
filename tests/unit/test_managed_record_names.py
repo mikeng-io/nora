@@ -31,14 +31,13 @@ from nora.engagement.self_presence import PresenceReader
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeRecordStore, FakeRosterSource
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender, nobody_is_linked
 from tests.unit.record_query_support import NOW, ROOM, _stream
 from tests.unit.record_query_support import policy as policy
@@ -51,7 +50,7 @@ NICK = 'Generated Scoped Author'
 async def _services(bindings=None):
     bindings = bindings or FakeBindingStore()
     services = ManagedServices(
-        bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(
+        bindings, *fake_access(), FakeTopologySource(
             rooms={SCOPE.id: ('u1', False), 'signal/room-b': ('u1', False),
                    'signal/room-c': ('u1', False)},
             units={'u1'}),

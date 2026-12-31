@@ -94,7 +94,7 @@ async def world(aiohttp_client: Any) -> _World:
     for name in ("ada", "bea"):
         await made.admit(name)
     social = wire.own_choices(ManagedServices(
-        made.bindings, made.statements, FakeGrantStore(), FakeTopologySource(),
+        made.bindings, made.statements, FakeGrantStore(made.statements), FakeTopologySource(),
         made.registry, FakeLinkRequests()))
     nobody_asks = cast("Any", None)  # a code is not Kratos's to check
     made.client = await aiohttp_client(build_public_door(

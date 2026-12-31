@@ -1,8 +1,8 @@
 """The managed-mode contract assets under `deploy/ory/`, pinned at self-hosted Ory v26.2.0.
 
 Proven: declared content — the valid credentialless identity schema, generated-instance outcomes,
-the OPL source model and v26.2.0 development config keys. Not proven: OPL compile/runtime behaviour;
-`scripts.check_ory_policy` owns effective permission checks. Instances are generated, never copied.
+the OPL source model and v26.2.0 development config keys. Not proven: OPL compile/runtime behaviour.
+Instances are generated, never copied.
 """
 
 from __future__ import annotations

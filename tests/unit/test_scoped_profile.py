@@ -67,9 +67,9 @@ def _services(
     statements: FakeStatementRecord | None = None,
     grants: FakeGrantStore | None = None,
 ) -> ManagedServices:
-    store = store or FakeBindingStore()
+    store, statements = store or FakeBindingStore(), statements or FakeStatementRecord()
     return ManagedServices(
-        store, statements or FakeStatementRecord(), grants or FakeGrantStore(),
+        store, statements, grants or FakeGrantStore(statements),
         _topology(), FakeIdentityRegistry(), FakeLinkRequests())
 
 
@@ -95,7 +95,6 @@ async def _operator(services, scope=ROOM, action=Action.MANAGE_MEMBERS):
         add=(Statement(Identity(OPERATOR), action, addr, Effect.ALLOW, authored()),),
         operation_id=f"seed-op-{scope.id}",
     )
-    await services.authority.publish()
 
 
 async def _authentication(store, *, person_id=OPERATOR):
@@ -178,7 +177,6 @@ async def test_the_gate_refuses_honestly_before_any_effect(failure):
             ),),
             operation_id="seed-missing",
         )
-        await services.authority.publish()
         op = _operation(scope=missing)
     elif failure == "unknown-person":
         op = _operation(person_id="generated-absent")
@@ -245,7 +243,6 @@ async def test_the_service_alone_refuses_an_undeclared_scope():
         ),),
         operation_id="seed-missing",
     )
-    await services.authority.publish()
     outcome = await services.scoped_profile.apply(_operation(scope=missing))
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "unknown-scope"
@@ -466,24 +463,6 @@ async def test_the_file_backend_refuses_the_write_and_reads_absent():
     assert await store.identity_ids("generated-absent") is None
 
 
-async def test_the_scoped_profile_service_honors_a_pending_authority_revocation():
-    services = _services()
-    store = services.bindings
-    await _person(services)
-    await _operator(services)
-    elsewhere = await services.topology.address_of(SIBLING)
-    await services.statements.change(
-        add=(Statement(Identity(OPERATOR), Action.SPEAK, elsewhere, Effect.DENY, authored()),),
-        narrow=(Identity(OPERATOR),), operation_id="generated-revoke-op")
-    result = await services.scoped_profile.apply(_operation())
-    assert result.status is OutcomeStatus.UNAVAILABLE
-    assert not store.scoped_names and not store.operations
-    await services.statements.clear_blocks()
-    recovered = await services.scoped_profile.apply(_operation())
-    assert recovered.status is OutcomeStatus.COMPLETE
-    assert await store.scoped_name_for(person_id=PERSON, scope=ROOM) == NICK
-
-
 async def test_a_pending_former_person_edit_cannot_overwrite_the_survivor():
     store = _FailOnceStore()
     services = _services(store)
@@ -670,7 +649,6 @@ async def test_a_sibling_only_member_is_denied_the_local_scope_profile_edit():
         ),
         operation_id="seed-sibling",
     )
-    await services.authority.publish()
     # The member standing is real — in the sibling unit, where it grants.
     assert (await services.authority.check(
         scope=SIBLING, person_id=sibling, permit=Action.VIEW)).allowed

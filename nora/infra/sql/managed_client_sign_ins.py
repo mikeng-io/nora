@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.changes import management_notice
 from nora.domain.managed import Outcome, complete
 from nora.infra.sql.changes import publish
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema_managed import MANAGED_PERSON
 
 #: Told, inside the transaction, that all of a person's client sign-ins ended.
@@ -19,7 +20,7 @@ SignInsEnded = Callable[[AsyncConnection, str], Awaitable[None]]
 class SqlClientSignIns:
     """The part of `SqlBindingStore` that counts endings, inside the write that causes one."""
 
-    _engine: AsyncEngine
+    _engine: Joining
     _sign_ins_ended: SignInsEnded | None
 
     async def _end_client_sign_ins(self, conn: AsyncConnection, person_id: str) -> None:

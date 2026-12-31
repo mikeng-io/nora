@@ -197,11 +197,9 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
     return MappingProxyType(snap)
 
 
-async def _record(
-    store: BindingStore, op: Operation, steps: tuple[str, ...]
-) -> OperationRecord | Outcome:
-    """Journal the intended effect — an `Outcome` means it refused or could not answer."""
-    record = OperationRecord(
+def _journaled(op: Operation, steps: tuple[str, ...]) -> OperationRecord:
+    """The journal's record of an operation none of whose steps is done."""
+    return OperationRecord(
         operation_id=op.operation_id,
         kind=op.kind,
         state=OperationJournalState.PENDING,
@@ -209,14 +207,39 @@ async def _record(
         snapshot=_op_snapshot(op),
         actor=op.actor.person_id,
     )
+
+
+async def _record(
+    store: BindingStore, op: Operation, steps: tuple[str, ...]
+) -> OperationRecord | Outcome:
+    """Journal the intended effect — an `Outcome` means it refused or could not answer."""
+    record = _journaled(op, steps)
     outcome = await store.record_operation(record)
     return record if outcome.status is OutcomeStatus.COMPLETE else outcome
 
 
+class _UndoneError(Exception):
+    """Takes back what a change wrote; it carries how the change ended."""
+
+    def __init__(self, outcome: Outcome) -> None:
+        self.outcome = outcome
+
+
+async def in_one_change(store: BindingStore, change: StepEffect) -> Outcome:
+    """Commit all that `change` writes, or nothing where it is refused or cannot be done. An
+    incomplete one is committed: it has written down what it leaves owed."""
+    try:
+        async with store.one_change():
+            outcome = await change()
+            if outcome.status not in (OutcomeStatus.COMPLETE, OutcomeStatus.INCOMPLETE):
+                raise _UndoneError(outcome)
+            return outcome
+    except _UndoneError as undone:
+        return undone.outcome
+
+
 def _steps_for(op: Operation) -> tuple[str, ...]:
-    if op.kind in ("delegate", "revoke_delegation"):
-        return ("record", "publish")
-    return ("record", "binding", "publish")
+    return ("record",) if op.kind in ("delegate", "revoke_delegation") else ("record", "binding")
 
 
 async def _step_done(store: BindingStore, record: OperationRecord, step: str) -> None:
@@ -239,18 +262,12 @@ async def _finish(
     await store.update_operation(replace(record, state=state, outcome=outcome, detail=detail))
 
 
-#: The steps of an operation whose effect is on record whole and waits only to be in force.
-ONLY_PUBLISH = MappingProxyType({"publish": "pending"})
-
-
-async def finish_published(store: BindingStore) -> None:
-    """Close every operation that waited only to be in force, whoever made and published it."""
+async def close_recorded(store: BindingStore) -> None:
+    """Close what an earlier release left open to be published: on record, it is in force."""
     for record in await store.incomplete_operations():
-        if record.steps == ONLY_PUBLISH:
-            await store.update_operation(replace(
-                record, state=OperationJournalState.COMPLETE,
-                steps=MappingProxyType({"publish": "done"}),
-                outcome=OutcomeStatus.COMPLETE.value))
+        if set(record.steps) == {"publish"}:
+            await _finish(store, record, OperationJournalState.COMPLETE,
+                          OutcomeStatus.COMPLETE.value)
 
 
 def _pending(record: OperationRecord, step: str) -> bool:
@@ -258,8 +275,7 @@ def _pending(record: OperationRecord, step: str) -> bool:
 
 
 def _unrecorded(record: OperationRecord) -> bool:
-    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
-    return any(_pending(record, step) for step in record.steps if step != "publish")
+    return any(_pending(record, step) for step in record.steps)
 
 
 async def _fail(
@@ -331,7 +347,7 @@ async def _revisions_fresh(store: BindingStore, op: Operation) -> Outcome | None
             record = await store.record_for(account=op.target.account)
             if record is not None and str(record.revision) != observed:
                 return denied("stale-ownership-revision")
-        # "authority": unversioned — statement-record publish is the write-path proof.
+        # "authority": unversioned; it is read again where the change is decided.
     return None
 
 
@@ -372,7 +388,6 @@ async def _person_authority(
     """The digest an `authority` observed-revision compares against for a person set."""
     try:
         held = await statements.all_statements()
-        blocked = await statements.blocked_subjects()
     except Exception:  # noqa: BLE001 — broken record is unavailable, never a digest
         return check_unavailable("authority-unavailable")
     lines = [
@@ -386,11 +401,6 @@ async def _person_authority(
                 f"membership:{membership.scope.kind.value}:{membership.scope.id}:"
                 f"{membership.state.value}:{','.join(sorted(membership.sources))}"
             )
-    for subject in blocked:
-        if subject is ANYONE:
-            lines.append("block:anyone")
-        elif subject.id in persons:
-            lines.append(f"block:{subject.id}")
     return _digest_lines(lines)
 
 

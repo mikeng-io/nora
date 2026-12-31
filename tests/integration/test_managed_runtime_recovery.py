@@ -224,7 +224,6 @@ async def test_a_running_managed_backend_answers_unavailable_when_its_record_is_
             operation_id="seed-generated-miles",
         )
         assert granted.status is OutcomeStatus.COMPLETE
-        assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
         assert (await services.access.check(
             scope=room, person_id="generated-miles",
             permit="view")).verdict is Verdict.ALLOWED

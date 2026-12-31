@@ -50,7 +50,6 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings, build_door
 from nora.web.v1.changes import notice_frame
 from nora.web.v1.changes_route import add_changes_path
@@ -85,7 +84,8 @@ async def _world(timings: ChangeTimings = TIMINGS) -> dict[str, Any]:
     scope = Scope(ScopeKind.ROOM, room_scope_id(*ROOM))
     topology = FakeTopologySource(rooms={scope.id: ("family", False)},
                                   units={"family"})
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
+    bindings, grants = FakeBindingStore(), _SlowGrants(clock)
+    statements = grants.statements
     sessions = FakeSessionAuthority()
     authority = AuthorityService(bindings, statements, grants, topology)
     for person, token, session_id in ((PERSON, TOKEN, SESSION), (OTHER, OTHER_TOKEN, "s-2")):
@@ -104,7 +104,6 @@ async def _world(timings: ChangeTimings = TIMINGS) -> dict[str, Any]:
         ))
     assert (await statements.change(add=(SEAT,), operation_id="seed")
             ).status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
 
     async def traced(person_id: str) -> Any:  # like an instrumented access client, a span a call
@@ -295,18 +294,17 @@ async def _life_over(world: dict[str, Any]) -> None:
     await world["clock"].advance_to(world["clock"].time() + world["hub"].timings.life)
 
 
-async def _publish(world: dict[str, Any], **change: tuple[Statement, ...]) -> None:
+async def _give(world: dict[str, Any], **change: tuple[Statement, ...]) -> None:
     assert (await world["statements"].change(**change, operation_id=f"op-{uuid4()}")
             ).status is OutcomeStatus.COMPLETE
-    assert (await world["authority"].publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _flap(world: dict[str, Any]) -> None:
     """Lose the room, then regain it: an access changed, then a content changed, a check each."""
     check = world["hub"].timings.check
-    await _publish(world, release=(SEAT,))
+    await _give(world, release=(SEAT,))
     await world["clock"].advance_to(world["clock"].time() + check)
-    await _publish(world, add=(SEAT,))
+    await _give(world, add=(SEAT,))
     await world["clock"].advance_to(world["clock"].time() + check)
 
 

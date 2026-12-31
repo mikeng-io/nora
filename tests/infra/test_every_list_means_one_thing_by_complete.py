@@ -65,7 +65,7 @@ from tests.web.test_graph_messages_api_v1 import HEADERS as MESSAGES_HEADERS
 from tests.web.test_graph_messages_api_v1 import _door as messages_door
 from tests.web.test_management_reach_api import HALL, SPACE, _getter, _h, _seeded, ids_of
 from tests.web.test_management_reads_api import HEADERS_A as HEADERS_A_READS
-from tests.web.test_management_reads_api import TOKEN_A, _mint, _publish, _register_signal
+from tests.web.test_management_reads_api import TOKEN_A, _give, _mint, _register_signal
 from tests.web.test_portal_contract import _every_route
 
 Key = tuple[str, ...]
@@ -212,11 +212,11 @@ async def _room_people(env: dict[str, Any], path: str) -> list[Page]:
         FakeBindingStore(), FakeSessionAuthority(), FakeStatementRecord())
     topology = FakeTopologySource(rooms={room_scope_id("signal", "conv-hikers"): UNIT},
                                   units={UNIT})
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     await _register_signal(bindings, person_id="alice", phone="+15550103333",
                            display_name="Alice")
     _mint(sessions, token=TOKEN_A, person_id="alice")
-    await _publish(statements, authority, Statement(
+    await _give(statements, Statement(
         Identity("alice"), Action.VIEW, room_address("signal", "conv-hikers"), Effect.ALLOW,
         authored()))
     reach = PeopleInReach(topology=topology, authority=authority, reads=_Listed(),

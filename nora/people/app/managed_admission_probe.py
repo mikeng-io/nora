@@ -28,7 +28,6 @@ class AdmissionFacts:
     supports: frozenset[tuple[str, str, str, str]]     # (person, kind, scope_id, source)
     operations: frozenset[tuple[str, str, str]]        # (operation_id, kind, state)
     holds: frozenset[tuple[str, str]]                  # (person_id, operation_id)
-    blocks: int
     link_rows: int
     scoped_names: int   # an import writes none — any row is foreign state
     statements: frozenset[tuple[str | None, str, str, str, str, str]] = frozenset()

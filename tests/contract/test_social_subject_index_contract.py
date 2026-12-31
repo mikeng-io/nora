@@ -27,14 +27,13 @@ from nora.people.app.managed import ManagedServices
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeSocialSubjectIndex
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 
 _JORDAN, _SAM, _KIM, _NOBODY = "10000001", "10000004", "10000005", "19999999"
 
@@ -78,7 +77,7 @@ async def _managed_arm() -> tuple[ManagedSubjectIndex, FakeBindingStore]:
     topology = FakeTopologySource(
         rooms={scope.id: (unit, False) for unit, scope in room.items()},
         units=("u1", "u2", "u3"))
-    services = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
+    services = ManagedServices(bindings, *fake_access(), topology,
                                FakeIdentityRegistry(), FakeLinkRequests())
     return ManagedSubjectIndex(services.access), bindings
 

@@ -73,7 +73,8 @@ async def _case(engine, config, tmp_path, database_url):
         await bindings.register(person=case.bindings.people[account.person_id],
             account=replace(account, account_id=str(uuid4())), membership=member)
     case.bindings = bindings
-    case.access = ManagedServices(bindings, SqlStatementRecord(engine), FakeGrantStore(),
+    statements = SqlStatementRecord(engine)
+    case.access = ManagedServices(bindings, statements, FakeGrantStore(statements),
                                   case.topology, case.registry, FakeLinkRequests()).access
     config = config.model_copy(deep=True, update={
         "analytics": config.analytics.model_copy(update={"enabled": True}),

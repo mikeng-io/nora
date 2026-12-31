@@ -21,13 +21,12 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.reminders import Reminder, ReminderState
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeRosterSource
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_scoped_engagement_names import (
     _M_PERSON,
     _M_ROOM,
@@ -86,7 +85,7 @@ async def test_a_member_only_of_a_sibling_unit_is_nobody_in_this_room():
     resolve set cannot name them."""
     bindings, _ = _managed()
     access = ManagedServices(
-        bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(
+        bindings, *fake_access(), FakeTopologySource(
             rooms={_M_ROOM.id: (_M_UNIT.id, False), _M_SIBLING.id: (_M_UNIT.id, False),
                    _S_ROOM.id: (_S_UNIT.id, False)},
             units={_M_UNIT.id, _S_UNIT.id}), FakeIdentityRegistry(), FakeLinkRequests()).access

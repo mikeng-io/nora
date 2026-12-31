@@ -35,7 +35,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeDocumentStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access, taken_back
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -142,8 +142,9 @@ async def _setup_world(
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
-    statements = FakeStatementRecord()
-    grants = grant_store if grant_store is not None else FakeGrantStore()
+    grants = grant_store or fake_access()[1]
+    statements = grants.statements
+    assert isinstance(statements, FakeStatementRecord)
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -162,7 +163,6 @@ async def _setup_world(
         operation_id="op-seed-doc-ops",
     )
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     readers = managed_readers(
         (ROOM_A, ROOM_B), bindings=bindings, topology=topology, authority=authority, unit=UNIT.id)
     door_metrics = metrics if metrics is not None else Metrics()
@@ -529,7 +529,7 @@ class _RevokeOnSecondAskGrantStore(FakeGrantStore):
     """Revokes ROOM_A or fails on the second `ask()` call of a request."""
 
     def __init__(self, *, fail_second: bool = False) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.calls = 0
         self.first: tuple[Any, ...] = ()
         self.arm = False
@@ -545,9 +545,7 @@ class _RevokeOnSecondAskGrantStore(FakeGrantStore):
                 if self.fail_second:
                     self.down = True
                 else:
-                    self._statements = frozenset(
-                        st for st in self._statements if st.resource != ADDR_A
-                    )
+                    taken_back(self, ADDR_A)
         return await super().ask(questions, registry)
 
 
@@ -556,7 +554,7 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
     aiohttp_client: Any, fail_second: bool,
 ) -> None:
     grants = _RevokeOnSecondAskGrantStore(fail_second=fail_second)
-    app, store, _bindings, _statements, _, authority, _metrics = await _setup_world(
+    app, store, _bindings, _statements, _, _authority, _metrics = await _setup_world(
         grant_store=grants,
     )
     client = await aiohttp_client(app)
@@ -582,14 +580,15 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
     await store.set_state(document_id=doc_id, state="active", set_by="bob")
 
     # Arm revocation/failure on the 2nd check for both archive and revision restore.
+    held = grants.statements.statements
     for payload in (
         {"kind": "archive", "subject": str(doc_id), "observed_revision": 2},
         {"kind": "restore", "subject": str(doc_id), "observed_revision": 2, "revision": 1},
     ):
+        grants.statements.statements = held
         grants.arm = False
         grants.down = False
         grants.calls = 0
-        await authority.publish()
 
         grants.arm = True
         op_id = str(uuid4())

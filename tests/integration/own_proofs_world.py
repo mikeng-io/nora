@@ -209,7 +209,7 @@ async def served(
         )
         registry, codes = KratosIdentityRegistry(admin), FakeSignInCodes()
         services = ManagedServices(
-            bindings, statements, FakeGrantStore(), FakeTopologySource(), registry,
+            bindings, statements, FakeGrantStore(statements), FakeTopologySource(), registry,
             FakeLinkRequests(), proofs=KratosProofAuthority(
                 KratosProofClient(http, *at), sessions=authority, opener=opener))
         proofs = wire.own_proofs(services, cfg=cfg, sessions=authority, codes=True)

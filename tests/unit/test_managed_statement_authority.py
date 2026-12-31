@@ -165,7 +165,7 @@ async def test_a_delegation_carries_exactly_its_named_permits():
 async def test_an_open_room_admits_an_unmapped_sender_without_widening():
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={"signal/conv-open": (UNIT.id, False), ROOM.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -204,7 +204,7 @@ async def test_open_room_admission_grants_no_unit_and_no_sibling_read():
     open_addr = ResourceAddress(ResourceKind.GROUP_ROOM, open_room.id)
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={open_room.id: (UNIT.id, False), ROOM.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -248,7 +248,6 @@ async def test_statement_on_removed_room_does_not_stop_other_statements_publishi
             operation_id="op-mixed",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
     assert (
         await svc.check(scope=ROOM, person_id=PERSON, permit="speak")
     ).verdict is Verdict.ALLOWED

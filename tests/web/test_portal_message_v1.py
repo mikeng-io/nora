@@ -42,10 +42,9 @@ from nora.people import AuthorityService
 from nora.persons import Persons
 from nora.platform.bridge.rehydrate import message_from_dict
 from nora.policy import Conversation, Policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_item_registration import _UNIT as UNIT
 from tests.infra.test_item_registration import (
     _registration,
@@ -118,11 +117,10 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
-    statements, grants = FakeStatementRecord(), FakeGrantStore()
+    statements, grants = fake_access()
     topology = FakeTopologySource(rooms={SCOPE_A.id: (UNIT, False)}, units={UNIT})
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(add=VIEW_A, operation_id="op-seed")
-    await authority.publish()
     access, metrics = Access(), Metrics()
     persons = _persons(merged=False)
     policy = _policy()

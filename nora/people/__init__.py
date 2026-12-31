@@ -6,7 +6,6 @@ from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )
 from nora.people.adapters.issuer_api import resource_metadata as resource_metadata
-from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
 from nora.people.adapters.kratos_sessions import (
     KratosSessionAuthority as KratosSessionAuthority,
 )
@@ -52,7 +51,6 @@ from nora.people.adapters.recognition_choice import (
     SqlRecognitionChoice as SqlRecognitionChoice,
 )
 from nora.people.adapters.record_grant_store import RecordGrantStore as RecordGrantStore
-from nora.people.adapters.record_grant_store import everybody_on_record as everybody_on_record
 from nora.people.adapters.sessions_api import SessionItem as SessionItem
 from nora.people.adapters.sessions_api import sessions_route as sessions_route
 from nora.people.adapters.set_up_api import set_up_steps as set_up_steps
@@ -65,9 +63,6 @@ from nora.people.adapters.sign_in_api import (
     unavailable_sign_in_steps as unavailable_sign_in_steps,
 )
 from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
-from nora.people.app.access_comparison import Comparison as Comparison
-from nora.people.app.access_comparison import Everybody as Everybody
-from nora.people.app.access_comparison import compare_access as compare_access
 from nora.people.app.app_sign_in import AppSignIn as AppSignIn
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (

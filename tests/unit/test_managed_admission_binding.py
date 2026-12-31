@@ -43,7 +43,7 @@ from tests.unit.test_managed_admission import _sources
 def graph():
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     return store, statements, grants, registry, FileAdmission(
         bindings=store,
@@ -162,7 +162,7 @@ class _PhantomJournal(FakeAdmissionProbe):
 async def test_a_journal_row_the_store_cannot_read_back_is_unavailable(tmp_path):
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)

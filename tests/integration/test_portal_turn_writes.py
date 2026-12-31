@@ -58,12 +58,11 @@ from nora.memory.domain.retrieval import ReadingRoom
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.policy import Conversation, Policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from tests.builders import override_config, without_range
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario
@@ -108,7 +107,7 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", key): (UNIT, False) for key in (GROUP, HALL, HIDDEN, CHAT)},
         units={UNIT}, primary_unit=UNIT)
-    statements, grants = FakeStatementRecord(), FakeGrantStore()
+    statements, grants = fake_access()
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(operation_id="op-seed", add=(
         *(allow(OTHER, action, room) for action in (Action.VIEW, Action.SPEAK)
@@ -117,7 +116,6 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
         allow(PERSON, Action.VIEW, HALL),
         *(Statement(Identity(who), Action.DIRECT, ResourceAddress(ResourceKind.UNIT, UNIT),
                     Effect.ALLOW, authored()) for who in (PERSON, OTHER))))
-    await authority.publish()
     return IdentityAccess(bindings=bindings, authority=authority, topology=topology), grants
 
 

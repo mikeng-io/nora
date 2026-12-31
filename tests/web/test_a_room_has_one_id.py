@@ -27,8 +27,8 @@ from tests.web.test_graph_claims_api_v1 import _FakeSubjectReader, _make_screen,
 from tests.web.test_management_reads_api import (
     HEADERS_A,
     TOKEN_A,
+    _give,
     _mint,
-    _publish,
     _register_signal,
 )
 
@@ -46,10 +46,10 @@ async def test_what_was_stored_under_a_former_id_says_the_listed_room(
     policy = load_policy(path)
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     statements, topology = FakeStatementRecord(), FileTopologySource(policy)
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     await _register_signal(bindings, person_id="alice", phone="+15550103333", display_name="Alice")
     _mint(sessions, token=TOKEN_A, person_id="alice")
-    await _publish(statements, authority, Statement(
+    await _give(statements, Statement(
         Identity("alice"), Action.VIEW, room_address("telegram", OWN), Effect.ALLOW, authored()))
     documents, files = FakeDocumentStore(), _Files()
     for room in (OWN, FORMER):

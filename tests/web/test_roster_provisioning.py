@@ -9,14 +9,13 @@ from nora.domain.identity import Identifier
 from nora.domain.managed import ObservationFreshness
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.people.app.managed import ManagedServices
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 
 PATH = "/app/v1/management/rosters"
@@ -44,7 +43,7 @@ def roster(key="generated-snapshot", members=None, **kwargs):
 
 @pytest.fixture
 async def surface(aiohttp_client):
-    services = ManagedServices(FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
+    services = ManagedServices(FakeBindingStore(), *fake_access(),
         FakeTopologySource(rooms={ROOM.id: (UNIT.id, False)},
             units={UNIT.id}),
         FakeIdentityRegistry(), FakeLinkRequests(),

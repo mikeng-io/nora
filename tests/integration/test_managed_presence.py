@@ -419,7 +419,6 @@ async def _may_view(services, room, person):
     await services.statements.change(add=(Statement(
         Identity(person), Action.VIEW, await services.topology.address_of(room), Effect.ALLOW,
         authored()),), operation_id=f"generated-view-{person}")
-    await services.authority.publish()
 
 
 @pytest.fixture
@@ -464,8 +463,8 @@ async def location(case):
     async with TestServer(_metrics_app(Metrics(), case.collector, directory_key=key)) as server:
         observations = HttpCircleObservations(base_url=str(server.make_url("/")), key=key,
                                                circles=(CIRCLE,), ttl_ms=180_000)
-        services = ManagedServices(case.bindings, SqlStatementRecord(case.engine),
-            FakeGrantStore(), topology,
+        statements = SqlStatementRecord(case.engine)
+        services = ManagedServices(case.bindings, statements, FakeGrantStore(statements), topology,
             case.registry, FakeLinkRequests(), circle_observations=observations)
         access = services.access
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
@@ -710,7 +709,6 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         outcome, remote = await wired.services.registry.ensure_identity(external_id=PERSON)
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
-        await wired.services.authority.publish()
         access = wired.services.access
         selected = presence(cfg, case.engine, Metrics(), None, access)
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,

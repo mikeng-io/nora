@@ -107,7 +107,6 @@ async def test_a_page_of_documents_asks_no_more_for_more_rooms(
             for rooms, action in ((named, Action.VIEW), (nameless, Action.SPEAK))
             for room in rooms), operation_id="generated-more-rooms")
         assert changed.status.value == "complete"
-        assert (await managed.authority.publish()).status.value == "complete"
         made = [await _document(world, room, n) for n, room in enumerate((*named, *nameless))]
 
         page = await trips.of(world, DOCUMENTS)

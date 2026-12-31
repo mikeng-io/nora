@@ -69,11 +69,11 @@ def _addr(room: tuple[str, str]) -> ResourceAddress:
 
 
 class _SlowGrants(FakeGrantStore):
-    """Keto that answers only after `delay` seconds of the injected clock; while `late` holds
+    """A store that answers only after `delay` seconds of the injected clock; while `late` holds
     waits, each question is answered when asked but returned only after the next of them."""
 
     def __init__(self, clock: ManualClock) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.clock = clock
         self.delay = 0.0
         self.late: list[float] = []
@@ -123,7 +123,8 @@ async def _world() -> World:
         rooms={scope.id: ("family", room == ROOM_OPEN) for room, scope in scopes.items()},
         units={"family"},
     )
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
+    bindings, grants = FakeBindingStore(), _SlowGrants(clock)
+    statements = grants.statements
     authority = AuthorityService(bindings, statements, grants, topology)
     sessions = FakeSessionAuthority()
     for person in ("alice", "bob"):
@@ -140,7 +141,6 @@ async def _world() -> World:
     ), operation_id="seed")).status is OutcomeStatus.COMPLETE
     assert (await statements.change(release=(left,), operation_id="alice-leaves")).status \
         is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     assert await named("alice") == frozenset({ROOM_A})  # the rule, read from the real code
     hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(named)}, TIMINGS, clock)

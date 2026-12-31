@@ -180,7 +180,7 @@ holds each one's shape.
   not what or where. That, and the revision for the next change, is told once: sent again or
   read back, an operation answers its outcome and reason alone. The [notice](conventions.md#live-changes) of
   a changed statement goes only to those who may read such a statement there, when it is
-  written and when it is in force.
+  written.
 
 ## Telling Nora something
 

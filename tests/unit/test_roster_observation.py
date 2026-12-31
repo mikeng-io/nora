@@ -26,7 +26,6 @@ from nora.domain.managed import (
     MembershipState,
     ObservationFreshness,
     OperationJournalState,
-    Outcome,
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
@@ -42,7 +41,8 @@ from nora.domain.management import (
     TargetKind,
 )
 from nora.people.app.managed import AuthorityService
-from nora.testing.grant_store import FakeGrantStore
+from nora.people.app.managed_ops import _journaled
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -53,23 +53,9 @@ MEMBER = Identifier(platform="signal", kind="uuid", value="generated-member")
 NOW = 1_760_000_000_000
 
 
-class _RebuildFails(FakeGrantStore):
-    def __init__(self) -> None:
-        super().__init__()
-        self.fail_rebuild = False
-
-    async def rebuild(self, registry, statements) -> Outcome:
-        if self.fail_rebuild:
-            return Outcome(OutcomeStatus.UNAVAILABLE, "down")
-        return await super().rebuild(registry, statements)
-
-
-def _service(
-    grants: FakeGrantStore | None = None,
-) -> tuple[FakeBindingStore, FakeStatementRecord, FakeGrantStore, AuthorityService]:
+def _service() -> tuple[FakeBindingStore, FakeStatementRecord, FakeGrantStore, AuthorityService]:
     store = FakeBindingStore()
-    statements = FakeStatementRecord()
-    grants = grants or FakeGrantStore()
+    statements, grants = fake_access()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -118,7 +104,6 @@ async def _member(
             operation_id="seed-member",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
 
 
 def _roster(
@@ -252,7 +237,6 @@ async def test_a_new_operation_cannot_reapply_an_accepted_observation():
         ),
         operation_id="manual-clear",
     )
-    await svc.publish()
     assert (await svc.apply(accepted)).status is OutcomeStatus.COMPLETE
     assert not await store.members_of(ROOM)
     duplicate = await svc.apply(_roster("op-replacement", NOW - 10_000, members={MEMBER}))
@@ -289,24 +273,22 @@ async def test_observation_marks_stay_inside_their_source():
 
 
 async def test_an_interrupted_roster_replays_as_superseded_after_a_newer_one():
-    store, statements, grants, svc = _service(grants=_RebuildFails())
+    store, statements, _grants, svc = _service()
     await _member(store, statements, svc)
-    assert isinstance(grants, _RebuildFails)
-    grants.fail_rebuild = True
+    svc._topology.partial = True  # so nobody can be taken off a member list
     interrupted = await svc.apply(_roster("op-interrupted", NOW - 20_000))
     assert interrupted.status is OutcomeStatus.INCOMPLETE
     record = await store.operation("op-interrupted")
     assert record is not None and record.state is OperationJournalState.INCOMPLETE
-    grants.fail_rebuild = False
     newer = await svc.apply(_roster("op-newer", NOW - 10_000, members={MEMBER}))
     assert newer.status is OutcomeStatus.COMPLETE
+    svc._topology.partial = False
     replayed = await svc.apply_replay(record)
     assert replayed.status is OutcomeStatus.COMPLETE
     assert replayed.detail == "superseded"
     closed = await store.operation("op-interrupted")
     assert closed is not None and closed.state is OperationJournalState.COMPLETE
     assert (await store.members_of(ROOM))[0].state is MembershipState.MEMBER
-    assert await statements.blocked_subjects() == frozenset()
     assert (
         await svc.check(scope=ROOM, person_id="person_member", permit="speak")
     ).verdict is Verdict.ALLOWED
@@ -324,7 +306,6 @@ async def test_a_complete_retraction_leaves_restrictions_and_other_support_in_pl
     assert (
         await statements.change(add=(allow_view, deny_view), operation_id="seed-authored")
     ).status is OutcomeStatus.COMPLETE
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
     assert (
         await svc.check(scope=ROOM, person_id="person_member", permit="view")
     ).verdict is Verdict.DENIED
@@ -338,27 +319,50 @@ async def test_a_complete_retraction_leaves_restrictions_and_other_support_in_pl
     ).verdict is Verdict.DENIED
 
 
-async def test_an_incomplete_roster_departure_blocks_until_reconciled():
-    store, statements, grants, svc = _service(grants=_RebuildFails())
+async def test_whoever_left_is_refused_at_once_also_while_the_member_list_has_to_wait():
+    store, statements, _grants, svc = _service()
     await _member(store, statements, svc)
-    assert isinstance(grants, _RebuildFails)
-    grants.fail_rebuild = True
-    interrupted = await svc.apply(_roster("op-incomplete", NOW - 20_000))
-    assert interrupted.status is OutcomeStatus.INCOMPLETE
-    record = await store.operation("op-incomplete")
-    assert record is not None and record.state is OperationJournalState.INCOMPLETE
-    assert await statements.blocked_subjects() == frozenset({Identity("person_member")})
-    verdict = await svc.check(scope=ROOM, person_id="person_member", permit="speak")
-    assert verdict.verdict is Verdict.UNAVAILABLE
-    assert verdict.detail == "authority-blocked"
-    grants.fail_rebuild = False
-    finished = await svc.reconcile()
-    assert [r.operation_id for r in finished] == ["op-incomplete"]
-    assert await statements.blocked_subjects() == frozenset()
+    svc._topology.partial = True
+    owed = await svc.apply(_roster("op-owed", NOW - 20_000))
+    assert (owed.status, owed.detail) == (OutcomeStatus.INCOMPLETE, "rooms-unknown")
+    assert [m.person_id for m in await store.members_of(ROOM)] == ["person_member"]
+    for finished in ((), ("op-owed",)):
+        assert (
+            await svc.check(scope=ROOM, person_id="person_member", permit="speak")
+        ).verdict is Verdict.DENIED
+        assert tuple(r.operation_id for r in await svc.reconcile()) == finished
+        svc._topology.partial = False
     assert not await store.members_of(ROOM)
-    assert (
-        await svc.check(scope=ROOM, person_id="person_member", permit="speak")
-    ).verdict is Verdict.DENIED
+
+
+@pytest.mark.parametrize("lost", ["record_observation", "record_operation", "change",
+                                  "set_membership", "drop_membership_support"])
+async def test_a_list_that_fails_on_its_way_leaves_everything_and_can_be_sent_again(
+    monkeypatch, lost,
+):
+    store, statements, _grants, svc = _service()
+    await _member(store, statements, svc)
+    newcomer = Identifier(platform="signal", kind="uuid", value="generated-newcomer")
+    await _person(store, "person_newcomer", newcomer)
+    before = await statements.all_statements()
+    holder = statements if lost == "change" else store
+    write = getattr(holder, lost)
+
+    async def dies(*told, **asked):
+        await write(*told, **asked)
+        raise RuntimeError("generated crash")
+
+    monkeypatch.setattr(holder, lost, dies)
+    listed = _roster("op-list", NOW - 10_000, members=(newcomer,))
+    assert (await svc.apply(listed)).status is OutcomeStatus.UNAVAILABLE
+    assert await statements.all_statements() == before
+    assert [m.person_id for m in await store.members_of(ROOM)] == ["person_member"]
+    assert not store.marks and await store.operation("op-list") is None
+
+    monkeypatch.undo()
+    assert (await svc.apply(listed)).status is OutcomeStatus.COMPLETE
+    assert [m.person_id for m in await store.members_of(ROOM)] == ["person_newcomer"]
+    assert {s.subject.id for s in await statements.all_statements()} == {"person_newcomer"}
 
 
 @pytest.mark.parametrize("elapsed_ms", [0, 120_000])
@@ -368,10 +372,11 @@ async def test_reconstructed_roster_rechecks_freshness_before_departure(elapsed_
     statements.down = True
     interrupted = await initial.apply(_roster("op-aging", NOW - 20_000))
     assert interrupted.status is OutcomeStatus.UNAVAILABLE
-    journal = await store.operation("op-aging")
-    assert journal is not None
-    assert await store.members_of(ROOM)
+    assert await store.operation("op-aging") is None and not store.marks
     statements.down = False
+    # As a release that wrote step by step left it.
+    journal = _journaled(_roster("op-aging", NOW - 20_000), ("record", "binding", "publish"))
+    await store.record_operation(journal)
     current = AuthorityService(
         store,
         statements,

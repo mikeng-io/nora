@@ -212,7 +212,7 @@ async def _authority(bindings: FakeBindingStore) -> tuple[AuthorityService, Fake
                scope(AWAY): (AFFILIATE, False), scope(OPEN): (UNIT, True)},
         units={UNIT, AFFILIATE}, primary_unit=UNIT)
     statements = FakeStatementRecord()
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     room = ResourceKind.GROUP_ROOM
     await statements.change(operation_id="op-seed", add=(
         *(allow(who, Action.VIEW, room, f"signal/{key}")
@@ -220,7 +220,6 @@ async def _authority(bindings: FakeBindingStore) -> tuple[AuthorityService, Fake
         allow(OTHER, Action.VIEW, room, f"signal/{HIDDEN}"),
         allow(ANYONE, Action.VIEW, room, f"signal/{OPEN}"),
         *(allow(who, Action.DIRECT, ResourceKind.UNIT, UNIT) for who in (PERSON, OTHER))))
-    await authority.publish()
     return authority, topology
 
 

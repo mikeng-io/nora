@@ -12330,7 +12330,7 @@
     "type": "object"
    },
    "StatementItem": {
-    "description": "One statement standing on the asked resource, never a verdict; `in_force` is false\nwhile its publishing waits or its resource is retired.",
+    "description": "One statement standing on the asked resource, never a verdict; `in_force` is false\nwhere its resource is retired.",
     "properties": {
      "action": {
       "enum": [

@@ -95,7 +95,7 @@ def test_the_journey_job_mirrors_the_ory_gate_wiring():
     names = [s.get("name") for s in journey["steps"]]
     for required in (
         "Start disposable pinned Ory services",
-        "Execute policy and production-client contracts",
+        "Execute production-client contracts",
         "Managed identity contracts",
         "Remove disposable services and data",
     ):

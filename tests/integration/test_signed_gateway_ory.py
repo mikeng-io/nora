@@ -123,7 +123,7 @@ async def test_the_public_door_serves_a_person_on_its_settings_alone(
         assert status == 401
         assert await world.process.parts.providers.provide()  # the accounts that sign people in
     assert region_gateway.refused == []
-    assert region_gateway.doors() == {"kratos-public", "kratos-admin", "keto-read", "keto-write"}
+    assert region_gateway.doors() == {"kratos-public", "kratos-admin"}
 
 
 async def test_client_sign_ins_and_the_sweep_of_devices_are_asked_through_the_gateway(

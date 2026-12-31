@@ -1,5 +1,5 @@
-"""Integration test: «grant» and «retract» over real Postgres and the pinned Keto, asked at the
-public door while Nora runs beside it as a process of her own: two engines, two grant stores."""
+"""Integration test: «grant» and «retract» over real Postgres, asked at the public door while
+Nora runs beside it as a process of her own: two engines over one record."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import aiohttp
 import pytest
 import sqlalchemy as sa
 
@@ -32,13 +31,12 @@ from nora.domain.changes import Change, management_notice
 from nora.domain.managed import AccessQuestion, OutcomeStatus, Verdict
 from nora.domain.managed_ports import SubjectsAsked
 from nora.domain.resource_registry import INSTANCE
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
 from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people import GrantOperations, KetoGrantStore, SqlStatementReads
+from nora.people import GrantOperations, RecordGrantStore, SqlStatementReads
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
@@ -48,7 +46,6 @@ from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.integration.managed_ory import keto_module as keto_module
 from tests.integration.test_management_reach_ory import _register
 from tests.web.test_management_reach_api import (
     CHANNEL,
@@ -65,23 +62,11 @@ NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PEOPLE = ("first", "other", "bob")
 
 
-class _Keto(KetoClient):
-    """The real client, whose next writes can be lost on the way."""
-
-    lost = False
-
-    async def patch_tuples(self, *, inserts: Any = (), deletes: Any = ()) -> Any:
-        if self.lost:
-            raise aiohttp.ClientConnectionError("lost")
-        return await super().patch_tuples(inserts=inserts, deletes=deletes)
-
-
 @dataclass
 class Side:
-    """One process: its own engine, its own grant store."""
+    """One process, with an engine of its own."""
 
     engine: Any
-    keto: _Keto
     services: ManagedServices
     grants: GrantOperations
 
@@ -127,7 +112,7 @@ class Side:
 
 @asynccontextmanager
 async def _side(
-    url: str, urls: tuple[str, str], tmp: Path, sessions: FakeSessionAuthority,
+    url: str, tmp: Path, sessions: FakeSessionAuthority,
     channels: StaticChannelDirectory | None = None,
 ) -> AsyncIterator[Side]:
     """With `channels` the running Nora; without, a process as `nora public-door` builds it."""
@@ -136,27 +121,25 @@ async def _side(
     policy = load_policy(path) if channels is None else load_policy(path, channels=channels)
     engine = create_sql_engine(url)
     try:
-        async with aiohttp.ClientSession() as http:
-            keto = _Keto(http, read_url=urls[0], write_url=urls[1])
-            services = ManagedServices(
-                SqlBindingStore(engine), SqlStatementRecord(engine), KetoGrantStore(keto),
-                FileTopologySource(policy, keeps_rooms=channels is not None),
-                FakeIdentityRegistry(), FakeLinkRequests())
-            yield Side(engine, keto, services, GrantOperations(
-                services=services, sessions=sessions))
+        services = ManagedServices(
+            SqlBindingStore(engine), SqlStatementRecord(engine), RecordGrantStore(engine),
+            FileTopologySource(policy, keeps_rooms=channels is not None),
+            FakeIdentityRegistry(), FakeLinkRequests())
+        yield Side(engine, services, GrantOperations(
+            services=services, sessions=sessions))
     finally:
         await engine.dispose()
 
 
 @pytest.fixture
 async def sides(
-    clean_pg_url: str, keto_module: tuple[str, str], tmp_path: Path,
+    clean_pg_url: str, tmp_path: Path,
 ) -> AsyncIterator[tuple[Side, Side]]:
     """The door and Nora. `first` holds every management action on the instance, `other` may
     manage grants on the unit, and bob may see a room and a channel, where anyone may speak."""
     sessions = FakeSessionAuthority()
-    async with _side(clean_pg_url, keto_module, tmp_path, sessions) as door, _side(
-            clean_pg_url, keto_module, tmp_path, sessions,
+    async with _side(clean_pg_url, tmp_path, sessions) as door, _side(
+            clean_pg_url, tmp_path, sessions,
             StaticChannelDirectory({GUILD: {CHANNEL: "hall"}})) as nora:
         for person in PEOPLE:
             bindings = nora.services.bindings
@@ -177,42 +160,37 @@ async def sides(
             Statement(ANYONE, Action.SPEAK, HALL, Effect.ALLOW, authored()),
         ), operation_id=f"seed-{uuid4()}")
         assert seeded.status is OutcomeStatus.COMPLETE
-        assert (await nora.services.authority.publish()).status is OutcomeStatus.COMPLETE
         yield door, nora
 
 
-async def test_what_the_door_changes_nora_puts_in_force_and_no_channel_loses_anybody(
+async def test_what_the_door_changes_is_in_force_in_nora_and_no_channel_loses_anybody(
     sides: tuple[Side, Side],
 ) -> None:
     door, nora = sides
-    bob = Identity("bob")
-    given = await door.ask("other", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), NORTH)
-    assert (given.outcome, given.revision) == (OperationOutcome.INCOMPLETE, None)
-    assert given.recorded_at is not None
-    assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.DENIED  # not in force yet
-    opened = await door.ask("other", "grant", Effect.ALLOW, ANYONE, (Action.VIEW,), NORTH)
-    assert opened.outcome is OperationOutcome.INCOMPLETE
+    bob, allow = Identity("bob"), Effect.ALLOW
+    assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.DENIED
+    given = await door.ask("other", "grant", allow, bob, (Action.VIEW, Action.SPEAK), NORTH)
+    assert given.outcome is OperationOutcome.COMPLETE and given.recorded_at is not None
+    assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.ALLOWED
+    opened = await door.ask("other", "grant", allow, ANYONE, (Action.VIEW,), NORTH)
+    assert opened.outcome is OperationOutcome.COMPLETE
     # The door cannot list the server's channels, and takes nobody out of them.
     assert await nora.may("bob", Action.VIEW, HALL) is Verdict.ALLOWED
     assert await nora.may(None, Action.SPEAK, HALL) is Verdict.ALLOWED
-    await nora.services.authority.reconcile()
-    assert await door.read_back("other", given) is OperationOutcome.COMPLETE
-    assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.ALLOWED
 
-    taken = await door.ask(
-        "other", "retract", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), NORTH,
-        revision=await door.seen("other", bob, NORTH))
+    taken = await door.ask("other", "retract", allow, bob, (Action.VIEW, Action.SPEAK), NORTH,
+                           revision=await door.seen("other", bob, NORTH))
+    # Only the member list waits for whoever knows every room, and with it his next change.
     assert (taken.outcome, taken.still) == (OperationOutcome.INCOMPLETE, None)
-    # Bob waits for her, and so does the next change of his; anybody else's does not.
-    assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.UNAVAILABLE
-    again = await door.submit("other", "grant", Effect.ALLOW, bob, (Action.SPEAK,), SOUTH,
-                              revision=await door.seen("other", bob, SOUTH))
-    assert again.outcome is OperationOutcome.UNAVAILABLE
-    own = await door.ask("other", "grant", Effect.ALLOW, Identity("other"), (Action.VIEW,), SOUTH)
-    assert own.outcome is OperationOutcome.INCOMPLETE
-    await nora.services.authority.reconcile()
     assert await nora.may("bob", Action.SPEAK, NORTH) is Verdict.DENIED
     assert await nora.may("bob", Action.VIEW, NORTH) is Verdict.ALLOWED  # as anyone may
+    again = await door.submit("other", "grant", allow, bob, (Action.SPEAK,), SOUTH,
+                              revision=await door.seen("other", bob, SOUTH))
+    assert again.outcome is OperationOutcome.UNAVAILABLE
+    own = await door.ask("other", "grant", allow, Identity("other"), (Action.VIEW,), SOUTH)
+    assert own.outcome is OperationOutcome.COMPLETE
+    await nora.services.authority.reconcile()
+    assert await door.read_back("other", taken) is OperationOutcome.COMPLETE
     async with nora.engine.connect() as conn:
         actors = (await conn.execute(sa.select(MANAGED_OPERATION.c.actor).where(
             MANAGED_OPERATION.c.kind.in_(["grant_access", "revoke_access"])))).scalars().all()
@@ -239,7 +217,7 @@ async def test_a_process_that_knows_every_room_finishes_at_once_and_says_what_st
 
 
 def _lose_the_next_change(side: Side) -> None:
-    """The journal keeps the change; the statements do not get it."""
+    """The journal took the change; writing its statements fails."""
     record, whole = side.services.statements, side.services.statements.change
 
     async def lost(**_: Any) -> Any:
@@ -249,7 +227,7 @@ def _lose_the_next_change(side: Side) -> None:
     record.change = lost  # type: ignore[method-assign]
 
 
-async def test_the_last_delegate_survives_an_unfinished_earlier_removal(
+async def test_a_removal_that_failed_never_happened_and_the_last_delegate_is_counted_from_what_is(
     sides: tuple[Side, Side],
 ) -> None:
     door, nora = sides
@@ -258,39 +236,40 @@ async def test_the_last_delegate_survives_an_unfinished_earlier_removal(
         Statement(other, Action.DELEGATE, INSTANCE, Effect.ALLOW, authored()),
     ), operation_id=f"seed-{uuid4()}")
     assert added.status is OutcomeStatus.COMPLETE
-    assert (await nora.services.authority.publish()).status is OutcomeStatus.COMPLETE
 
-    async def leave(who: Identity) -> ManagementOperation:
-        return await door.ask("other", "retract", Effect.ALLOW, who, (Action.DELEGATE,), INSTANCE,
-                              revision=await door.seen("other", who, INSTANCE), confirmed=True)
+    async def leave(who: Identity) -> OperationAnswer[ManagementOperation]:
+        return await door.submit(
+            "other", "retract", Effect.ALLOW, who, (Action.DELEGATE,), INSTANCE,
+            revision=await door.seen("other", who, INSTANCE), confirmed=True)
 
     seen = await door.seen("other", first, INSTANCE)
     _lose_the_next_change(door)
-    lost = await door.ask("other", "retract", Effect.ALLOW, first, (Action.DELEGATE,), INSTANCE,
-                          revision=seen)
-    assert lost.outcome is OperationOutcome.INCOMPLETE
-    assert (await leave(other)).reason == "last_administrator"
-    await nora.services.authority.reconcile()
+    lost = await door.submit("other", "retract", Effect.ALLOW, first, (Action.DELEGATE,), INSTANCE,
+                             revision=seen)
+    assert lost.outcome is OperationOutcome.UNAVAILABLE
+    assert not await nora.services.bindings.incomplete_operations()
+    assert await door.seen("other", first, INSTANCE) == seen
+    assert await nora.may("first", Action.DELEGATE, FAMILY) is Verdict.ALLOWED
+
+    assert (await leave(first)).outcome is OperationOutcome.COMPLETE
+    last = await leave(other)
+    assert last.payload is not None and last.payload.reason == "last_administrator"
     assert await nora.may("other", Action.DELEGATE, FAMILY) is Verdict.ALLOWED
-    assert await nora.may("first", Action.DELEGATE, FAMILY) is Verdict.DENIED
 
 
-async def test_an_unfinished_removal_is_not_undone_by_somebody_who_never_saw_it(
+async def test_a_removal_is_not_undone_by_somebody_who_never_saw_it(
     sides: tuple[Side, Side],
 ) -> None:
     door, nora = sides
     bob = Identity("bob")
     await nora.ask("first", "grant", Effect.ALLOW, bob, (Action.VIEW,), NORTH)
     seen = await door.seen("first", bob, NORTH)
-    _lose_the_next_change(nora)
     taken = await nora.ask("first", "retract", Effect.ALLOW, bob, (Action.VIEW,), NORTH,
                            revision=seen)
-    assert taken.outcome is OperationOutcome.INCOMPLETE
+    assert taken.outcome is OperationOutcome.COMPLETE
     given = await door.ask("other", "grant", Effect.ALLOW, bob, (Action.VIEW,), NORTH,
                            revision=seen)
     assert given.reason == "stale_revision"
-    await nora.services.authority.reconcile()
-    assert await door.read_back("first", taken) is OperationOutcome.COMPLETE
     assert await nora.may("bob", Action.VIEW, NORTH) is Verdict.DENIED
 
 
@@ -312,7 +291,7 @@ class _Heard:
             self.on.set()
 
 
-async def test_a_change_is_told_when_it_is_written_and_when_it_is_in_force_and_only_then(
+async def test_a_change_is_told_when_it_is_written_and_only_then(
     sides: tuple[Side, Side], clean_pg_url: str,
 ) -> None:
     door, nora = sides
@@ -328,13 +307,17 @@ async def test_a_change_is_told_when_it_is_written_and_when_it_is_in_force_and_o
             add=(held,), release=(replace(held, resource=NORTH),), operation_id="same")
         given = await door.ask(
             "other", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), NORTH)
-        assert given.outcome is OperationOutcome.INCOMPLETE
+        assert given.outcome is OperationOutcome.COMPLETE
         expected = management_notice("changes", "people", "statements", "subjects", resource=NORTH,
                                      actions=(Action.SPEAK, Action.VIEW))
         assert await asyncio.wait_for(heard.changes.get(), 10) == expected
+        # The next thing told is the next change: putting the first in force told nobody anything.
         await nora.services.authority.reconcile()
-        assert await asyncio.wait_for(heard.changes.get(), 10) == expected
-        assert heard.changes.empty()
+        await door.ask("other", "grant", Effect.ALLOW, bob, (Action.SPEAK,), SOUTH,
+                       revision=await door.seen("other", bob, SOUTH))
+        assert await asyncio.wait_for(heard.changes.get(), 10) == management_notice(
+            "changes", "people", "statements", "subjects", resource=SOUTH,
+            actions=(Action.SPEAK,))
     finally:
         await listener.close()
 
@@ -375,20 +358,3 @@ async def test_two_administrators_in_two_processes_do_not_overwrite_each_other_u
         assert sorted(a.reason or "" for a in answers) == ["", "stale_revision"]
         assert OperationOutcome.UNAVAILABLE not in {a.outcome for a in answers}
         await nora.services.authority.reconcile()
-
-
-async def test_a_publish_lost_on_the_way_is_incomplete_and_nora_finishes_it(
-    sides: tuple[Side, Side],
-) -> None:
-    door, nora = sides
-    bob = Identity("bob")
-    nora.keto.lost = True
-    half = await nora.ask("other", "grant", Effect.DENY, bob, (Action.VIEW,), HALL,
-                          revision=await nora.seen("other", bob, HALL))
-    assert half.outcome is OperationOutcome.INCOMPLETE
-    # The old allow still stands in Keto, and nobody is let in on it meanwhile.
-    assert await nora.may("bob", Action.VIEW, HALL) is Verdict.UNAVAILABLE
-    nora.keto.lost = False
-    await nora.services.authority.reconcile()
-    assert await nora.may("bob", Action.VIEW, HALL) is Verdict.DENIED
-    assert await door.read_back("other", half) is OperationOutcome.COMPLETE

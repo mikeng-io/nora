@@ -345,7 +345,6 @@ async def seed_person(managed: Any, kratos_admin: str) -> Person:
         Statement(Identity(person), action, resource, Effect.ALLOW, authored())
         for action, resource in allowed), operation_id=f"seed-{uuid.uuid4().hex[:8]}")
     assert changed.status.value == "complete", changed
-    assert (await managed.authority.publish()).status.value == "complete"
     return Person(person, signal_uuid)
 
 

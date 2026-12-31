@@ -1,5 +1,5 @@
-"""`RecordGrantStore` over real Postgres: the conformance set that the fake and Keto pass, and what
-only a store that reads the record itself can promise."""
+"""What only a store that reads the record itself can promise, over real Postgres. The conformance
+set is in `test_grant_store_contract.py`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from nora.domain.access_contract import (
     RegisteredResource,
     Statement,
     derived_from,
-    expand,
     refusal,
 )
 from nora.domain.managed import OutcomeStatus, Verdict
@@ -28,7 +27,7 @@ from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
 from nora.infra.sql.statement_record import SqlStatementRecord, statement_values
-from nora.people import Everybody, GrantStore, RecordGrantStore, everybody_on_record
+from nora.people import RecordGrantStore
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,
@@ -39,7 +38,6 @@ from nora.testing.access_conformance import (
     S2,
     TREE,
     U2,
-    VERDICT_CASES,
     R,
     RegistryDescription,
     S,
@@ -79,18 +77,6 @@ async def _suspend(engine: AsyncEngine, person: Identity, lifecycle: str = "susp
             MANAGED_PERSON.c.person_id == person.id))
 
 
-async def test_every_verdict_case_is_answered_from_the_record_as_the_contract_says(engine) -> None:
-    store: GrantStore = RecordGrantStore(engine)
-    wrong = []
-    for case in VERDICT_CASES:
-        await _record(engine, expand(case.listings, case.registry).statements
-                      | set(case.statements))
-        answer, = await store.ask([case.question], case.registry)
-        if answer.verdict.value != case.expected.value:
-            wrong.append((case.group.name, case.name, answer))
-    assert not wrong
-
-
 async def test_a_statement_the_contract_refuses_changes_no_answer_even_if_it_is_there(
     engine,
 ) -> None:
@@ -127,8 +113,6 @@ async def test_who_is_suspended_is_read_with_the_statements_and_not_taken_from_t
     await _suspend(engine, ID_A)
     assert [a.verdict for a in await store.ask(asked, TREE)] == [
         Verdict.DENIED, Verdict.DENIED, Verdict.ALLOWED, Verdict.ALLOWED]
-    assert await everybody_on_record(engine) == Everybody(
-        {ID_A.id: True, ID_B.id: False, ID_C.id: False})
     await _suspend(engine, ID_A, "active")
     assert all(answer.allowed for answer in await store.ask(asked, TREE))
 
@@ -258,8 +242,6 @@ async def test_an_id_linked_away_since_the_caller_looked_is_who_it_became(engine
     await _retire(engine, ID_B, ID_A)
     linked = [Verdict.DENIED, Verdict.ALLOWED, Verdict.ALLOWED]
     assert [answer.verdict for answer in await store.ask(asked, TREE)] == linked
-    assert await everybody_on_record(engine) == Everybody(
-        {ID_A.id: False, ID_C.id: False}, frozenset({ID_B.id}))
     # Both ids at once, and somebody else beside them: each gets its own answer.
     both = [ask(who, Action.VIEW, R2) for who in (ID_A, ID_B, ID_C)]
     assert [answer.allowed for answer in await store.ask(both, TREE)] == [True, True, False]
@@ -283,7 +265,6 @@ async def test_a_state_of_a_person_that_this_version_does_not_know_closes(engine
             "ALTER TABLE managed_person DROP CONSTRAINT ck_managed_person_lifecycle"))
     await _suspend(engine, ID_A, "later")
     assert [answer.allowed for answer in await store.ask(asked, TREE)] == [False, True]
-    assert (await everybody_on_record(engine)).suspended[ID_A.id]
 
 
 async def test_what_still_stands_on_a_former_id_is_the_survivors(engine) -> None:

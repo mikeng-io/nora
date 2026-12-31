@@ -12,7 +12,6 @@ from tests.unit.test_managed_authority import (
     ROOM,
     _op,
     _person,
-    _RebuildFails,
     _service,
 )
 
@@ -56,20 +55,19 @@ async def test_collection_departure_preserves_other_collection_or_services_membe
 
 
 async def test_source_survives_journal_replay_and_partial_roster_cannot_remove_it():
-    grants = _RebuildFails()
-    store, _, _, authority = _service(grants)
+    store, _, _, authority = _service()
     await _person(store, "generated-member", MEMBER_ID)
     joined = await authority.apply(snapshot("join", members={MEMBER_ID}))
     assert joined.status is OutcomeStatus.COMPLETE
     partial = await authority.apply(snapshot("partial", complete=False))
     assert partial.status is OutcomeStatus.COMPLETE
     assert (await store.members_of(ROOM))[0].state is MembershipState.MEMBER
-    grants.fail_rebuild = True
+    authority._topology.partial = True  # who left waits for whoever knows every room
     assert (await authority.apply(snapshot("leave"))).status is OutcomeStatus.INCOMPLETE
     journal = await store.operation("leave")
     assert journal.snapshot["collection"] == "guild-a"
     assert journal.snapshot["sync_source"] == 'sync:["bridge","guild-a"]'
-    grants.fail_rebuild = False
+    authority._topology.partial = False
     assert await authority.reconcile()
     assert (await store.memberships_for("generated-member"))[0].state is MembershipState.LEFT
     assert (await authority.check(scope=ROOM, person_id="generated-member",

@@ -57,10 +57,9 @@ from nora.testing import (
     FakeTranscriber,
 )
 from nora.testing.documents import FakeDocumentReaders, FakeDocumentStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.portal_world import (
     OTHER,
     PERSON,
@@ -205,7 +204,7 @@ async def door(world: World, aiohttp_client: Any) -> Door:
         blobs=public_blobs(
             bindings=bindings, documents=FakeDocumentStore(), topology=topology,
             document_readers=FakeDocumentReaders(),
-            authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(),
+            authority=AuthorityService(bindings, *fake_access(),
                                        topology),
             blobs=blobs, uploads=taken, line_files=LineFileReads(
                 access=Asked(), primary_unit=lambda: UNIT, rows=transcript,
