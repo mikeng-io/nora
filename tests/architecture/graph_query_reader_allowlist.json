@@ -6763,7 +6763,7 @@
     "tables": "messages",
     "purpose": "Lines of one live call",
     "guard": "guarded",
-    "owner": "b86c2b5ce29dc20bc895",
+    "owner": "cff0abce61a454df192b",
     "proof": "Lists the visible lines of one exact call by its handle, to end those still open."
   },
   {
@@ -6785,7 +6785,7 @@
     "tables": "messages",
     "purpose": "Lines of one live call",
     "guard": "guarded",
-    "owner": "85ffdf6e1e6be67ef9fe",
+    "owner": "7ceb9089405e0286300c",
     "proof": "Locks the exact line of a live call that the same transaction ends; a withdrawn line is not read."
   },
   {

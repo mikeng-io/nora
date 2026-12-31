@@ -52,11 +52,11 @@ def _of_call(room: str, pass_id: str) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def settle_line_in(
     conn: AsyncConnection, row_id: int, *, body: str | None,
-    state: Literal["settled", "cut_off"], heard: bool = True, camera: bool | None = None,
+    state: Literal["settled", "cut_off"], camera: bool | None, heard: bool = True,
 ) -> bool:
-    """End an open line with the words it holds for good; None keeps those it began with, and what
-    is known of its camera. A line of hers of which nothing was `heard` was not said. False when it
-    had ended before or was withdrawn."""
+    """End an open line with the words it holds for good, where None keeps those it began with, and
+    with what is known of its `camera`, where None is nothing. A line of hers of which nothing was
+    `heard` was not said. False when it had ended before or was withdrawn."""
     exchanges = SqlExchanges()
     old_ts = await exchanges.lock_message(conn, row_id)
     row = (await conn.execute(sa.select(
@@ -65,8 +65,8 @@ async def settle_line_in(
     if row is None or spoken_state(row.raw_json) != "open":
         return False
     raw = json.loads(row.raw_json)
-    raw[SPOKEN_KEY] = {**raw[SPOKEN_KEY], "state": state,
-                       **({} if camera is None else {"camera": camera})}
+    mark = {**raw[SPOKEN_KEY], "state": state, "camera": camera}
+    raw[SPOKEN_KEY] = {name: value for name, value in mark.items() if value is not None}
     said = heard or not row.is_nora
     values: dict[str, Any] = {
         "raw_json": json.dumps(raw),
@@ -96,10 +96,12 @@ async def heard_line_in(conn: AsyncConnection, row_id: int, body: str) -> None:
 
 async def close_open_lines(conn: AsyncConnection, room: str, pass_id: str) -> int:
     """Settle as cut off whatever a call left open, and say how many lines that was. One of hers
-    that nobody is known to have heard was not said."""
+    that nobody is known to have heard was not said, and a camera that was off when a line began
+    may have come on since."""
     left = (await conn.execute(sa.select(_M.id, _M.raw_json, _M.delivery_status).where(
         *_of_call(room, pass_id), graph_visible(MESSAGES)).order_by(_M.id))).all()
     ended = [await settle_line_in(conn, row.id, body=None, state="cut_off",
+                                  camera=camera_on(row.raw_json) or None,
                                   heard=row.delivery_status == DeliveryStatus.SENT.value)
              for row in left if spoken_state(row.raw_json) == "open"]
     return sum(ended)

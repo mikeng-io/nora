@@ -220,7 +220,8 @@ async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(call
     heard, _ = call.begin_line("nora", "I was", camera=True)
     call.hear(heard, "I was just about to say")
     call.heard_so_far(heard, "I was just")
-    call.begin_line("nora", "Nobody heard this")
+    unheard, _ = call.begin_line("nora", "Nobody heard this", camera=False)
+    call.hear(unheard, "Nobody heard this, with the camera on by now", camera=True)
     await call.recorded()
     await calls.recover()
     assert await calls.rows(GRAPH_DEED) == []  # it is still held, so it may still run
@@ -229,7 +230,8 @@ async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(call
     await calls.recover()
     assert _states(await portal_lines(calls.world)) == [
         ("I was just", "cut_off", "sent"), ("Nobody heard this", "cut_off", "withheld")]
-    assert camera_on((await portal_lines(calls.world))[0]["raw_json"]) is True
+    # It was off when the second began and nothing later was kept: that is not known to be off.
+    assert [camera_on(row["raw_json"]) for row in await portal_lines(calls.world)] == [True, None]
     assert len(await calls.rows(GRAPH_DEED)) == 1
     assert [row["kind"] for row in await calls.stimuli()] == ["leftovers"]
 
