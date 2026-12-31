@@ -41,6 +41,7 @@ The work issue carries the label `study` and two sections in its description.
 
 | line | says |
 |---|---|
+| **Area** | one of [what we want to know](#what-we-want-to-know); a question that fits none is a reason to look at that table again |
 | **Question** | one sentence that ends in a question mark |
 | **Known** | what was found before, here and by others, with links, what speaks against it included |
 | **Prediction** | what is expected and why; or *none, a first look* |
@@ -60,8 +61,8 @@ baseline; how many tries; the limits; and the questions it opened. Refuted is a 
 An answer becomes a **finding**, one page here, when all three hold. Otherwise it stays in its issue.
 
 1. It would matter to somebody who never runs Nora.
-2. It rests on invented data, or on data that says nothing about any person. An answer that rests on
-   real conversations stays in its private issue until it is repeated on invented ones.
+2. It rests on invented data only. An answer from real data, of whatever kind, stays in its private
+   issue until it is repeated on invented data.
 3. It was compared with its baseline often enough that a repeat would be expected to agree.
 
 A page is named after its claim and holds the claim, the evidence, how to repeat it, the limits and
@@ -76,5 +77,3 @@ what it leaves open. It states what is known now; a later study that disagrees r
 | **epistemic exploration** | How does an agent find a gap that nobody named, such as somebody who is missing, and tell which gaps are worth closing? |
 | **cognitive augmentation** | When does an agent help people see what they would have missed, and when does it only disturb them? |
 | **evaluation** | How are such abilities measured, so that neither the judge's mood nor an easy case decides? |
-
-A study names its area. A question that fits none is a reason to look at this table again.

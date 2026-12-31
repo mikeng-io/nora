@@ -65,12 +65,17 @@ def pull_requests(state: str, since: str) -> list[dict]:
 
 
 def study_gaps(issue: dict) -> list[str]:
-    """The sections a study's description lacks. One closed as not planned owes no answer."""
-    headings = set(re.findall(r"^## (.+?)\s*$", issue["body"] or "", re.M))
-    owed = ["Study"]
-    if issue["state"] == "CLOSED" and issue["stateReason"] == "COMPLETED":
-        owed.append("Answer")
-    return [f"The study has no `## {name}`." for name in owed if name not in headings]
+    """What a study's description lacks: what would refute it and, once done, its verdict.
+    One closed as not planned owes no answer."""
+    parts = re.split(r"^## (.+?)\s*$", issue["body"] or "", flags=re.M)
+    said = dict(zip(parts[1::2], parts[2::2], strict=True))
+    found = []
+    if not re.search(r"\*\*Refuted if\*\* *\| *[^\s|]", said.get("Study", "")):
+        found.append("`## Study` does not say what would refute it.")
+    done = issue["state"] == "CLOSED" and issue["stateReason"] == "COMPLETED"
+    if done and not re.search(r"\b(supported|refuted|not settled)\b", said.get("Answer", ""), re.I):
+        found.append("`## Answer` does not say supported, refuted or not settled.")
+    return found
 
 
 def studies() -> list[dict]:
