@@ -27,7 +27,7 @@
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection; by itself it opens no engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | answer | where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read |  | [design/web/chat.md](design/web/chat.md) |
 | API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
@@ -333,6 +333,7 @@
 | public web read | a web search or page fetch whose result is untrusted public material with its source and age |  | [design/social/public-web.md](design/social/public-web.md) |
 | query engine | the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | quiet | what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| quiet look | one engagement pass in a room that went quiet after people spoke and nobody called Nora: she may say something to it, and mostly does not |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | read context | what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | read path | the way of every answer that shows what Nora holds: its readers, their clearance, a store that searches within it, and the guard |  | [design/system/read-path.md](design/system/read-path.md) |

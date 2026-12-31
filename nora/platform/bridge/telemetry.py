@@ -67,7 +67,7 @@ INSPECTION_RESULTS: frozenset[str] = frozenset(get_args(InspectionResult))
 #: `stage` on `nora_bridge_stage_seconds`: the `bridge_work.kind` vocabulary
 #: plus the bounded queue operations that are not work attempts.
 QueueStage = Literal[
-    "ingest", "stimulus", "turn",
+    "ingest", "stimulus", "turn", "quiet_look",
     "receipt", "deliver", "claim", "ack", "custody",
 ]
 

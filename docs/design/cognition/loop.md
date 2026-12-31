@@ -10,7 +10,8 @@ owns:
   - handoff note: "what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
-  - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass"
+  - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection; by itself it opens no engagement pass"
+  - quiet look: "one engagement pass in a room that went quiet after people spoke and nobody called Nora: she may say something to it, and mostly does not"
   - proactive: "acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent"
   - subconscious / conscious: "the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks"
 area: cognition
@@ -151,12 +152,16 @@ pass's input**; everything after the input is the same run.
 |---|---|---|---|---|---|
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
 | **proactive** | engagement | Nora's own intention: its [delivery trigger](../agenda/README.md#delivery-triggers), a time or a typed condition, holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
+| **quiet look** | engagement | a room went quiet after ambient messages | all that was said since it was last quiet | tag pipeline | yes; most stay silent |
 | **live** | engagement | a person starts a [live call](../voice/live-call.md) | what they say, for as long as the call is open | live call | yes, by speaking |
 | **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
 
 - A proactive pass digests its intention: is it still wanted, what does the room look like now, and
   what should be done — deliver, act elsewhere, move its trigger with evidence, or stay silent.
+- A quiet look is the called pass with nobody calling: same model, instructions and reading. It has no asker, for what it is shown and for what it does. It needs the
+  room's ambient and proactive settings, and holds a proactive pass's tools but those that reach outside. A spell of talk, read
+  by its newest 40 lines, has one, and none if Nora was called, also by an edit, or spoke in it. Loose words of a look are why it was silent.
 - Only the engagement loop composes deliveries, through the tag pipeline, the fire path or a live
   call. Deterministic notifications and public publication have their own admitted routes
   ([acts](acts.md)); every delivery passes the common guards, [speech](boundaries.md#egress) included.
@@ -220,7 +225,8 @@ through the graph, and each kind of write has one writer:
   already urgent, so a prompt wake is usually near, and when that wake claimed
   the message earlier or left the leftovers over its bound, they ride the next
   one. The stimulus is urgent only when a proactive pass ended on something
-  Nora tried to hold and could not, such as a veto, a timeout or a refused commit.
+  Nora tried to hold and could not, such as a veto, a timeout or a refused commit. A quiet look
+  that said nothing emits none, nor does a send it was held from: what people said waits for reflection already.
 - **The reflection loop re-judges** rather than appending: a wake reads the
   pass's items with the unit's open intentions, including what the pass
   itself committed, and keeps, revises or drops each one they touch.
@@ -246,18 +252,12 @@ its reply outcome, and nothing it left waits on another model call inside the
 room's slot ([execution](execution.md#settlement-and-failure)).
 
 A second, tools-less model reviewing each pass before the slot is released
-was rejected: it re-judged intentions the reflection loop also re-judges, two
-writers for one judgement, and saw neither the unit's other rooms nor its
-tools. Asking Nora to report what she did was rejected too: she may forget or
-misreport, and code already holds the proof. So code writes what was done and
-she writes only what no item shows. The leftovers stimulus brings the reflection
-loop to the pass at its next eligible wake, under its ordinary brakes, and
-promptly when a pass nobody called ended on what it could not hold.
+was rejected: two writers for one judgement, and it saw neither the unit's other
+rooms nor its tools. Asking Nora to report what she did was rejected too: she may
+forget or misreport, and code already holds the proof.
 
-Code admits a call deterministically, a proactive pass when its intention is
-due, and a wake through the wake evaluator. Failed admission opens no pass.
-In a room with the ambient grant, ingest records an unaddressed message as
-an item and passes it to reflection. It never opens an engagement pass.
+Code admits a call deterministically, a proactive pass when its intention is due, a quiet look by
+the clock and the record alone, and a wake through the wake evaluator. Failed admission opens no pass.
 
 ## Following up across passes
 

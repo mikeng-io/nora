@@ -11,6 +11,7 @@ from typing import get_args
 import pytest
 from opentelemetry.trace import SpanKind, StatusCode
 
+from nora.infra.sql.bridge_store import WORK_KINDS
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import span as nora_span
 from nora.platform.bridge import telemetry as bt
@@ -26,6 +27,10 @@ def _finished(exporter, name: str):
 
 def _tp(trace_id: int = 0xA1, span_id: int = 0xB2) -> str:
     return f"00-{trace_id:032x}-{span_id:016x}-01"
+
+
+def test_every_kind_of_work_is_a_stage_of_the_queue():
+    assert set(get_args(bt.QueueStage)) >= WORK_KINDS
 
 
 # --------------------------------------------------------------------------
