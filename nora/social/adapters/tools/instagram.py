@@ -14,7 +14,9 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.rooms import _asked_about
 from nora.domain.instagram_links import STORY_FRAME_CODE_PREFIX
 from nora.domain.instagram_links import is_handle as _is_instagram_handle
+from nora.domain.lineage import ROW, SOCIAL, Lineage, LineageEntry
 from nora.infra.social.readings import TurnLook
+from nora.memory import note_sources
 from nora.social.adapters.tools.shared import (
     _INSTAGRAM_FAILED,
     _INSTAGRAM_LINK_READS,
@@ -387,6 +389,9 @@ async def _instagram_fetch__read(c):
     if c.social_source is None:
         _record(c.metrics, "social_fetch", "unavailable", platform="instagram")
         return (True, None, dict(_INSTAGRAM_OFF))
+    # A member's posts are the unit's. Whose another account is, or who may see it, is not known.
+    note_sources(Lineage.of({ROW: (LineageEntry(SOCIAL, c.target),)})
+                 if c.source == "person" else None)
     try:
         if c.read == "posts" and c.page is not None and c.page[1]:
             c.out: dict[str, Any] = {

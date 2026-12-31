@@ -609,6 +609,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.obs.metrics import Metrics
     from nora.subject import circle
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
+    from tests.fakes import opens
     from tests.unit.subagent_doubles import RunningWorker
     store, docs, record_store, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
@@ -630,8 +631,9 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     reader = SubagentsContextReader(
         jobs=store, clock=lambda: now, metrics=metrics, timeout=60, title_timeout=60)
     reader.attach(backend)
-    view = await reader.read(platform='signal', conversation_id='generated-room',
-                              person_id='generated-person')
+    here, other = ({'platform': 'signal', 'conversation_id': room, 'person_id': 'generated-person',
+                    'clearance': opens(f'signal:{room}')} for room in ('generated-room', 'another'))
+    view = await reader.read(**here)
     assert view is not None and len(view.lines) == 1
     rendered = render_subagents(view).body.text
     assert 'Generated comparison' in rendered
@@ -686,16 +688,13 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
         assert backbone._circle_execution_problem(overlay, missing_result, (), (), **binding)
     else:
         assert not adapter.sent and not record_store.rows and not docs._rooms
-    assert await reader.read(platform='signal', conversation_id='another-room',
-                               person_id='generated-person') is None
+    assert await reader.read(**other) is None
     # The desk's bound read refuses a handle from another room.
     desk = SubagentDesk(jobs=store, clock=lambda: now)
     desk.attach(backend)
-    result = await desk.read(platform='signal', conversation_id='generated-room',
-                             job_id=job_id, person_id='generated-person')
+    result = await desk.read(**here, job_id=job_id)
     assert result is not None and result.state == view.lines[0].state
-    assert await desk.read(platform='signal', conversation_id='another-room',
-                            job_id=job_id, person_id='generated-person') is None
+    assert await desk.read(**other, job_id=job_id) is None
 
 
 @pytest.mark.parametrize('different_route', [False, True])

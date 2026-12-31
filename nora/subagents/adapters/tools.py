@@ -4,14 +4,17 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from nora.agent.subagent_desk import JobView
+from nora.agent.subagent_desk import LIST_WINDOW, JobView
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
+from nora.domain.clearance import Clearance
 from nora.domain.subagent import Decision, SubagentBrief
-from nora.memory import looked_into
+from nora.memory import looked_into, note_beside, note_sources
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
+
+_LISTED = f"run now or ended in the last {LIST_WINDOW.days} days."
 
 
 def _make__subagent_unavailable(deps):
@@ -26,6 +29,17 @@ def _make__subagent_unavailable(deps):
         }
 
     return _subagent_unavailable
+
+
+def _make__clearance_now(deps):
+    async def _clearance_now() -> Clearance:
+        """What whoever is here may be shown. Raises where nothing can tell it."""
+        cleared = await deps.clearance()
+        if cleared is None:
+            raise LookupError("nothing here can tell who may know of a job")
+        return cleared
+
+    return _clearance_now
 
 
 def _make__subagent_view(deps):
@@ -189,6 +203,7 @@ def _make_subagent_create(deps):
 
 def _make_subagent_list(deps):
     metrics = deps.metrics
+    _clearance_now = _make__clearance_now(deps)
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -197,33 +212,43 @@ def _make_subagent_list(deps):
     subagent_on_tag = deps.subagent_on_tag
 
     async def subagent_list() -> dict:
-        """List this room's background jobs, running and recent, with state and age.
+        """List your background jobs, running and recent, with state and age.
         Call this when somebody asks what you are working on, or to find a job's id.
 
         Returns `status`: ok, nothing_found or unavailable, with `jobs`.
         """
         tool = "subagent_list"
+        note_beside()  # With no job to show it tells of none.
         if subagent is None or not subagent_on_tag:
             return _subagent_unavailable(tool, "not_wired")
         # The person asking: the documents of each job are listed to them, never to the requester.
         tagger = getattr(room, "tagger", None) if room is not None else None
         try:
-            views = await subagent.recent(
+            found = await subagent.recent(
                 platform=room.platform if room is not None else "",
                 conversation_id=bound_conversation_id,
                 person_id=tagger.person_id if tagger is not None else None,
+                clearance=await _clearance_now(),
             )
         except Exception:
             log.exception("subagent_list failed")
             return _subagent_unavailable(tool, "raised")
-        if not views:
+        if not found.views and found.unsure:
+            return _subagent_unavailable(tool, "people")
+        if not found.views:
             _record(metrics, tool, "nothing_found")
-            return {"status": "nothing_found", "note": "There are no background jobs in this room."}
-        _record(metrics, tool, "ok", count=len(views))
+            return {"status": "nothing_found",
+                    "note": f"There are no background jobs to show that {_LISTED}"}
+        note_sources(*(source for view in found.views for source in view.sources))
+        _record(metrics, tool, "ok", count=len(found.views))
         return {
             "status": "ok",
-            "jobs": [_subagent_view(v) for v in views],
-            "note": "Newest first. Use `subagent_read` with an `id` for one job.",
+            "jobs": [_subagent_view(v) for v in found.views],
+            "note": "Newest first. Use `subagent_read` with an `id` for one job. "
+            f"Listed are jobs that {_LISTED}"
+            + (f" There are more; only the newest {len(found.views)} are shown."
+               if found.more else "")
+            + (" Not every job could be checked." if found.unsure else ""),
         }
 
     return subagent_list
@@ -231,6 +256,7 @@ def _make_subagent_list(deps):
 
 def _make_subagent_read(deps):
     metrics = deps.metrics
+    _clearance_now = _make__clearance_now(deps)
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -240,7 +266,7 @@ def _make_subagent_read(deps):
     subagent_read_notes = deps.subagent_read_notes
 
     async def subagent_read(id: str) -> dict:
-        """Read one background job of this room: its state, or its report once it ended.
+        """Read one background job: its state, or its report once it ended.
         Call this when somebody asks how a job is going.
 
         While it runs you get its age, rounds used and last tool; after, its report and
@@ -252,6 +278,7 @@ def _make_subagent_read(deps):
             id: The job's `id`, from `subagent_create` or `subagent_list`.
         """
         tool = "subagent_read"
+        note_beside()  # With no job to show it tells of none.
         if subagent is None or not subagent_on_tag:
             return _subagent_unavailable(tool, "not_wired")
         # The person asking: the documents of the job are shown to them, never to the requester.
@@ -262,6 +289,7 @@ def _make_subagent_read(deps):
                 conversation_id=bound_conversation_id,
                 job_id=id,
                 person_id=tagger.person_id if tagger is not None else None,
+                clearance=await _clearance_now(),
             )
         except Exception:
             log.exception("subagent_read failed")
@@ -270,8 +298,9 @@ def _make_subagent_read(deps):
             _record(metrics, tool, "nothing_found")
             return {
                 "status": "nothing_found",
-                "note": "There is no background job with that id in this room.",
+                "note": "There is no background job with that id.",
             }
+        note_sources(*view.sources)
         _record(metrics, tool, "ok", state=view.state)
         return {
             "status": "ok",
@@ -284,6 +313,7 @@ def _make_subagent_read(deps):
 
 def _make_subagent_cancel(deps):
     metrics = deps.metrics
+    _clearance_now = _make__clearance_now(deps)
     room = deps.room
     subagent = deps.subagent
     _subagent_unavailable = _make__subagent_unavailable(deps)
@@ -308,6 +338,7 @@ def _make_subagent_cancel(deps):
                 platform=room.platform if room is not None else "",
                 conversation_id=bound_conversation_id,
                 job_id=id,
+                clearance=await _clearance_now(),
             )
         except Exception:
             log.exception("subagent_cancel failed")

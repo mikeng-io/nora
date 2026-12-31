@@ -19,6 +19,7 @@ from strands.hooks import (
 )
 
 from nora.domain.checkpoint import Checkpoint, Outputs, row_payload
+from nora.domain.lineage import Lineage
 from nora.language.checkpoint_render import render_checkpoint
 
 log = logging.getLogger("nora.agent.subagent_progress")
@@ -73,9 +74,15 @@ class SubagentProgress(HookProvider):
         #: The job's Langfuse trace id, set by the runner inside its span; the backend returns it
         #: and the compute poller writes it to the row when it marks the job.
         self.trace_id: str | None = None
-        #: What the worker had looked into when it ended, set by the runner; None is not known.
-        self.sources: Any = None
+        #: Set by the runner before the loop: how to ask what the worker has looked into by now.
+        self.looked_into: Callable[[], Lineage | None] = lambda: None
         self._document_ids: list[str] = []
+
+    @property
+    def sources(self) -> Any:
+        """What the worker has looked into by now, also between two checkpoints and after its end,
+        as a record stores its sources. None is not known."""
+        return None if (seen := self.looked_into()) is None else seen.to_json()
 
     @property
     def document_ids(self) -> tuple[str, ...]:
@@ -93,8 +100,9 @@ class SubagentProgress(HookProvider):
         )
 
     def checkpoint_payload(self) -> dict[str, Any]:
-        """The row's `checkpoint` value: the worker's lists, and the kept files from code."""
-        return row_payload(self.checkpoint, self.kept_files)
+        """The row's `checkpoint` value: the worker's lists, and from code the kept files and
+        what all of it was made from."""
+        return row_payload(self.checkpoint, self.kept_files, self.sources)
 
     def stamp(self) -> datetime:
         """When the row's checkpoint was last written: the worker's own, else now."""

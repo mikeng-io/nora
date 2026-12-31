@@ -221,7 +221,7 @@ def lost_job_occasion(job: ComputeJob) -> Event:
         conversation_type=job.conversation_type, person_id=job.requester_person_id,
         body=LostJobBody(written_title(job.payload) or job.task).render(),
         header=lambda tagger, now: LostJobHeader(tagger).render(),
-        kind="compute_lost", sources=job_sources(job),
+        kind="compute_lost", sources=job_sources(job, None),
     )
 
 

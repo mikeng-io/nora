@@ -97,7 +97,8 @@ class Managed:
 
     async def captions(self, store: Any, *people: str) -> set[str]:
         items = await store.items_of(
-            persons=people, start=SEEN - timedelta(days=1), end=SEEN + timedelta(days=1), limit=10)
+            unit="generated-unit", persons=people, start=SEEN - timedelta(days=1),
+            end=SEEN + timedelta(days=1), limit=10)
         return {item.caption for item in items}
 
 

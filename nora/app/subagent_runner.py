@@ -37,7 +37,7 @@ from nora.domain.subagent import (
 from nora.domain.turn_deadline import turn_deadline
 from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
-from nora.memory import gathering, looked_into
+from nora.memory import gathering, looking
 from nora.obs.logging import bind_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, span
@@ -129,13 +129,11 @@ class SubagentRunner:
             progress.trace_id = current_trace_id()
             room = room_key(request.platform, request.conversation_id)
             with gathering(room, before=Lineage.from_json(brief.sources, origin=room)):
-                try:
-                    outcome = await self._run(
-                        job_id=job_id, request=request, brief=brief,
-                        requester_name=requester_name, progress=progress, trace=trace,
-                    )
-                finally:  # However it ends, what is told of it rests on this.
-                    progress.sources = seen.to_json() if (seen := looked_into()) else None
+                progress.looked_into = looking()
+                outcome = await self._run(
+                    job_id=job_id, request=request, brief=brief,
+                    requester_name=requester_name, progress=progress, trace=trace,
+                )
             annotate(**{"nora.outcome": outcome.failure_reason or "done"})
             if outcome.failure_reason:
                 failed(outcome.failure_reason)

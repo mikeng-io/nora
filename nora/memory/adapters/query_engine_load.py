@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import datetime
 from itertools import batched, chain, groupby
 from time import monotonic
@@ -11,6 +11,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 
+from nora.agent.social_read import location_shown
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column, source_lineage
 from nora.domain.identity import room_handle, sender_handle
@@ -54,6 +55,7 @@ from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
     OccurrenceDelivery,
+    RetrievalScope,
     RetrievalUnavailableError,
     RetrievedEdge,
     RetrievedIdentity,
@@ -108,12 +110,20 @@ async def _selected_rows(
     return base, withheld_cause
 
 
+def _located(scope: RetrievalScope) -> Callable[[str], bool] | None:
+    """Of whom a place may be told here; None in a unit read, whose citing rows keep that limit."""
+    clearance = scope.clearance
+    if scope.whole_unit:
+        return None
+    return lambda person: clearance is not None and bool(location_shown(person, clearance))
+
+
 async def _load_rows(
     read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str], fan_out: int,
 ) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
-    target = None if audience.scope.whole_unit else audience.target
+    located = _located(audience.scope)
     base, withheld_cause = await _selected_rows(read, tuple(distances))
     linked, endpoints = await read_edges(read, tuple(base), (), load_fan_out=fan_out)
     if linked.status == "unavailable":
@@ -192,7 +202,7 @@ async def _load_rows(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _marked(_content(row.source, image, target), marks.get(graph_id))
+                _marked(_content(row.source, image, located), marks.get(graph_id))
                 if unavailable is None else None,
                 relations,
                 evidence,

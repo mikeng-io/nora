@@ -98,7 +98,7 @@ class World:
             "signal", frozenset({key}), frozenset(names), primary_id=key, unit="unit", label=key)
             for key, names in people.items())
         self.policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms},
-                             _primary="unit", dm_persons=frozenset({ANNA}))
+                             _primary="unit", dm_persons=frozenset({ANNA, CARL}))
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
                                {("signal", who): who for who in everybody})
@@ -391,7 +391,7 @@ async def test_a_clip_keeps_what_the_turn_that_asked_for_it_had_looked_into():
         note_looked_up(_from(F))
         made = await _make(_desk(store, _Starter()))
     job = await store.get(UUID(made.id))
-    assert job is not None and job_sources(job) == (_from(F, G),)
+    assert job is not None and job_sources(job, None) == (_from(F, G),)
 
 
 async def test_a_job_that_is_closed_takes_none_that_ended_with_it_along():

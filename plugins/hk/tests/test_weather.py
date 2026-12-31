@@ -242,3 +242,25 @@ def test_hko_provider_satisfies_the_weather_provider_port():
     from nora_hk.weather.records import WeatherProvider
 
     assert isinstance(HkoWeatherProvider(), WeatherProvider)
+
+
+async def test_the_weather_is_from_nobody_and_may_be_passed_on_anywhere() -> None:
+    from hk_tools import hk_specs
+    from nora_hk.sources import HkSources
+    from nora_hk.testing import CannedWeatherProvider
+
+    from nora.agent.room import Room
+    from nora.agent.tool_deps import TurnDeps
+    from nora.memory import ActAuthority, act_event, before_the_model, looked_up
+    from nora.obs.metrics import Metrics
+
+    # As a turn builds it: only with a room is a tool asked where its answer is from.
+    turn = TurnDeps(store=None, conversation_id="games", conversation_type="group", persons=None,
+                    deliverer=None, metrics=Metrics(), room=Room(
+                        platform="signal", conversation_id="games", roster_source=None))
+    read = hk_specs(HkSources(weather=CannedWeatherProvider()), turn=turn)["weather_read"].call
+    with act_event("a-pass", ActAuthority("unit", room="signal:games")):
+        assert (await read())["status"] == "ok"
+        found, seen = looked_up({"signal:games"}), before_the_model()
+    assert found is not None and not set(found.entries())
+    assert seen is not None and not seen.untold

@@ -1,4 +1,5 @@
-"""Bind the room in the closure and treat other rooms' jobs as unknown to hide their existence.
+"""A job is shown by what it was made from, as Clearance opens it to whoever is here; any other
+reads as unknown. It is stopped only from the room it was asked for in.
 Attach the backend after registration because the registry defines its tool list. A pending row
 whose worker ended is finishing delivery."""
 
@@ -10,12 +11,19 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from nora.domain.checkpoint import Outputs, read_row
-from nora.domain.compute import ComputeJob, ComputeJobState, ComputeJobStore
+from nora.domain.clearance import Clearance
+from nora.domain.compute import (
+    ComputeJob,
+    ComputeJobState,
+    ComputeJobStore,
+)
+from nora.domain.lineage import ROW, Lineage, message, room_key
+from nora.domain.open_jobs import SeenJob, job_is_open, open_jobs, seen_now
 from nora.domain.ports import LaunchRequest
 from nora.domain.subagent import (
     SUBAGENT_KIND,
@@ -28,8 +36,9 @@ from nora.language.checkpoint_render import render_checkpoint
 
 log = logging.getLogger("nora.agent.subagent_desk")
 
-#: How many of a room's jobs `subagent_list` shows.
+#: How many jobs `subagent_list` shows, and how long after its end a job is listed.
 LIST_LIMIT = 10
+LIST_WINDOW = timedelta(days=30)
 # One document read-back may take this long; a slower one is left out, so listing ten jobs
 # cannot stall a turn on a stuck store.
 DOCUMENT_READ_TIMEOUT_S = 2.0
@@ -54,6 +63,10 @@ class RunStatus(Protocol):
 
     @property
     def last_tool(self) -> str | None: ...
+
+    #: What it has looked into by now, as a record stores its sources; None is not known.
+    @property
+    def sources(self) -> Any: ...
 
 
 class SubagentWorker(Protocol):
@@ -106,6 +119,18 @@ class JobView:
     #: The job's checkpoint and what code recorded, rendered (`render_checkpoint`, mode `read`),
     #: on a read only; `None` for a job with neither.
     checkpoint: str | None = None
+    #: What all of this was made from.
+    sources: tuple[Lineage, ...] = ()
+
+
+@dataclass(frozen=True)
+class JobViews:
+    """The jobs that are open here; whether nobody can tell if there are others, and whether there
+    are more open ones than are shown."""
+
+    views: tuple[JobView, ...] = ()
+    unsure: bool = False
+    more: bool = False
 
 
 class SubagentUnavailableError(RuntimeError):
@@ -209,50 +234,54 @@ class SubagentDesk:
         return CreateOutcome("started", id=str(row.id))
 
     async def recent(
-        self, *, platform: str, conversation_id: str, person_id: str | None,
-    ) -> list[JobView]:
-        """This room's jobs, newest first. A job's document ids are listed to `person_id`, the
-        one asking, only where they may read them, as `read` shows them; no one, no ids."""
-        rows = await self._jobs.room_jobs(
-            platform=platform, conversation_id=conversation_id, kind=SUBAGENT_KIND,
-            limit=LIST_LIMIT,
-        )
+        self, *, platform: str, conversation_id: str, person_id: str | None, clearance: Clearance,
+    ) -> JobViews:
+        """The jobs that are open to whoever is here, by their `clearance`, newest first. A job's
+        document ids are listed to `person_id`, the one asking, only where they may read them, as
+        `read` shows them; no one, no ids."""
+        found, unsure = await open_jobs(
+            self._jobs, self._worker, clearance, rooms=clearance.rooms, kind=SUBAGENT_KIND,
+            since=self._clock() - LIST_WINDOW, limit=LIST_LIMIT + 1)
+        jobs, here = found[:LIST_LIMIT], (platform, conversation_id)
         readable = await asyncio.gather(
-            *(self._titles(r, r.result_document_ids, person_id) for r in rows)
+            *(self._titles(here, job.row.result_document_ids, person_id) for job in jobs)
         )
-        return [
-            replace(self._view(r, titles=(), full=False), document_ids=tuple(i for i, _ in got))
-            for r, got in zip(rows, readable, strict=True)
-        ]
+        return JobViews(tuple(
+            replace(self._view(job, titles=(), full=False), document_ids=tuple(i for i, _ in got))
+            for job, got in zip(jobs, readable, strict=True)
+        ), unsure, more=len(found) > LIST_LIMIT)
 
     async def read(
         self, *, platform: str, conversation_id: str, job_id: str, person_id: str | None,
+        clearance: Clearance,
     ) -> JobView | None:
-        """One job of THIS room, or None: unknown, malformed, another room's, another kind's.
-        Its documents are shown to `person_id`, the one asking, only where they may read them."""
-        row = await self._own(platform, conversation_id, job_id)
-        if row is None:
+        """One job that is open to whoever is here, by their `clearance`, or None: unknown,
+        malformed, closed, another kind's. Raises where nobody can tell. Its documents are shown to
+        `person_id`, the one asking, only where they may read them."""
+        job = await self._open(job_id, clearance)
+        if job is None:
             return None
-        live = self._live(row)
+        row, live = job.row, _live(job)
         ids = (tuple(getattr(live, "document_ids", ())) if live is not None else ()) or (
             row.result_document_ids
         )
-        readable = await self._titles(row, ids, person_id)
+        readable = await self._titles((platform, conversation_id), ids, person_id)
         ids = tuple(i for i, _ in readable)
         titles = tuple(t for _, t in readable)
-        view = self._view(row, titles=titles, full=True)
+        view = self._view(job, titles=titles, full=True)
         checkpoint = self._checkpoint_text(row, live, ids, titles) or None
         return replace(view, document_ids=ids, checkpoint=checkpoint)
 
     async def cancel(
-        self, *, platform: str, conversation_id: str, job_id: str,
+        self, *, platform: str, conversation_id: str, job_id: str, clearance: Clearance,
     ) -> tuple[JobView, bool] | None:
         """Claim the room's job before cancelling to avoid racing delivery. Distinguish a settled
         job from a new cancellation and return None for an unknown ID."""
-        row = await self._own(platform, conversation_id, job_id)
-        if row is None:
+        job = await self._open(job_id, clearance)
+        if job is None or (
+                job.row.platform, job.row.conversation_id) != (platform, conversation_id):
             return None
-        worker = self._worker
+        row, worker = job.row, self._worker
         if row.state is ComputeJobState.PENDING:
             if worker is None:
                 raise SubagentUnavailableError("no worker is attached")
@@ -268,11 +297,11 @@ class SubagentDesk:
                     error="it was cancelled", failure_reason="cancelled",
                 )
                 fresh = await self._jobs.get(row.id)
-                return self._view(fresh or row, titles=()), True
+                return self._view(seen_now(fresh or row, worker), titles=()), True
         fresh = await self._jobs.get(row.id)
-        return self._view(fresh or row, titles=()), False
+        return self._view(seen_now(fresh or row, worker), titles=()), False
 
-    async def _own(self, platform: str, conversation_id: str, job_id: str) -> ComputeJob | None:
+    async def _open(self, job_id: str, clearance: Clearance) -> SeenJob | None:
         try:
             uid = UUID(str(job_id).strip())
         except (ValueError, TypeError, AttributeError):
@@ -280,16 +309,11 @@ class SubagentDesk:
         row = await self._jobs.get(uid)
         if row is None or row.kind != SUBAGENT_KIND:
             return None
-        if (row.platform, row.conversation_id) != (platform, conversation_id):
-            return None
-        return row
-
-    def _live(self, row: ComputeJob) -> Any:
-        """The worker's in-memory status for a job still running, or None."""
-        if row.state is not ComputeJobState.PENDING or self._worker is None:
-            return None
-        live = self._worker.status(row.backend_job_id)
-        return live if live is not None and live.running else None
+        job = seen_now(row, self._worker)
+        verdict = job_is_open(job, clearance)
+        if verdict is None:
+            raise LookupError("who may know of the job was not read")
+        return job if verdict else None
 
     def _checkpoint_text(
         self, row: ComputeJob, live: Any, ids: tuple[str, ...], titles: Sequence[str],
@@ -309,9 +333,9 @@ class SubagentDesk:
         )
 
     async def _titles(
-        self, row: ComputeJob, ids: tuple[str, ...], person_id: str | None,
+        self, here: tuple[str, str], ids: tuple[str, ...], person_id: str | None,
     ) -> tuple[tuple[str, str], ...]:
-        """Omit both ID and title when document access cannot be confirmed."""
+        """Omit both ID and title when it cannot be confirmed that they may be read `here`."""
         documents = self._documents
         if documents is None or person_id is None or not ids:
             return ()
@@ -320,7 +344,7 @@ class SubagentDesk:
             try:
                 out = await asyncio.wait_for(
                     documents.read(
-                        platform=row.platform, conversation_id=row.conversation_id,
+                        platform=here[0], conversation_id=here[1],
                         document_id=UUID(raw), person_id=person_id,
                     ),
                     timeout=DOCUMENT_READ_TIMEOUT_S,
@@ -333,16 +357,16 @@ class SubagentDesk:
         found = await asyncio.gather(*(one(raw) for raw in ids))
         return tuple(f for f in found if f is not None)
 
-    def _view(self, row: ComputeJob, *, titles: Sequence[str], full: bool = True) -> JobView:
+    def _view(self, job: SeenJob, *, titles: Sequence[str], full: bool = True) -> JobView:
+        row = job.row
         age = max(0, int((self._clock() - row.created_at).total_seconds()))
         state = _state(row)
         rounds: int | None = None
         last_tool: str | None = None
         if state == "running" and self._worker is not None:
-            live = self._worker.status(row.backend_job_id)
-            if live is not None and live.running:
+            if (live := _live(job)) is not None:
                 rounds, last_tool = live.rounds, live.last_tool
-            else:
+            elif not job.unread:
                 # the worker has ended (or this process forgot it) and the poller has not
                 # delivered yet
                 state = "finishing"
@@ -356,7 +380,17 @@ class SubagentDesk:
             document_titles=tuple(titles),
             # the controlled vocabulary only: `error` is free text a worker or a backend wrote
             failure=row.failure_reason if state in ("failed", "cancelled") else None,
+            sources=(
+                Lineage.of({ROW: (message(room_key(row.platform, row.conversation_id)),)}),
+                *job.sources),
         )
+
+
+def _live(job: SeenJob) -> Any:
+    """What the worker of a job that still runs said of it, or None."""
+    status = job.status
+    return status if job.row.state is ComputeJobState.PENDING and status is not None \
+        and status.running else None
 
 
 def _state(row: ComputeJob) -> str:

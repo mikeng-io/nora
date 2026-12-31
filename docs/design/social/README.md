@@ -48,7 +48,7 @@ trust and time boundaries and are never merged into one tool:
 | plane | tools | reads | trust and time |
 |---|---|---|---|
 | **graph memory** | `graph_search`, `graph_read` | claims, entities, intentions, exchanges, computed episodes and recorded social items inside the Cognitive Graph ([retrieval](../cognition/retrieval.md)) | internal (`outside=false`), `time_shiftable=true`, unit-scoped; never calls an external network |
-| **recorded stream timeline** | `social_read` | complete chronological slice of listed members' recorded posts and stories over an interval | internal (`outside=false`), `time_shiftable=true`, lineage-scoped; never calls an external network |
+| **recorded stream timeline** | `social_read` | complete chronological slice of one member's recorded posts and stories over an interval | internal (`outside=false`), `time_shiftable=true`; the posts are [the unit's](../principles.md#who-may-know-what), told where everybody is known and in it, their author there or not; never calls an external network |
 | **live external social** | `social_fetch`, `social_search` | live posts, profiles, stories and searches across wired social networks | external (`outside=true`), egress-guarded, untrusted-content wrapped, subject to per-network budgets and asked-turn authority |
 
 Data flows **one way** and stays governed by each network's custody contract:

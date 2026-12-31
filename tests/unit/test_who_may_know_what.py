@@ -13,7 +13,7 @@ from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import AcquaintanceLink
-from nora.domain.clearance import for_oneself, for_room
+from nora.domain.clearance import for_oneself, for_room, people_of
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import (
     PORTAL,
@@ -599,3 +599,12 @@ async def test_nobody_present_reads_the_shared_rooms_and_no_private_chat() -> No
                   {"origin": F, "lineage": Lineage.of({ROW: [unresolved(None)]})},
                   {"lineage": Lineage.of({ROW: [unresolved(None)]})}):
         assert not _shown(target, scope, **known)
+
+
+def test_the_people_of_a_unit_are_whom_its_own_groups_name() -> None:
+    def room(platform: str, unit: str, person: str) -> RoomFacts:
+        return RoomFacts(platform, frozenset({person}), unit, frozenset({person}))
+
+    rooms = (room("signal", UNIT, ANNA), room("signal", "other", BEN), room(PORTAL, UNIT, CARL),
+             RoomFacts("signal", frozenset({"anybody"}), UNIT, None))
+    assert people_of(RenderRoom(None, rooms=rooms), UNIT) == {ANNA}

@@ -47,6 +47,7 @@ from nora.testing.managed import (
 )
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender
+from tests.infra.social_units import give_posts_to
 
 NOW = datetime(2026, 12, 2, 4, 0, tzinfo=UTC)
 PERSON, FORMER, PHONE = "generated-person", "generated-former", "+85290000170"
@@ -115,6 +116,7 @@ async def world(clean_pg_url, tmp_path):
             origin="poll",
             seen_at=NOW,
         )
+    await give_posts_to(engine, "generated-unit")
     (tmp_path / "policy.toml").write_text(
         '[[conversations]]\nplatform = "signal"\nid = "generated-room"\n'
         'label = "Generated Room"\nunit = "generated-unit"\npersons = "*"\n'

@@ -5,6 +5,7 @@ import logging
 from nora.agent.toolkit.results import _record
 from nora.domain.checkpoint import Checkpoint, parse_lists
 from nora.infra.releases import compare_versions
+from nora.memory.app.pass_sources import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -24,6 +25,7 @@ def _make_version_list(deps):
         Args:
             history: True to list up to twenty recent published releases instead of latest.
         """
+        note_beside()  # Her own releases are nobody's.
         current = versions.current() if versions is not None else None
         if releases is not None:
             running = (
@@ -96,6 +98,7 @@ def _make_version_read(deps):
         Args:
             version: Recorded version from version_list or the question.
         """
+        note_beside()  # Her own releases are nobody's.
         tag = version.strip() if isinstance(version, str) else ""
         if not tag:
             _record(metrics, "version_read", "unavailable")

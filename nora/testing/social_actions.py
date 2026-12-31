@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 
+from nora.domain.lineage import Lineage
 from nora.domain.social_actions import (
     INSTAGRAM_ACT_GUARANTEES,
     INSTAGRAM_RATE_LIMITS,
@@ -209,6 +210,7 @@ class InMemoryActStore:
         ordinal: int | None = None,
         silence_reason: str | None = None,
         recheck_reason: str | None = None,
+        sources: Lineage | None = None,
     ) -> None:
         context = authority.pass_context
         if context is None:

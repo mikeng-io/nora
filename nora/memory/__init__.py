@@ -50,6 +50,7 @@ from nora.memory.app.pass_sources import before_the_model as before_the_model
 from nora.memory.app.pass_sources import gathering as gathering
 from nora.memory.app.pass_sources import looked_into as looked_into
 from nora.memory.app.pass_sources import looked_up as looked_up
+from nora.memory.app.pass_sources import looking as looking
 from nora.memory.app.pass_sources import note_beside as note_beside
 from nora.memory.app.pass_sources import note_looked_up as note_looked_up
 from nora.memory.app.pass_sources import note_rooms as note_rooms

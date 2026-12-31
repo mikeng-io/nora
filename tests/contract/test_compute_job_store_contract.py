@@ -261,7 +261,7 @@ async def test_mark_writes_the_workers_trace_id(store):
     assert (await store.get(job.id)).trace_id == "abc123"
 
 
-async def test_room_jobs_returns_only_that_rooms_rows_of_that_kind_newest_first(store):
+async def test_room_jobs_returns_only_the_rows_of_those_rooms_and_that_kind_newest_first(store):
     t0 = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
     older = _job(created_at=t0)
     newer = _job(id=uuid4(), created_at=t0.replace(minute=30), state=ComputeJobState.DONE)
@@ -270,14 +270,33 @@ async def test_room_jobs_returns_only_that_rooms_rows_of_that_kind_newest_first(
     other_kind = _job(id=uuid4(), kind="video")
     for j in (older, newer, other_room, other_platform, other_kind):
         await store.create(j)
-    rows = await store.room_jobs(
-        platform="signal", conversation_id="conv-1", kind="subagent", limit=10,
-    )
+    here = {"rooms": ["signal:conv-1"], "kind": "subagent", "since": t0}
+    rows = await store.room_jobs(**here, limit=10)
     assert [j.id for j in rows] == [newer.id, older.id]
-    capped = await store.room_jobs(
-        platform="signal", conversation_id="conv-1", kind="subagent", limit=1,
-    )
-    assert [j.id for j in capped] == [newer.id]
+    assert [j.id for j in await store.room_jobs(**here, limit=1)] == [newer.id]
+    assert [j.id for j in await store.room_jobs(**here, limit=1, after=newer)] == [older.id]
+    assert await store.room_jobs(**here, limit=1, after=older) == []
+    both = await store.room_jobs(
+        rooms=frozenset({"signal:conv-1", "discord:conv-1"}), kind="subagent", since=t0, limit=10)
+    assert {j.id for j in both} == {newer.id, older.id, other_platform.id}
+    assert await store.room_jobs(rooms=(), kind="subagent", since=t0, limit=10) == []
+
+
+async def test_room_jobs_are_those_not_finished_or_ended_since_and_go_on_from_a_row(store):
+    since, old = datetime(2026, 10, 4, 12, 0, tzinfo=UTC), datetime(2026, 9, 1, tzinfo=UTC)
+    runs, ended_since, ended_before, says_no_end = (
+        _job(id=uuid4(), created_at=old) for _ in range(4))
+    for job in (runs, ended_since, ended_before, says_no_end):
+        await store.create(job)
+    for job, ended in ((ended_since, since), (ended_before, since - timedelta(seconds=1)),
+                       (says_no_end, None)):
+        await store.claim(job.id)
+        await store.mark(job.id, ComputeJobState.DONE, completed_at=ended)
+    here = {"rooms": ["signal:conv-1"], "kind": "subagent", "since": since}
+    both = await store.room_jobs(**here, limit=10)
+    assert {job.id for job in both} == {runs.id, ended_since.id}
+    # Made at one moment, they are told apart by their ids.
+    assert await store.room_jobs(**here, limit=10, after=both[0]) == [both[1]]
 
 
 # -- the sub-agent's checkpoint ---------------------------------------

@@ -36,6 +36,7 @@ from nora.memory.app.act_scope import (
     resolve_graph_handle,
     seed_pass_shown,
 )
+from nora.memory.app.pass_sources import note_beside
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.pass_declarations import declaration
@@ -493,6 +494,7 @@ def _make_graph_search(deps):
             kind: Restrict the result to a graph row kind or episode family.
             text: Literal message text to find.
         """
+        note_beside()  # Each row shown says its own.
         if (kind is not None and kind not in SEARCH_KINDS) or (sender is not None and person):
             _record_room(metrics, "graph_search", "unavailable", reason="bad_filter")
             return {"status": "unavailable", "note": "Use a graph kind and one person filter."}
@@ -538,6 +540,7 @@ def _make_graph_read(deps):
             id: A graph ID shown on a row or citation. Message numbers are only for replies.
             depth: Maximum hops from the requested row.
         """
+        note_beside()  # Each row shown says its own.
         if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):
             _record_room(metrics, "graph_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}

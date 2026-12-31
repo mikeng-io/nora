@@ -28,7 +28,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
-from nora.memory import note_rooms, remember_tool_words
+from nora.memory import note_beside, note_rooms, remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -61,6 +61,7 @@ def _make_media_search(deps):
             days: How far back to look, 1 to 90. Empty is no limit for `library`
                 and 90 for `room`.
         """
+        note_beside()  # A picture of the library that is found says its room.
         if media_store is None:
             return {
                 "status": "unavailable",
