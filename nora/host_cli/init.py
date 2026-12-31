@@ -185,7 +185,7 @@ def choose(wishes: Wishes, ask: Callable[[str], str] | None,
 
 def init(instance: Instance, host: Host, wishes: Wishes, *, ask: Callable[[str], str] | None,
          force: bool) -> int:
-    if instance.begun and not force:
+    if instance.is_set_up and not force:
         raise HostError(f"a Nora is set up in {instance.folder} already, and nothing was changed. "
                         "`--force` goes over it again: what no flag says stays as it is, and so "
                         "do her passwords, her people and what she knows.")
@@ -208,7 +208,7 @@ def init(instance: Instance, host: Host, wishes: Wishes, *, ask: Callable[[str],
     instance.folder.mkdir(parents=True, exist_ok=True)
     if ours:
         instance.folder.chmod(0o700)
-    if instance.begun:
+    if instance.is_set_up:
         say(f"What was there is kept in {_keep(instance)}")
     if "embedder" in choice.capabilities:
         (instance.folder / "models" / "embedder").mkdir(parents=True, exist_ok=True)
@@ -232,9 +232,9 @@ def _settle(there: Settings | None, choice: Choice, present: Present, env: EnvFi
         moved = choice.moved or settings.get("api.public.portal_origin") is None
         settings.add_portal(choice.origin if moved else None)
         env.heading("Where the web app is. Passkeys belong to that host, so it is chosen for good.")
-        put = env.set if choice.moved else env.fill
-        put("NORA_PORTAL_HOST", choice.origin.host)
-        put("NORA_PORTAL_PORT", str(choice.origin.published_port))
+        note = env.set if choice.moved else env.fill
+        note("NORA_PORTAL_HOST", choice.origin.host)
+        note("NORA_PORTAL_PORT", str(choice.origin.published_port))
     elif present.portal:
         settings.remove_portal()
     fill_shared(env, choice.profiles.split(","))

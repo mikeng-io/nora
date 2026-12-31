@@ -94,7 +94,7 @@ def take_up(instance: Instance, host: Host, compose: Compose, *, made: bool) -> 
     """Start what is chosen and nothing else, and wait. A container sees a changed settings file
     only once it is made anew, so where one was `made` with others each reader of them is."""
     env = instance.env()
-    compose.clear(profiles_of(env))
+    compose.clear_dropped(profiles_of(env))
     say("Starting Nora and what runs beside her …")
     applied, now = instance.folder / ".applied", _digest(instance)
     if made and (not applied.is_file() or applied.read_text(encoding="utf-8").strip() != now):
@@ -181,7 +181,7 @@ def status(instance: Instance, host: Host) -> int:
     compose = Compose(host, instance)
     if code := compose.show("ps", "--all"):
         return code
-    if not compose.running:
+    if not compose.nora_runs:
         say(f"Nora does not run. Start her: nora up{instance.named}")
         return 1
     found = host.status(health_url(env.values))

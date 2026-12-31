@@ -155,7 +155,7 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
         report.fail(f"Docker Compose refuses the files: {checked.why}")
         return
     try:
-        runs = compose.running
+        runs = compose.nora_runs
     except HostError as exc:
         report.warn(str(exc))
         return

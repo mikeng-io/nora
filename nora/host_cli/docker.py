@@ -187,7 +187,7 @@ class Compose:
         return ("run", "--rm", "--no-deps", "-T", "nora", *words)
 
     @property
-    def running(self) -> bool:
+    def nora_runs(self) -> bool:
         """Whether Nora runs, or is started again and again; raises where Docker cannot say."""
         return self._there("--status", "running", "--status", "restarting")
 
@@ -196,7 +196,7 @@ class Compose:
         """Whether she has a container at all, which keeps the settings files it began with."""
         return self._there("--all")
 
-    def clear(self, profiles: Sequence[str]) -> None:
+    def clear_dropped(self, profiles: Sequence[str]) -> None:
         """Remove the containers of what is not chosen any more. Their volumes stay."""
         found = self.ask("--profile", "*", "ps", "--all", "--services")
         if found.code:

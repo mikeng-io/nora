@@ -140,7 +140,7 @@ class Instance:
         return self.folder / "compose.override.yaml"
 
     @property
-    def begun(self) -> bool:
+    def is_set_up(self) -> bool:
         return any(path.exists() for path in (
             self.env_file, self.config, self.compose, self.override))
 

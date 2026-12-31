@@ -88,8 +88,8 @@ def _reconcile(instance: Instance, host: Host) -> int:
     compose, profiles = Compose(host, instance), profiles_of(instance.env())
     try:
         need_docker(host)
-        compose.clear(profiles)
-        runs = compose.running
+        compose.clear_dropped(profiles)
+        runs = compose.nora_runs
         if runs:
             need_safe_docker(host, profiles)
     except HostError as exc:
