@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.125](https://github.com/mikeng-io/nora/compare/v8.0.124...v8.0.125) (2026-12-31)
+
+
+### Features
+
+* **api:** register an account, suspend an identity and read what people do online ([8adb302](https://github.com/mikeng-io/nora/commit/8adb302737e433ea409472a10df82bdef54af190))
+* **clients:** sign an outside model in from the browser with nora mcp login ([af4eda6](https://github.com/mikeng-io/nora/commit/af4eda68758b3cad6392922626bd618f9f23c237))
+
+
+### Bug Fixes
+
+* **clients:** refuse an issuer whose numeric host is not written plainly ([c5e157f](https://github.com/mikeng-io/nora/commit/c5e157fa147e8e3be2c82ede49d491a9156815e2))
+* **clients:** send a login's registration token to no address it refused ([40fc2f3](https://github.com/mikeng-io/nora/commit/40fc2f394dddf7f1f5c136e63d4b31e399358036))
+* **memory:** a link or a claim taken back by its graph id is no longer chosen ([6902bf3](https://github.com/mikeng-io/nora/commit/6902bf3bb1efa3788c4c73e98e93bb748cc585db))
+* **presence:** a quiet window tells of whoever was watched ([3238116](https://github.com/mikeng-io/nora/commit/3238116be7a15800642e255d4d46dc5259502c48))
+* **presence:** a window does not tell of what was last seen before it ([4e24f38](https://github.com/mikeng-io/nora/commit/4e24f38cd85e6bac1c550c58bef850623216e970))
+
+
+### Performance
+
+* **memory:** what is known of the people here is found without every talk about them ([2215be0](https://github.com/mikeng-io/nora/commit/2215be024e4440770b4ed3679ae55965cdf3090f))
+
 ## [8.0.124](https://github.com/mikeng-io/nora/compare/v8.0.123...v8.0.124) (2026-12-31)
 
 
