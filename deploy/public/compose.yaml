@@ -50,6 +50,7 @@ services:
   # ── Always on ──────────────────────────────────────────────────────────────────────────────────
   db:
     <<: *service
+    mem_limit: 4g
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     networks: [nora, ory, ory-issuer]
@@ -69,6 +70,7 @@ services:
 
   nora:
     <<: *service
+    mem_limit: 3g
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
     stop_grace_period: 75s  # she finishes what she has begun
     networks: [nora, embedder, face-recogniser, firecrawl-front, ory, ory-issuer]
@@ -385,6 +387,8 @@ services:
   # ── portal: the web app, its API, and sign-in ──────────────────────────────────────────────────
   public-door:
     <<: *service
+    mem_limit: 2g
+    pids_limit: 512
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
     profiles: [portal]
     networks: [nora, face-recogniser, portal, ory, ory-issuer]
@@ -421,6 +425,8 @@ services:
   # Reads what strangers send, so it is on `portal` alone, which has no way out.
   portal:
     <<: *service
+    mem_limit: 512m
+    pids_limit: 512
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}portal:${NORA_TAG:-latest}
     profiles: [portal]
     networks: [portal]
@@ -442,6 +448,8 @@ services:
   # Publishes the web app's port, since nothing on `portal` can.
   portal-relay:
     <<: *service
+    mem_limit: 384m
+    pids_limit: 512
     image: &socat alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
     profiles: [portal]
     networks: [portal, portal-front]
@@ -457,6 +465,8 @@ services:
   # Forwards Hydra's public port and no other: whoever reaches its admin port can answer for anybody.
   portal-issuer:
     <<: *service
+    mem_limit: 128m
+    pids_limit: 160
     image: *socat
     profiles: [portal]
     networks: [portal, ory-issuer]
@@ -499,6 +509,7 @@ services:
 
   kratos:
     <<: *service
+    mem_limit: 512m
     image: *kratos
     profiles: [portal]
     networks: [ory]
@@ -558,6 +569,7 @@ services:
 
   hydra:
     <<: *service
+    mem_limit: 512m
     image: *hydra
     profiles: [portal]
     networks: [ory-issuer]
@@ -600,6 +612,7 @@ services:
   # ── voice: she hears and speaks in Discord's voice channels, so add `discord` ──────────────────
   stt:
     <<: *service
+    mem_limit: 8g
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}stt:${NORA_TAG:-latest}
     platform: linux/amd64  # the only kind there is
     profiles: [voice]
@@ -646,6 +659,7 @@ services:
 
   voice-wake:
     <<: *service
+    mem_limit: 2g
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice-wake:${NORA_TAG:-latest}
     platform: linux/amd64  # the only kind there is
     profiles: [voice]
@@ -666,6 +680,7 @@ services:
   # ── presence: where people who share a Life360 circle with her are ─────────────────────────────
   presence:
     <<: *service
+    mem_limit: 512m
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
     profiles: [presence]
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]

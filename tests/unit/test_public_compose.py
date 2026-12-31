@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -25,14 +26,24 @@ LEFT_OUT = {
     "SOCIAL_BRIDGE_CREDENTIAL", "NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"}
 
 
-def compose(*command: str, profiles: tuple[str, ...] = (), **env: str) -> str:
+#: Made up, for what `.env.example` leaves empty.
+MADE_UP = dict.fromkeys(("POSTGRES_PASSWORD", "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY",
+                         "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD"), "ab" * 32)
+
+
+def asked(*command: str, profiles: tuple[str, ...] = (), **env: str
+          ) -> subprocess.CompletedProcess[str]:
     chosen = [word for profile in profiles for word in ("--profile", profile)]
     # Nothing of this machine's own settings: a COMPOSE_PROFILES of its would add services.
     clean = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
-    done = subprocess.run(  # noqa: S603 -- fixed Compose CLI
+    return subprocess.run(  # noqa: S603 -- fixed Compose CLI
         ["docker", "compose", "-f", str(PUBLIC), "--env-file",
          str(PUBLIC.with_name(".env.example")), *chosen, *command],
         env={**clean, **env}, capture_output=True, text=True, check=False)
+
+
+def compose(*command: str, profiles: tuple[str, ...] = (), **env: str) -> str:
+    done = asked(*command, profiles=profiles, **MADE_UP, **env)
     assert done.returncode == 0, done.stderr
     return done.stdout
 
@@ -62,6 +73,13 @@ def names(environment: list[str] | dict) -> set[str]:
 def test_a_profile_starts_what_it_names_and_nothing_else(profiles, added):
     compose("config", "--quiet", profiles=profiles)
     assert set(compose("config", "--services", profiles=profiles).split()) == CORE | added
+
+
+@DOCKER_CLI
+@pytest.mark.parametrize("empty", MADE_UP)
+def test_an_unfilled_example_starts_nothing(empty):
+    refused = asked("config", "--quiet", **{**MADE_UP, empty: ""})
+    assert refused.returncode != 0 and f"set {empty} in .env" in refused.stderr
 
 
 @DOCKER_CLI
@@ -119,6 +137,19 @@ def test_what_the_root_model_runs_and_tells_its_services_is_here_too():
             assert ours[name]["image"] == one["image"], name
 
 
+def test_a_service_may_take_no_more_of_the_computer_than_on_a_release_host():
+    theirs, ours = released_services(root()), written()["services"]
+    model = root()
+    for part in ("x-nora-ory", "x-nora-issuer", "x-nora-portal-issuer"):
+        for name, one in model[part]["services"].items():
+            theirs[name] = {**one, **theirs.get(name, {})}
+    limits = {name: {limit: one[limit] for limit in ("mem_limit", "pids_limit") if limit in one}
+              for name, one in theirs.items() if name in ours}
+    assert limits["public-door"] == {"mem_limit": "2g", "pids_limit": 512}  # they are found
+    assert {name: {limit: ours[name].get(limit) for limit in one}
+            for name, one in limits.items()} == limits
+
+
 def test_orys_files_are_the_root_models_word_for_word():
     model = root()
     theirs = {**model["x-nora-ory"]["configs"], **model["x-nora-issuer"]["configs"]}
@@ -129,10 +160,10 @@ def test_orys_files_are_the_root_models_word_for_word():
                 assert written()["services"][name]["image"] == one["image"], name
 
 
-def test_the_root_model_keeps_its_own_project_and_takes_its_clock_from_the_host():
+def test_the_root_model_keeps_its_project_and_its_clock_where_the_host_names_none():
     assert "name" not in root() and written()["name"] == "nora-public"
-    clocks = {name: dict(entry.split("=", 1) for entry in one["environment"]).get("TZ")
-              for name, one in root()["services"].items()
-              if isinstance(one.get("environment"), list)}
-    assert {name: zone for name, zone in clocks.items() if zone} == dict.fromkeys(
-        ("nora", "presence", "analytics"), "${TZ:-UTC}")
+    text = (ROOT / "docker-compose.yml").read_text()
+    clocks = set(re.findall(r"^ *(?:- )?TZ[=:] ?(\S+)", text, re.M))
+    assert clocks == {"${TZ:-Asia/Hong_Kong}"}
+    assert {one["environment"]["TZ"] for one in written()["services"].values()
+            if "TZ" in one.get("environment", {})} == {"${TZ:-UTC}"}

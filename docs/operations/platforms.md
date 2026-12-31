@@ -13,7 +13,7 @@ links:
 
 # Connect a platform
 
-This guide is for an operator whose Nora already runs from a release through the installed wrapper ([Komodo procedure](../../deploy/komodo/README.md), [configuration](configuration.md)) and who wants to add one chat platform or Discord voice. A first install from scratch is not covered here ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
+This guide is for an operator whose Nora already runs from a release through the installed wrapper ([Komodo procedure](../../deploy/komodo/README.md), [configuration](configuration.md)) and who wants to add one chat platform or Discord voice. For a computer of your own, see [deploy/public](../../deploy/public/README.md). A first install from scratch is not covered here ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
 
 Each chat platform runs in its own bridge container on the private `nora` Docker network. The bridge holds the platform session and speaks Nora's `platform` contract. How bridges queue events, emit telemetry and are replaced together with Nora lives in [bridge operations](bridge-operations.md).
 
@@ -82,7 +82,7 @@ Confirm both:
 
 - A dedicated Signal account stored in `./state/signal-cli` (owned by UID/GID `1000`, mode `700`). Never re-register or unlink a live account without an explicit decision.
 - A verified procedure to register or link a new Signal account is **missing** from the runbook; do not invent or improvise one against a live store.
-- Building `signal-bridge` from source requires the signed `signal-cli` tarball, which is not in git; fetch it with `bash deploy/signal-cli/fetch.sh` before building (`deploy/signal-bridge/Dockerfile`).
+- Building `signal-bridge` from source downloads the `signal-cli` archive and checks its pinned SHA-256 and signature (`deploy/signal-bridge/Dockerfile`). An archive that `bash deploy/signal-cli/fetch.sh` has already put there is used instead.
 - Writable `./state/bridge/signal` for the capture journal and attachments.
 
 ### Credentials
@@ -130,7 +130,7 @@ Set `[platforms.signal] enabled = false` in `config.toml` and apply through the 
 
 ## Telegram
 
-Telegram's bridge is not supported on a release host yet: the release wrapper does not build or start `telegram-bridge` (`scripts/komodo_deploy.py`). For manual setup, see [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
+Telegram's bridge is not supported on a release host yet: its image is published with every release, but the release wrapper does not start `telegram-bridge` (`scripts/komodo_deploy.py`). To run it from that image, see [deploy/public](../../deploy/public/README.md); to build it yourself, [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
 
 ### What you need
 

@@ -9,11 +9,13 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tests.unit.test_installed_ory import DOCKER_CLI
 from tests.unit.test_release_deployment import (
     ROOT,
     images,
@@ -76,26 +78,33 @@ def receipts(bundle, commit, *, without=""):
                     "artifact": {"image": f"{bundle.REGISTRY}{name}@sha256:" + digest * 64}}))
 
 
-def test_telegram_is_released_behind_its_profile_and_changes_nothing_a_host_runs():
+def test_telegram_is_published_and_pinned_and_a_hosts_model_does_not_have_it():
     bundle = load("release_bundle")
     model = source()
     compose, manifest = bundle.render(model, images(bundle), "v8.1.0", "b" * 40)
-    bridge = compose["services"].pop("telegram-bridge")
-    assert bridge["profiles"] == ["telegram"] and "build" not in bridge
-    assert bridge["image"] == images(bundle)["telegram-bridge"]
+    assert "telegram-bridge" in bundle.BUILDS and "telegram-bridge" in bundle.MULTI_ARCH
+    assert "telegram" not in json.dumps(compose["services"]).lower()
     assert "telegram-bridge" not in load("komodo_deploy").expected_images(manifest)
-    # The host's services, networks and volumes are the root model's.
-    assert set(compose["services"]) == set(model["services"])
-    assert all(compose[part] == model[part] for part in ("networks", "volumes"))
-    # Once somebody opts in, those it talks to know it already; until then each value is empty.
-    added = {name: set(compose["services"][name]["environment"])
-             - set(model["services"][name]["environment"])
-             for name in ("nora", "bridge-projection")}
-    assert "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}" in added["nora"]
-    assert all(":-" in entry for entries in added.values() for entry in entries)
-    waits = compose["services"]["nora"]["depends_on"].pop("telegram-bridge")
-    assert waits["required"] is False
-    assert compose["services"]["nora"]["depends_on"] == model["services"]["nora"]["depends_on"]
+    assert set(compose) == set(model) and set(compose["services"]) == set(model["services"])
+    for name, one in model["services"].items():
+        for part in ("environment", "depends_on", "networks", "profiles"):
+            assert compose["services"][name].get(part) == one.get(part), (name, part)
+
+
+@DOCKER_CLI
+def test_komodo_finds_no_service_that_the_host_neither_runs_nor_ignores(tmp_path):
+    """Asked as Komodo asks: it reports every service found here that is not running."""
+    bundle = load("release_bundle")
+    compose, manifest = bundle.render(source(), images(bundle), "v8.1.0", "b" * 40)
+    (tmp_path / "compose.json").write_text(json.dumps(compose))
+    done = subprocess.run(
+        ["docker", "compose", "-p", "nora", "-f", "compose.json", "config", "--no-interpolate",
+         "--format", "json"], cwd=tmp_path, capture_output=True, text=True, check=True)
+    found = set(json.loads(done.stdout)["services"])
+    stack = tomllib.loads((ROOT / "deploy/komodo/resources.example.toml").read_text())["stack"][0]
+    kept_by_the_host = {"db", "rustfs"}
+    assert found - set(manifest["services"]) - set(stack["config"]["ignore_services"]) == (
+        kept_by_the_host)
 
 
 def test_a_release_from_before_telegram_was_built_can_still_be_followed():
@@ -119,6 +128,14 @@ def test_only_a_release_selects_arm64_and_never_what_cannot_run_on_it(released):
     assert set(selected["arm64"]) == {
         "nora", "portal", "http-egress", "bridge-projection", "discord-bridge", "telegram-bridge",
         "whatsapp-bridge", "instagram-bridge"}
+
+
+@pytest.mark.parametrize("kind", ["amd64", "arm64"])
+def test_no_build_writes_a_public_tag(released, kind):
+    bundle, _, asked, main = released
+    main("build", "--image", "portal", "--platform", f"linux/{kind}")
+    tags = [asked[-1][at + 1] for at, word in enumerate(asked[-1]) if word == "-t"]
+    assert tags == [f"{bundle.REGISTRY}portal:{TAG}-{kind}"]
 
 
 def test_an_arm64_image_has_a_tag_and_a_cache_of_its_own(released):

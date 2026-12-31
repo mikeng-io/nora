@@ -249,8 +249,8 @@ jobs:
             --channel "$CHANNEL" --version "$VERSION" --source "$SOURCE" --previous-ref "$PREVIOUS"
           uv run --frozen python "$RUNNER_TEMP/release_bundle.py" promote --repo "$GITHUB_REPOSITORY" \
             --channel "$CHANNEL" --version "$VERSION" --source "$SOURCE" --previous-ref "$PREVIOUS"
-  # `:vX.Y.Z` and `:latest`, which a public installation pulls. After `promote`, which refuses an
-  # older release, and with images of both kinds that are all there.
+  # `:vX.Y.Z` and `:latest`, which a public installation pulls. Only this job writes them: after
+  # `promote`, which refuses an older release, and with images of both kinds that are all there.
   public-tags:
     if: fromJSON(needs.prepare.outputs.selection).channel == 'release'
     needs: [prepare, build, arm64, promote]

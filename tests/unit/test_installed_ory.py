@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
 from scripts.instance.postgres import _READABLE
-from tests.unit.earlier_release import KETO_SECRETS, allow_telegram_and_the_hosts_clock, give_keto
+from tests.unit.earlier_release import KETO_SECRETS, give_keto
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY_SECRETS = {
@@ -249,7 +249,6 @@ _GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY", "NORA_OTP_API_TOKEN")
 
 
 def _allow_servers_settings(old: dict, new: dict) -> None:
-    allow_telegram_and_the_hosts_clock(old, new)
     _allow_database_settings(old["db"], new["db"])
     if "redis" in old and "redis" in new:
         asks = "+script|load +xgroup|create "
@@ -270,7 +269,8 @@ def _allow_redis_removal(old_model: dict, new_model: dict, old_services: list[st
         old_services.remove("redis")
     bridges = ("signal-bridge", "discord-bridge", "whatsapp-bridge", "instagram-bridge")
     for name in ("nora", *bridges):
-        old_svc, new_svc = old_model["services"][name], new_model["services"][name]
+        old_svc = old_model["services"][name]
+        new_svc = new_model["services"][name]
         old_svc.get("depends_on", {}).pop("redis", None)
         if old_svc.get("depends_on") == {}:
             old_svc.pop("depends_on")
@@ -349,7 +349,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         return
     new_model, new_services = resolve(path, manifest)
     _allow_the_old_web_app_to_leave(old_model, old_services)
-    # Eighteen changes independent of Ory are allowed only forward, from a base that predates them.
+    # Sixteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)

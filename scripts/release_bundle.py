@@ -39,8 +39,9 @@ BUILDS = {
 # Built and pinned like the rest, but not every installation runs them, so `services` omits them.
 # An operator starts one by its Compose profile; the wrapper starts those of PORTAL_EXTENSION.
 OPT_IN = frozenset({'face-recogniser', 'portal', 'telegram-bridge'})
-# A service that a Compose file of its own describes: the profile it is behind, and the file.
-OVERLAYS = {'telegram-bridge': ('telegram', 'deploy/telegram-bridge/compose.yaml')}
+# Built, pinned and tagged from a Compose file of its own, and left out of the rendered
+# compose.json: Komodo reports every service there that does not run.
+OVERLAYS = {'telegram-bridge': 'deploy/telegram-bridge/compose.yaml'}
 # Built for arm64 too, under the public tags alone. Never signal-bridge: its recipe says why.
 MULTI_ARCH = ('nora', 'portal', 'bridge-projection', 'discord-bridge', 'telegram-bridge',
               'whatsapp-bridge', 'instagram-bridge', 'http-egress')
@@ -138,38 +139,19 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
             raise ValueError('Nora artifact stamp must match selected release')
 
 
-def with_overlays(compose: dict, commit: str = '') -> dict:
-    """The model with each service of OVERLAYS, off behind its profile, and what its file adds to
-    the others. The file is read at `commit`, else in the checkout."""
-    if set(OVERLAYS) <= set(compose['services']):
-        return compose
-    result = copy.deepcopy(compose)
-    for name, (profile, path) in OVERLAYS.items():
-        text = run('git', 'show', f'{commit}:{path}') if commit else Path(path).read_text()
-        for service, added in yaml.safe_load(text)['services'].items():
-            if service == name:
-                result['services'][name] = {**added, 'profiles': [profile]}
-                continue
-            base = result['services'][service]
-            for key, value in added.items():  # anything but a list or a mapping is a TypeError
-                base[key] = base[key] + value if isinstance(value, list) else {**base[key], **value}
-    return result
-
-
-def source_model(commit: str) -> dict:
-    return with_overlays(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')), commit)
-
-
-def released_services(compose: dict) -> dict:
-    """Every service a release describes, those of the web app's and the calls' included."""
-    compose = with_overlays(compose)
-    return {**compose['services'], **{
+def released_services(compose: dict, commit: str = '') -> dict:
+    """Every service a release describes, those of the web app's and the calls' included, and those
+    of OVERLAYS, read at `commit` or else in the checkout."""
+    apart = {name: yaml.safe_load(
+        run('git', 'show', f'{commit}:{path}') if commit else Path(path).read_text()
+    )['services'][name] for name, path in OVERLAYS.items()}
+    return {**apart, **compose['services'], **{
         name: service for extension in (PORTAL_EXTENSION, LIVE_CALL_EXTENSION)
         for name, service in compose.get(extension, {}).get('services', {}).items()}}
 
 
-def validate_builds(compose: dict) -> None:
-    built = {name: svc['build'] for name, svc in released_services(compose).items()
+def validate_builds(compose: dict, commit: str = '') -> None:
+    built = {name: svc['build'] for name, svc in released_services(compose, commit).items()
              if 'build' in svc}
     if set(built) != set(BUILDS):
         raise ValueError('release images must cover every build service exactly')
@@ -210,7 +192,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
         prefix = f'{REGISTRY}{name}@'
         if not image.startswith(prefix) or not DIGEST.fullmatch(image[len(prefix):]):
             raise ValueError(f'invalid image digest for {name}')
-    result = copy.deepcopy(with_overlays(compose))
+    result = copy.deepcopy(compose)
     services = {**images, 'presence': images['nora'], 'analytics': images['nora']}
     for name, svc in released_services(result).items():
         svc.pop('build', None)
@@ -308,7 +290,7 @@ def select(repo: str, channel: str, tag: str, candidate: str) -> dict:
     else:
         commit = validate_release(tag, repo, checkout=False)
     validate_identity(tag, commit, channel)
-    validate_builds(source_model(commit))
+    validate_builds(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')), commit)
     refs = api(repo, 'git/matching-refs/heads/deployments')
     heads = [r['object']['sha'] for r in refs if r['ref'] == 'refs/heads/deployments']
     if len(heads) > 1:
@@ -609,7 +591,7 @@ def bundle(directory: Path, version: str, commit: str, channel: str,
 
 def publish_image(args, commit: str, previous: dict) -> None:
     name = args.image
-    validate_builds(source_model(commit))
+    validate_builds(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')), commit)
     external = {}
     if name == 'signal-bridge':
         run('bash', 'deploy/signal-cli/fetch.sh')
@@ -652,7 +634,8 @@ def publish_image(args, commit: str, previous: dict) -> None:
                 (root / context / filename).write_bytes((Path(context) / filename).read_bytes())
             metadata = args.directory.resolve() / f'{name}.metadata.json'
             identity = f'sha-{commit}' if args.channel == 'master' else args.version
-            identity += '-arm64' if platform == ARM64 else ''
+            if args.channel == 'release':  # the version alone is `publish_tags`' to give
+                identity += '-' + platform.rpartition('/')[2]
             # Separate mutable cache manifests from immutable deployment artifacts.
             cache = f'{REGISTRY}{name}:buildcache-{platform.replace("/", "-")}'
             command = [
