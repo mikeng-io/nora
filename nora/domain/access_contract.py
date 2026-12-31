@@ -286,30 +286,53 @@ def resolve_question(
     return EffectiveQuestion(sender=sender, action=action, resource=held.address, reach=reach)
 
 
+class StatementsByPlace:
+    """Statements by whom, what and where they name: a question looks at those about it alone."""
+
+    def __init__(self, statements: Iterable[Statement]) -> None:
+        self._held: dict[tuple[Subject, Action, ResourceAddress], list[Statement]] = {}
+        for one in statements:
+            self._held.setdefault((one.subject, one.action, one.resource), []).append(one)
+
+    def about(self, effective: EffectiveQuestion) -> tuple[Statement, ...]:
+        subjects: tuple[Subject, ...] = (
+            (ANYONE,) if effective.sender is None else (effective.sender, ANYONE))
+        return tuple(
+            one for subject in subjects for place in effective.reach
+            for one in self._held.get((subject, effective.action, place), ()))
+
+
 def evaluate(
-    question: Question, statements: Iterable[Statement], registry: ResourceRegistry
+    question: Question, statements: Iterable[Statement] | StatementsByPlace,
+    registry: ResourceRegistry,
 ) -> Verdict:
     """The contract's verdict: suspension first, then deny by default, deny wins.
     A direct room is answered by its identity's `direct` alone, never by the tree."""
     effective = resolve_question(question, registry)
-    if effective is None:
-        return Verdict.DENIED
-    statements = tuple(statements)
+    return Verdict.DENIED if effective is None else judge(effective, statements)
+
+
+def judge(
+    effective: EffectiveQuestion, statements: Iterable[Statement] | StatementsByPlace,
+) -> Verdict:
+    """The verdict on a question already reduced. The registry is not asked again: it may have
+    moved since, and `statements` may hold only what the question was about then."""
+    about = (statements.about(effective) if isinstance(statements, StatementsByPlace)
+             else tuple(statements))
     if effective.action is Action.DIRECT:
-        return _direct_verdict(effective, statements, registry)
-    return _tree_verdict(effective, statements)
+        return _direct_verdict(effective, about)
+    return _tree_verdict(effective, about)
 
 
 def _direct_verdict(
-    effective: EffectiveQuestion, statements: tuple[Statement, ...], registry: ResourceRegistry
+    effective: EffectiveQuestion, statements: tuple[Statement, ...],
 ) -> Verdict:
     """`direct` on the primary unit: allowed there only, denied there or on the instance."""
-    deny_places = _direct_deny_places(registry) & effective.reach
     allowed = False
     for statement in statements:
         if statement.action is not Action.DIRECT or statement.subject != effective.sender:
             continue
-        if statement.effect is Effect.DENY and statement.resource in deny_places:
+        if statement.effect is Effect.DENY and statement.resource in effective.reach:
             return Verdict.DENIED
         if statement.effect is Effect.ALLOW and statement.resource == effective.resource:
             allowed = True
