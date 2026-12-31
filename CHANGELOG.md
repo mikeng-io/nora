@@ -1,5 +1,36 @@
 # Changelog
 
+## [8.0.123](https://github.com/mikeng-io/nora/compare/v8.0.122...v8.0.123) (2026-12-31)
+
+
+### Features
+
+* **deploy:** a Compose file that runs Nora from her published images with the parts one chooses ([3d4d76f](https://github.com/mikeng-io/nora/commit/3d4d76f123cdbf6fe3dd830dcec3e75fb8269083))
+* **release:** publish public tags, arm64 images and Telegram's bridge, and let a fork publish its own ([c11bbe4](https://github.com/mikeng-io/nora/commit/c11bbe4e942e9819c4c446e9e3f3d07deec2bf36))
+
+
+### Bug Fixes
+
+* **deploy:** a release host keeps its clock and its services, and only a finished release moves a public tag ([5e1fd8d](https://github.com/mikeng-io/nora/commit/5e1fd8d9eb4f2bfb5bb2ea06260646a0f984c458))
+
+
+### Changes
+
+* **deploy:** the clock of Nora's containers is the host's TZ, and UTC where none is set ([7b44df2](https://github.com/mikeng-io/nora/commit/7b44df2a28badfcec1392496b08a64a969bb788c))
+
+## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
+
+
+### Features
+
+* **api:** open Nora's API to MCP clients with views that may leave her ([1c18dd4](https://github.com/mikeng-io/nora/commit/1c18dd420454f57ae5d2fdad7479fb078f8ec4b0))
+
+
+### Bug Fixes
+
+* **api:** neither name of a file sent to an MCP client holds a coordinate ([8e11624](https://github.com/mikeng-io/nora/commit/8e116246c10187900273b64cab216a7280005197))
+* **api:** no page, name or picture tells an MCP client of what is withheld ([03b9fb5](https://github.com/mikeng-io/nora/commit/03b9fb5b41f5e8a2485f4e95768d693dcf2b1328))
+
 ## [8.0.121](https://github.com/mikeng-io/nora/compare/v8.0.120...v8.0.121) (2026-12-31)
 
 
