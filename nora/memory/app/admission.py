@@ -16,7 +16,7 @@ from nora.agent.egress import (
 )
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
-from nora.domain.lineage import PORTAL, split_room
+from nora.domain.lineage import split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -71,6 +71,8 @@ from nora.memory.domain.asked_change import (
     changed_row,
     from_elsewhere,
     keeps_scope,
+    names_another_chat,
+    unasked_in_private,
 )
 from nora.memory.domain.conditions import (
     ItemMatch,
@@ -378,7 +380,7 @@ class AdmissionService:
                     return refusal, ()
             choice = await self._choose(
                 proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
-            )
+                context.asker)
             if isinstance(choice, Refusal):
                 return choice, ()
             choice = await self._events.settle(choice, rows, identities)
@@ -502,7 +504,8 @@ class AdmissionService:
         except Exception:  # noqa: BLE001 - an unreadable catalogue fails closed
             return None
 
-    async def _event_room(self, value: object, unit: str) -> object:
+    async def _event_room(self, value: object, unit: str, asker: str | None) -> object:
+        """The event with its room by its key, or None for no room, or none that `asker` sees."""
         if not isinstance(value, Mapping):
             return value
         key = value.get("room")
@@ -512,7 +515,7 @@ class AdmissionService:
         if not isinstance(platform, str):
             return None
         room = await self._identity.room(key, unit, platform=platform.casefold())
-        if room is None:
+        if room is None or (asker and not await self._identity.may_see(room.id, asker)):
             return None
         network, _, conversation = room.id.partition(":")
         return {**value, "platform": network, "room": conversation}
@@ -520,21 +523,24 @@ class AdmissionService:
     async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
+        asker: str | None,
     ) -> Admitted | Refusal:
         if isinstance(proposal, Revise) and (base := rows.get(proposal.base)) is not None:
             proposal = keep_condition(proposal, base)
         data = fields(proposal)
         if isinstance(data, CreateIntention):
+            if elsewhere := names_another_chat(data, context):
+                return elsewhere
             for field in ("condition", "drop_when"):
                 condition = getattr(data, field)
                 if condition is not None and condition.form == "identity_event":
-                    event = await self._event_room(condition.value, context.unit)
+                    event = await self._event_room(condition.value, context.unit, asker)
                     if event is None:
                         return Refusal("unresolved_room", f"{field}.value.room")
                     data = replace(data, **{field: replace(condition, value=event)})
             trigger = data.trigger
             if isinstance(trigger, Mapping) and trigger.get("form") == "identity_event":
-                event = await self._event_room(trigger.get("value"), context.unit)
+                event = await self._event_room(trigger.get("value"), context.unit, asker)
                 if event is None:
                     return Refusal("unresolved_room", "trigger.value.room")
                 trigger = {**trigger, "value": event}
@@ -558,7 +564,8 @@ class AdmissionService:
                 destination = await self._identity.room(prior, context.unit) if prior else None
             if destination is None or destination.unit != context.unit:
                 return Refusal("unresolved_room", "origin_room")
-            return await self._check_destination(choice, destination, "origin_room")
+            return (unasked_in_private(data, choice.base, context, destination.id)
+                    or await self._check_destination(choice, destination, "origin_room"))
         choices: list[Admitted] = []
         destinations: set[str] = set()
         for index, room in enumerate(proposal.rooms):
@@ -572,7 +579,8 @@ class AdmissionService:
             destination = refs.rooms[room]
             if destination is None or destination.unit != context.unit:
                 return Refusal("unresolved_room", "rooms")
-            checked = await self._check_destination(choice, destination, "rooms")
+            checked = (unasked_in_private(data, choice.base, context, destination.id)
+                       or await self._check_destination(choice, destination, "rooms"))
             if isinstance(checked, Refusal):
                 return checked
             if destination.id in destinations:
@@ -584,9 +592,6 @@ class AdmissionService:
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,
     ) -> Admitted | Refusal:
-        if split_room(destination.id)[0] == PORTAL:
-            # ponytail: the fire path reaches no portal room yet; lift this when it does.
-            return Refusal("no_later_delivery", "delivery")
         if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
             choice.row, destination,
         ):

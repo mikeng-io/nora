@@ -165,6 +165,21 @@ class Relay:
             )
         return None
 
+    async def may_draft(
+        self, room: str, requester: PersonRef | None, *,
+        from_platform: str, from_conversation_id: str,
+    ) -> bool:
+        """Whether words for this room could be prepared for `requester`, by the room gates of a
+        draft (`clear_to_send`)."""
+        await self._policy.refresh()
+        source = self._policy.conversation(from_platform, from_conversation_id)
+        if self.drafts is None or requester is None or source is None:
+            return False
+        found = self._find(room, unit=source.unit)
+        return len(found) == 1 and bool(found[0].label.strip()) and (await self._access.permitted(
+            platform=found[0].platform, conversation_id=found[0].primary_id,
+            person_id=requester.person_id)).allowed
+
     async def clear_to_send(
         self,
         *,

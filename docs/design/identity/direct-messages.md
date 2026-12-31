@@ -102,6 +102,27 @@ identity alone, with no account.
 - Everything it owes, a reply or a delivery due later, is delivered in it, never to a
   chat account.
 
+## When Nora writes first
+
+Nora writes first in a direct room for one reason: its holder asked for it there, or she promised
+it there in answer. It is a planned delivery like any other, on the [agenda](../agenda/README.md)'s
+one path to speak.
+
+- **It rests on the message that asked.** The pass that answers the holder plans it and cites that
+  message. Reflection, and a pass of any other room, plan nothing for a direct room.
+- **It goes to the direct room it was asked in**, whoever its holder has been linked with since, and
+  to no other room or account. No group is asked for from here.
+- **`direct` is asked again when it is due and just before the words go.** A no ends that delivery
+  unsaid, with the reason recorded, and one that repeats goes on with its next time. An answer that
+  cannot be read is tried again like any planned delivery that failed.
+- **A plan made here that names another room is refused.** It would arrive here and nowhere else, so
+  Nora learns it before she promises it. She offers a draft only where the person may speak in that
+  room. The room counts by its reference, in whatever field, never by the words about it. A room the
+  person may not see is refused exactly as one that does not exist. What waits until it comes up, and a matter of another room
+  that is changed from here, may name one.
+- **What the holder takes back does not come.**
+- What she says is a line of the room, sealed like every other.
+
 ## Change and revocation
 
 Revoking a grant or opting a platform out stops private reads and later sends. It
