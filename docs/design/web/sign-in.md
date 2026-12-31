@@ -239,7 +239,7 @@ have is refused by the page, before anything is sent. The device remembers the c
   one cannot be ended, the new sign-in stands and it is tried again for about an hour, while the
   door stays up.
 - It belongs to the browser and is never readable by the page. Another client of Nora's API, such as the
-  [command line](../api/callers.md#the-command-line), holds a [client
+  [command line](../api/clients.md#the-command-line), holds a [client
   sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and ended from You. An
   [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees nor ends.
 - A session says who a person is. It grants nothing: what they may see or do is
@@ -254,12 +254,15 @@ reading](../identity/identity.md#social-consent) off, choosing how they are draw
 [notified device](chat.md#notifications) or storing the new address its own browser was given. Approving a
 client sign-in, forgetting, unlinking, and adding or removing a strong proof also need it. A management
 operation asked for in a chat is proved by its own message instead, and is limited to [what a chat may
-change](../identity/administration.md#what-it-may-change). Fresh proof is a proof made moments ago. A
-person who has set up a second factor or a passkey proves themselves again with it; for one who has not, a
-[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step that would
-do for this person at this door; it is never waived because the check could not be made. What was asked is
-not recorded until then, so the same request is sent again after the proof. Whoever wants to change
-somebody's access and has neither a passkey nor a second factor is told so before any proof is asked for.
+change](../identity/administration.md#what-it-may-change). Fresh proof belongs to a browser session alone: a [client sign-in](../api/callers.md#client-sign-in)
+(command line or MCP) cannot satisfy it and is always refused, and for an MCP client the refusal
+names none of the proofs the person holds. Fresh proof is a proof made moments ago. A person who
+has set up a second factor or a passkey proves themselves again with it; for one who has not, a
+[sign-in code](#a-sign-in-code) does. A missing or old proof on a browser session asks for one
+and names every step that would do for this person at this door; it is never waived because the
+check could not be made. What was asked is not recorded until then, so the same request is sent
+again after the proof. Whoever wants to change somebody's access and has neither a passkey nor a
+second factor is told so before any proof is asked for.
 
 The page asks over what the person was doing, offers each step that was named and no other, and then
 goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the

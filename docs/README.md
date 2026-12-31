@@ -13,7 +13,8 @@
 | design | [design/agent/tools.md](design/agent/tools.md) | the tool registry, the permit that admits a tool to an occasion, and how results report |
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
 | design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
-| design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document |
+| design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, services, OAuth client sign-in and apps |
+| design | [design/api/clients.md](design/api/clients.md) | the derived clients of Nora's API: the portal, the shared contract-driven client engine, the command line and the MCP server |
 | design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who owns and serves it and who may call it |
 | design | [design/api/conventions.md](design/api/conventions.md) | the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions |
 | design | [design/appearance/README.md](design/appearance/README.md) | appearance, the visual system every surface of Nora is drawn in |

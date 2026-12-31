@@ -52,7 +52,8 @@ The API is a **federation**. What is one is the standard; what is many is who se
 |---|---|---|
 | **conventions** | the paths, methods, answers, outcomes, paging, versions and live changes every contract follows | [conventions](conventions.md) |
 | **contracts** | what each namespace holds, who serves it and who may call it | [contracts](contracts.md) |
-| **callers** | how a caller proves who it is, which door it uses, and how the portal, the command line and MCP derive from the contract document | [callers](callers.md) |
+| **callers** | how a caller proves who it is, the two doors, services, OAuth client sign-in and apps | [callers](callers.md) |
+| **clients** | how the portal, the command line and the MCP server derive from the contract document and share one client engine | [clients](clients.md) |
 
 ## Invariants
 
@@ -91,8 +92,8 @@ Areas and layers are [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depen
 | a collection or an operation kind of the shared runtime | the runtime package that does the work |
 | who a caller is, sessions, grants and proof | `people/` |
 | gathering the areas' routes and opening the doors | `app/`, the composition root |
-| the command line's generated commands, and other clients | `clients/`, which imports nothing of Nora's |
-| the command line's own commands for the host | `app/` |
+| the shared client engine driving the command line and the MCP server | `clients/`, which imports nothing of Nora's |
+| the command line's offline commands for the host | `app/` |
 
 ## Why this shape
 
