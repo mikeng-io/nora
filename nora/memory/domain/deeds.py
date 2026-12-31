@@ -369,7 +369,7 @@ def fold_deed(
     text = _render_deed_text(
         occasion=occasion, acts=collected.acts, latest_outcomes=collected.latest_outcomes,
         non_reply_tools=non_reply_tools, outcome=outcome, end_reason=end_reason,
-        incomplete=collected.incomplete,
+        incomplete=collected.incomplete, camera=_camera(items),
     )
     occurred_at = max(item.at for item in items)
     return FoldedDeed(
@@ -387,6 +387,19 @@ def fold_deed(
     )
 
 
+def _camera(items: tuple[DeedItem, ...]) -> bool | None:
+    """Whether the camera was on while something was said in a call; None where nobody can tell."""
+    told = [item.content.get("camera") for item in items
+            if item.kind == "spoken_line" and isinstance(item.content, dict)]
+    if True in told:
+        return True
+    return False if told and None not in told else None
+
+
+#: A camera that was on in a silence is in no line, so nothing more is said of one.
+_CAMERA = {True: ", camera on at some time", False: ", camera not on while anybody spoke", None: ""}
+
+
 def _render_deed_text(
     *,
     occasion: str,
@@ -396,11 +409,12 @@ def _render_deed_text(
     outcome: DeedOutcome,
     end_reason: str | None,
     incomplete: bool,
+    camera: bool | None = None,
 ) -> str:
     prefix = {
         "called": "Called pass",
         "proactive": "Proactive pass",
-        "live": "Live call",
+        "live": f"Live call{_CAMERA[camera]}",
         "wake": "Reflection pass",
     }.get(occasion, "Pass")
 

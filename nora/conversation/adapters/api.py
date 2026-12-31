@@ -132,6 +132,10 @@ class MessageItem(BaseModel):
         description="On a line of a live call, null on every other: `open` while it is said, "
         "then `settled`, or `cut_off` where she was interrupted or the call was lost. Its text is "
         "a reading of sound and may be wrong.")
+    camera: bool | None = Field(
+        default=None,
+        description="Whether the camera was on while a line of a live call was said; null where "
+        "that is not known, and on every other line.")
 
 
 def _to_card(row_id: str, card: Card) -> MessageCard:
@@ -163,6 +167,7 @@ def _to_item(shown: ShownMessage) -> MessageItem:
             waits_for=shown.answer.waits_for),
         card=None if shown.card is None else _to_card(shown.id, shown.card),
         spoken=shown.spoken,
+        camera=shown.camera,
     )
 
 

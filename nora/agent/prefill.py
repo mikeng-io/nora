@@ -10,7 +10,7 @@ from typing import Any
 
 from nora.domain.composed import Composed, compose_body, legacy_composed
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.spoken import said_in_call
+from nora.domain.spoken import call_mark, said_in_call
 
 from ..domain.asked_about import AskedAbout
 from ..domain.blocks import (
@@ -256,6 +256,8 @@ def _portal_quote_block(ctx: TagContext, now: datetime) -> ContextBlock:
     if part is not None and contains_source_span(part, said):
         whole = "\n".join((render_group("part_they_picked", (), escape(render_file_links(part))),
                            render_group("whole_message", (), whole)))
+    if mark := call_mark(line.raw_json):
+        whole = f"{mark} {whole}"
     return ContextBlock(
         name="quoted_message", attrs=(("author", "nora"), ("at", event_time(line.ts, now))),
         body=compose_body(whole),

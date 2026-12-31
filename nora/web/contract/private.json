@@ -1194,6 +1194,19 @@
       "title": "By",
       "type": "string"
      },
+     "camera": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether the camera was on when these words came; null for not known.",
+      "title": "Camera"
+     },
      "line": {
       "pattern": "^[A-Za-z0-9-]{1,64}$",
       "title": "Line",

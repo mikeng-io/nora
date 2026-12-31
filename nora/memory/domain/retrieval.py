@@ -237,6 +237,8 @@ class RetrievedRow:
     references: tuple[RetrievedReference, ...] = ()
     #: Who said each line of a talk in a context; None where that message is not there.
     speakers: tuple[str | None, ...] = ()
+    #: How a message, or each line of a talk, was said in a live call; None for any other.
+    call_marks: tuple[str | None, ...] = ()
     #: Why the read that loaded this row left out an edge or a linked row.
     edge_cause: str | None = None
     pointer_ref: str | None = None

@@ -285,12 +285,12 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
 CALL_SITES: dict[Site, tuple[str, str]] = {
     Site("nora.infra.sql.spoken_lines", symbol, fingerprint): (owner, proof)
     for symbol, fingerprint, owner, proof in (
-        ("call_lines", "44e92cde5375775caa2c",
-         "95939530dd976689659c",
+        ("call_lines", "46f82ce5fe363b98632d",
+         "e59b438a09f15ce48f59",
          "Lists the visible said lines of one exact call in its unit, for that call's "
          "deed."),
         ("close_open_lines", "a84760b16020881e826a",
-         "b86c2b5ce29dc20bc895",
+         "cff0abce61a454df192b",
          "Lists the visible lines of one exact call by its handle, to end those still "
          "open."),
         ("heard_line_in", "8dcc3d675ab82842631b",
@@ -298,7 +298,7 @@ CALL_SITES: dict[Site, tuple[str, str]] = {
          "Locks the exact open line of hers that is being heard; a withdrawn line is not "
          "read."),
         ("settle_line_in", "3ecf1bfc770acb4e68d2",
-         "b076c4615564ac8dd9a3",
+         "7ceb9089405e0286300c",
          "Locks the exact line of a live call that the same transaction ends; a withdrawn "
          "line is not read."),
     )

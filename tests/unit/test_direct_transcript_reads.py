@@ -376,14 +376,16 @@ async def test_only_an_answer_she_works_on_has_a_step() -> None:
 
 
 async def test_a_line_of_a_call_is_marked_and_owed_an_answer_only_for_a_request() -> None:
-    aloud = [replace(line, row=replace(line.row, raw_json=json.dumps(spoken_envelope("c", n))))
-             for n, line in enumerate((portal_hit(1), portal_hit(2)), start=1)]
+    aloud = [replace(line, row=replace(line.row, raw_json=json.dumps(
+        spoken_envelope("c", n, camera=camera)))) for n, (line, camera) in enumerate(
+            ((portal_hit(1), True), (portal_hit(2), None)), start=1)]
     read, answers = await _answers(
         *aloud, portal_hit(3), turns=FakeOwedTurns({2: OwedTurn(7, working=True, ended=False)}))
 
     assert answers == {1: None, 2: "working", 3: "unknown"}
     assert read.payload is not None
     assert {int(m.id): m.spoken for m in read.payload.items} == {1: "open", 2: "open", 3: None}
+    assert {int(m.id): m.camera for m in read.payload.items} == {1: True, 2: None, 3: None}
 
 
 async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:

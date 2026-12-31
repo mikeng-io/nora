@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; spoken?: "settled" | "cut_off"; files?: number | object[]; answer?: { state: string; step?: string; waits_for?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
+type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; spoken?: "settled" | "cut_off"; camera?: boolean; files?: number | object[]; answer?: { state: string; step?: string; waits_for?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
 type Op = { text: string; attachments?: { key: string; name: string | null; voice: boolean }[]; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
@@ -284,11 +284,11 @@ test("each line says who said it, and only what she writes now is read out", asy
 test("what was said in a call says so and where it broke off, and is neither read out again nor new", async () => {
   const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }];
   const c = await page(room);
-  room.push({ id: "2", author: "person", text: "And Tuesday?", spoken: "settled" }, { id: "3", author: "nora", text: "Nothing on", spoken: "cut_off" });
+  room.push({ id: "2", author: "person", text: "And Tuesday?", spoken: "settled" }, { id: "3", author: "nora", text: "Nothing on", spoken: "cut_off", camera: true });
   await c.reread();
-  await c.settled(() => expect(c.line("Nothing on").querySelector(".from")!.textContent).toMatch(/, Said aloud, broken off$/));
-  expect(c.line("And Tuesday?").querySelector(".from")!.textContent).toMatch(/, Said aloud$/);
-  expect(c.line("Monday.").textContent).not.toMatch(/aloud/);
+  await c.settled(() => expect(c.line("Nothing on").querySelector(".from")!.textContent).toMatch(/, Said in a call, broken off, camera on$/));
+  expect(c.line("And Tuesday?").querySelector(".from")!.textContent).toMatch(/, Said in a call$/);
+  expect(c.line("Monday.").textContent).not.toMatch(/in a call/);
   expect([c.talk.wrote.get(), c.el.querySelector(".talkin > .sr")!.textContent]).toEqual([false, ""]);
 });
 

@@ -222,15 +222,18 @@ what she had not yet said was not said.
 
 ## What stays
 
-- **The words of both are recorded as lines of the portal room**, marked as spoken. A line
-  is recorded when it begins and settled when it ends, however it ends, so one that a lost
+- **The words of both are recorded as lines of the portal room**, marked as said in a live call and with
+  whether the camera was on meanwhile. Whoever reads a line later, Nora in either loop or a person, is told
+  both in the same few words: without them, what she said of what she saw reads as made up. Where nothing is
+  known of the camera, none of them says that it was off.
+- **A line is recorded when it begins** and settled when it ends, however it ends, so one that a lost
   line or a crash cut off stands there as cut off. A line of hers holds what was played and
   no more. The talk does not wait for the record: a slow disk is never heard in her voice.
 - What the person said is the model's reading of sound, so it may be wrong and is marked as
   a reading, as a voice note's words are.
-- However the call ends, it leaves its [deed](../cognition/observation.md#deeds) and one
-  stimulus. The reflection loop learns from it as from any conversation, so what was said
-  aloud is known in writing afterwards.
+- However the call ends, it leaves its [deed](../cognition/observation.md#deeds), which says that it was a call
+  and whether the camera was on while somebody spoke, and one stimulus. The reflection loop learns from it
+  as from any conversation, so what was said aloud is known in writing afterwards.
 - **Sound and camera pictures are never kept**, by Nora or in a trace.
 - A call whose lines cannot be recorded ends.
 

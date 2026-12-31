@@ -113,7 +113,8 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         sender = "nora" if data.get("is_nora") else author or sender_handle(data.get("sender_id"))
         body = data.get("body", row.content)
         sent = when(row.occurred_at or row.asserted_at, now)
-        return f"Message from {sender} at {sent}. “{render_graph_content(body)}”"
+        how = "".join(f"{mark} " for mark in row.call_marks if mark)
+        return f"Message from {sender} at {sent}. {how}“{render_graph_content(body)}”"
     if row.source == "media_item":
         description = data.get("description") or "Description unavailable"
         title = f" “{data['title']}”" if data.get("title") else ""
@@ -346,18 +347,20 @@ def _aggregate_details(data: Mapping[str, object], now: datetime) -> str:
     return _sentences(parts)
 
 
-def _lines(row: RetrievedRow) -> list[tuple[str | None, str]]:
-    """The lines of a talk that have words, each with who said it if that is known of all."""
+def _lines(row: RetrievedRow) -> list[tuple[str | None, str | None, str]]:
+    """The lines of a talk with words, each with who said it if known of all, and its call mark."""
     # The exchange writer frames messages within a recorded interval. An unframed
     # excerpt may itself contain a colon, so do not guess a speaker from punctuation.
     lines = str(row.content or "").splitlines()
     if row.valid_from and row.valid_to:
         lines = [re.sub(r"^[^:\n]{0,80}: ", "", line, count=1) for line in lines]
+    marks = row.call_marks if len(row.call_marks) == len(lines) else (None,) * len(lines)
     if len(row.speakers) != len(lines):
-        return [(None, line) for line in lines if line]
+        return [(None, mark, line) for mark, line in zip(marks, lines, strict=True) if line]
     # No message can end its own quotation and go on as somebody else.
-    return [(speaker, line.replace("“", '"').replace("”", '"'))
-            for speaker, line in zip(row.speakers, lines, strict=True) if speaker and line]
+    return [(speaker, mark, line.replace("“", '"').replace("”", '"'))
+            for speaker, mark, line in zip(row.speakers, marks, lines, strict=True)
+            if speaker and line]
 
 
 def _aggregate(row: RetrievedRow, now: datetime) -> str:
@@ -395,8 +398,9 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
         return _sentences(parts)
     if row.source == "graph_exchange":
         kind, text = "Exchange", " ".join(
-            (f"{who}: " if who else "") + " ".join(f"“{line}”" for _, line in said)
-            for who, said in groupby(_lines(row), key=lambda spoken: spoken[0]))
+            (f"{who}: " if who else "") + (f"{mark} " if mark else "")
+            + " ".join(f"“{line}”" for *_, line in said)
+            for (who, mark), said in groupby(_lines(row), key=lambda spoken: spoken[:2]))
     else:
         topic = str(data.get("kind") or row.source or "summary")
         kind = {"colocation": "Time together", "daybook": "Daily summary",
@@ -535,7 +539,7 @@ def _line(
 ) -> str:
     handle = handles[row.graph_id]
     if row.speakers:
-        spoke = {who for who, _ in _lines(row) if who}
+        spoke = {who for who, *_ in _lines(row) if who}
         row = replace(row, identities=tuple(i for i in row.identities if i.id not in spoke))
     if row.unavailable:
         return f"{handle} Unavailable ({row.unavailable.replace('_', ' ')})."

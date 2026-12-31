@@ -107,7 +107,9 @@ class ThreadRow(BaseModel):
     by_nora: bool = Field(False, description="Whether Nora said it herself; `by` is then null.")
     room: RoomRef | None = Field(None, description=(
         "The shared room it was said in; null when the caller may not view it now."))
-    text: str | None = None
+    text: str | None = Field(None, description=(
+        "Its words. Those said in a live call begin with that in brackets, and with whether the "
+        "camera was on where it is known."))
     title: str | None = Field(None, description=(
         "What a claim is called; null without a title, and for what is no claim."))
     summary: str | None = Field(None, description="What a claim says holds now; null without one.")

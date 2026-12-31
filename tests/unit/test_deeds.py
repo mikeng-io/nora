@@ -75,6 +75,18 @@ def test_answer_only_leaves_no_deed_but_handoff_note_does() -> None:
     assert "note-1" not in deed.stimulus_items
 
 
+@pytest.mark.parametrize(("cameras", "told"), [
+    ((False, True, None), "Live call, camera on at some time: ended answered."),
+    ((False, False), "Live call, camera not on while anybody spoke: ended answered."),
+    ((False, None), "Live call: ended answered."),
+])
+def test_what_a_call_leaves_says_that_it_was_one_and_what_is_known_of_its_camera(cameras, told):
+    lines = tuple(DeedItem(f"line-{n}", "spoken_line", AT, ROOM, "live",
+                           {"heard": True, "camera": camera}) for n, camera in enumerate(cameras))
+    deed = fold_deed(UNIT, "pass-1", False, AT, lines)
+    assert deed is not None and deed.text == told
+
+
 @pytest.mark.parametrize(("tool", "said"), [
     ("document_publish", "1 document publish (ok)"),
     ("document_set_status", "1 document set status (ok)"),
