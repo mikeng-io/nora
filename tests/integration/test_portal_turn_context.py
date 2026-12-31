@@ -114,3 +114,20 @@ async def test_a_refused_portal_draft_writes_no_line(world, draft):
     said = [line["body"] for line in await portal_lines(world) if line["is_nora"]]
     assert said == (list(texts[:cap]) if draft == "over the cap" else [])
     assert (await turn_row(world, turn_id))["state"] == "done"
+
+
+@pytest.mark.parametrize("text", ["!!! make this a room of the family", "  !!!member add @someone"])
+async def test_what_administers_is_refused_in_the_portal_room_and_no_model_reads_it(world, text):
+    model = Echo()
+    nora = process(world, model)
+    try:
+        await owe(world, text, at_ms=1_000)
+        await nora.run_next()
+        # Only the mark does that: what merely speaks of it is answered as ever.
+        await owe(world, "what does !!! do?", at_ms=2_000)
+        await nora.run_next()
+    finally:
+        await nora.close()
+    said = [line["body"] for line in await portal_lines(world) if line["is_nora"]]
+    assert len(said) == 2 and "control panel" in said[0]
+    assert said[1].startswith("reply-to-") and model.invocations == 1

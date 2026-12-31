@@ -63,7 +63,7 @@ from nora.documents import (
     documents_route,
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
-from nora.domain.authentication import App
+from nora.domain.authentication import App, ClientClass
 from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentReaders, DocumentStore
@@ -204,6 +204,16 @@ def build_private_door(
     return app
 
 
+def grantable_kinds(operations: Sequence[OperationRoute]) -> dict[ClientClass, frozenset[str]]:
+    """The kinds a person may grant to each class of client: those that name its caller and need no
+    fresh proof, which no client can give. So an MCP client is granted none that is not opened."""
+    callers = {ClientClass.COMMAND_LINE: CallerKind.PERSON, ClientClass.MCP: CallerKind.MCP}
+    return {client: frozenset(
+        f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds
+        if caller in (spec.callers or route.callers) and not spec.fresh_proof)
+        for client, caller in callers.items()}
+
+
 def build_public_door(
     *,
     routes: Sequence[CollectionRoute[Any]],
@@ -302,7 +312,7 @@ def build_public_door(
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, issuer_url=issuer_url,
             audience=resource_url, apps=apps, bindings=bindings, in_a_unit=in_a_unit,
-            kinds=frozenset(f"{o.contract.value}.{k.kind}" for o in operations for k in o.kinds),
+            grantable=grantable_kinds(operations),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))

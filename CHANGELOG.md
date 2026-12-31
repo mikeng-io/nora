@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.115](https://github.com/mikeng-io/nora/compare/v8.0.114...v8.0.115) (2026-12-31)
+
+
+### Features
+
+* **api:** tell a command line from an outside model, and let a person allow either ([36279d0](https://github.com/mikeng-io/nora/commit/36279d07c60016ec8892b71bed31565f704985d7))
+* **identity:** refuse marked administration from the portal room ([dfa7145](https://github.com/mikeng-io/nora/commit/dfa7145d0a111c072411c2966cf0809663de45a7))
+
 ## [8.0.114](https://github.com/mikeng-io/nora/compare/v8.0.113...v8.0.114) (2026-12-31)
 
 

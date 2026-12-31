@@ -5,7 +5,7 @@ import { Unavailable, Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { holdsText, unsent } from "../conversation/unsent";
-import { listed, t } from "../i18n";
+import { t } from "../i18n";
 import { Pane, Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
 import { Held } from "../threads/ReadNotice";
@@ -13,6 +13,7 @@ import { clock } from "../time";
 import { Accounts } from "./Accounts";
 import { FaceAnswers, useRecognition } from "./Faces";
 import { settle, useActHere } from "./keyboard";
+import { mayDo } from "./may";
 import { Ask, leave, Part, Rows, useEachHere } from "./parts";
 import { Proofs } from "./Proofs";
 import { References } from "./References";
@@ -92,10 +93,6 @@ function Devices() {
   );
 }
 
-type App = Schemas["ClientSignInItem"];
-/** One that this page has no words for yet is said to be there, and never by Nora's own name for it. */
-const inWords = (kind: NonNullable<App["kinds"]>[number]) => t(`you.may.${kind}`) ?? t("you.mayOther");
-const mayDo = (kinds: NonNullable<App["kinds"]>) => kinds.length ? t("you.mayDo", { what: listed([...new Set(kinds.map(inWords))]) }) : t("you.mayLook");
 
 /** The apps that act for you. Until one was ever read, Nora does not say whether apps are off here or cannot be read just now, so the page says both. */
 function Clients() {

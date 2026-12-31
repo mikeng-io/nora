@@ -14,6 +14,7 @@ from nora.domain.authentication import (
     Approval,
     AuthenticatedPrincipal,
     AuthenticationResult,
+    ClientClass,
     ClientSignIn,
     PersonSession,
     RoomAuthentication,
@@ -118,9 +119,9 @@ async def person_caller(
     external_id: str | None, *, session_id: str | None, bindings: BindingStore,
     approval: Approval | None = None,
 ) -> Caller | None:
-    """The person caller a live credential proves, within `approval` for a client sign-in's:
-    `None` for nobody Nora holds, someone suspended or a former id; raises when that cannot be
-    checked."""
+    """The caller a live credential proves: the person, or within `approval` the client they
+    approved, an MCP client as a kind of its own. `None` for nobody Nora holds, someone suspended
+    or a former id; raises when that cannot be checked."""
     if not external_id or not external_id.strip():
         return None
     verdict, person = await active_canonical_person(bindings, external_id)
@@ -128,8 +129,10 @@ async def person_caller(
         return None
     if verdict is not Verdict.ALLOWED or person is None:
         raise PersonAuthenticationError("person binding check unavailable")
+    outside = approval is not None and approval.client_class is ClientClass.MCP
     return Caller(
-        kind=CallerKind.PERSON, person_id=person.person_id, session_id=session_id,
+        kind=CallerKind.MCP if outside else CallerKind.PERSON,
+        person_id=person.person_id, session_id=session_id,
         client_sign_in_id=None if approval is None else approval.sign_in_id,
         kinds=None if approval is None else approval.kinds)
 

@@ -181,10 +181,11 @@ class PortalMessages:
     async def take(self, *, actor: str, operation_id: UUID, text: str,
                    reply_to: tuple[str, str | None] | None = None,
                    about: AboutReference | None = None,
-                   attachments: tuple[AttachedFile, ...] = ()) -> Answer:
+                   attachments: tuple[AttachedFile, ...] = (),
+                   client_sign_in: str | None = None) -> Answer:
         """Record `text` as `actor`'s line in their portal room, with its owed turn. `reply_to` is
-        a `message_id` and a picked part, `attachments` files the actor uploaded, for this line
-        alone. `about` is kept as sent: whether it exists is found as the turn runs."""
+        a `message_id` and a picked part, `attachments` files the actor uploaded for it, `about`
+        kept as sent, and `client_sign_in` what it came through, None from the browser."""
         observed_at = self._clock()
         asked = _asked(text, reply_to, about, attachments)
         keys = frozenset(f.key for f in attachments)
@@ -211,7 +212,8 @@ class PortalMessages:
             platform=PORTAL, conversation_id=actor, conversation_type="dm", sender_id=actor,
             sender_name=None, timestamp=int(observed_at.timestamp() * 1000), body=text,
             raw=line_envelope(asked, None if quote is None or quote.row_id is None
-                              else LineReference(quote.row_id, quote.part), about),
+                              else LineReference(quote.row_id, quote.part), about,
+                              client_sign_in),
             message_id=str(operation_id), admitted_unit=unit, quote=quote, about=about,
         )
         if attachments:

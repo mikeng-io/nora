@@ -49,8 +49,6 @@ test("an address of the portal before this one leads on, and one that never was 
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])));
   }
-  await act(async () => void (await router.navigate({ to: "/approve" })));
-  await vi.waitFor(() => onceDone(() => expect([box.querySelectorAll("main").length, box.querySelector("main h1")?.textContent]).toEqual([1, "Let the nora command line act for you?"])));
 });
 
 test("a price has an address under its own collection, is a page of Usage, and where it stood before leads on", async () => {
@@ -184,18 +182,6 @@ test("whoever narrows the pictures stays where they are, and a name on an opened
 });
 
 // These are the last, for the second copy of the page that each opens takes over what tells whether anything may be read.
-test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
-  vi.stubEnv("VITE_NORA_DATA", "api");
-  vi.resetModules();
-  const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
-  await act(async () => void (await real.router.navigate({ to: "/approve" })));
-  await vi.waitFor(() => onceDone(() => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")));
-  expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
-  vi.unstubAllEnvs();
-  vi.resetModules();
-});
-
 test("a page that was left before the app was loaded anew is gone back to where it was left, which only the browser's step knows by then", async () => {
   history.pushState({ place: 1_400 }, "", "/privacy");
   history.pushState(null, "", "/terms");

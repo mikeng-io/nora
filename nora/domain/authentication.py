@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Any, Literal
 
 from nora.domain.identity import Identifier
@@ -99,20 +100,33 @@ class PersonSession:
             raise ValueError("PersonSession.expires_at must be timezone-aware")
 
 
+class ClientClass(StrEnum):
+    """Closed set of what a client sign-in is for, told by the OAuth grant it was approved through
+    and never by what the client says of itself."""
+
+    COMMAND_LINE = "command_line"
+    MCP = "mcp"
+
+
 @dataclass(frozen=True)
 class Approval:
-    """What a person approved, as every token of that approval carries it: the client sign-in,
-    the name the client claimed then, how often the person's had all been ended, and the
-    `contract.kind` operations it may submit, `None` for all of theirs."""
+    """What a person approved, as every token of it says: the client sign-in, the name claimed
+    then, how often the person's had all been ended, its class, and the `contract.kind`s it may
+    submit, `None` for all of theirs, which an MCP client never has."""
 
     sign_in_id: str
     claimed_name: str
     ended: int
+    client_class: ClientClass
     kinds: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if not self.sign_in_id.strip():
             raise ValueError("Approval.sign_in_id must be non-empty")
+        if not isinstance(self.client_class, ClientClass):
+            raise ValueError(f"unknown client class: {self.client_class!r}")
+        if self.client_class is ClientClass.MCP and self.kinds is None:
+            raise ValueError("an MCP client's Approval names its operation kinds")
 
 
 @dataclass(frozen=True)
@@ -159,6 +173,10 @@ class ConsentRequest:
     pairwise: bool = False  # told a number made for the client alone, never the person's id
     sent_back_to: str | None = None  # the one address this request itself names
     proof_key: bool = False  # the request is bound to who made it, by PKCE's S256
+    begun_by: Literal["device", "code"] | None = None  # by the issuer's address it came to
+    # Whether this request says anything of an address to be sent back to, or may hide one.
+    names_return: bool = False
+    resources: tuple[str, ...] = ()  # the servers it names, as RFC 8707 has it
 
 
 @dataclass(frozen=True)

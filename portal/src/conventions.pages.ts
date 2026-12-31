@@ -15,7 +15,7 @@ export const FOLDS = "main [data-slot=collapsible-trigger][aria-expanded=false]"
 
 /** Each page with something of the sample's that only the drawn page shows. */
 export const PAGES: [path: string, shows: string, address?: string][] = [
-  ["/sign-in", "Someone in the group"], ["/sign-in/issuer/login", "Begin again"], ["/approve", "command line"], ["/set-up", "Make a passkey"], ["/privacy", "What Nora keeps"], ["/terms", "Last changed"],
+  ["/sign-in", "Someone in the group"], ["/sign-in/issuer/login", "Begin again"], ["/sign-in/issuer/code?device_challenge=sample", "your terminal shows", "/sign-in/issuer/code"], ["/sign-in/issuer/consent?consent_challenge=sample", "command line", "/sign-in/issuer/consent"], ["/sign-in/issuer/consent?consent_challenge=model", "outside model", "/sign-in/issuer/consent"], ["/set-up", "Make a passkey"], ["/privacy", "What Nora keeps"], ["/terms", "Last changed"],
   ["/", "Ask Theo"], ["/threads/thread-dinner", "Sunday hikers"], ["/circle", "Football"], ["/graph", "Football"], ["/people/person-theo", "Print night"], ["/rooms/room-hikers", "On Signal"], ["/pictures", "From posts"],
   ["/nora", "Talk with her"], ["/music", "Paper Boats"], ["/documents", "Boiler repair"], ["/documents?tab=files", "peak-trail", "/documents"], ["/documents/doc-boiler", "Print"], ["/files/file-trail", "182 kB"], ["/files/came-0", "96 kB"],
   ["/you", "What Nora believes"], ["/you?view=control", "What Nora believes", "/you"], ["/settings", "Light or dark"], ["/api", "Nora API"], ["/health", "WhatsApp"], ["/nowhere", "There is no page here"],
@@ -33,6 +33,6 @@ export const MISSING: typeof PAGES = [
 /** And what can't be read. Each of these shows the same as ever, having nothing to read or keeping what it has; every other says that it can't. */
 const AS_EVER: Record<string, string> = { "/circle": "Can't check now", "/pictures": "There is no page here", "/documents": "All rooms", "/documents?tab=files": "All rooms", "/settings": "Light or dark", "/api": "another program" };
 export const UNREAD: typeof PAGES = [...PAGES, ...MISSING].map(([path, shows, address]) => {
-  const open = !path.startsWith("/panel") && /^\/(sign-in|approve|set-up|privacy|terms|you|nowhere)\b/.test(path);
+  const open = !path.startsWith("/panel") && /^\/(sign-in|set-up|privacy|terms|you|nowhere)\b/.test(path);
   return [path, AS_EVER[path] ?? (open ? shows : "can't be read"), address];
 });

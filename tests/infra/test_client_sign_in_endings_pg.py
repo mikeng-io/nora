@@ -16,7 +16,7 @@ import pytest
 from aiohttp import web
 
 from nora.config.identity import ManagedOryConfig
-from nora.domain.authentication import Approval, ClientSignIn
+from nora.domain.authentication import Approval, ClientClass, ClientSignIn
 from nora.domain.changes import CHANGES_CHANNEL, decode_change, management_notice
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -53,7 +53,8 @@ class _Issuer:
 
     def approve(self, person: str, name: str, ended: int) -> None:
         self.held.setdefault(person, []).append(
-            ClientSignIn(Approval(name, "a client", ended), datetime(2026, 12, 20, tzinfo=UTC)))
+            ClientSignIn(Approval(name, "a client", ended, ClientClass.COMMAND_LINE),
+                         datetime(2026, 12, 20, tzinfo=UTC)))
 
     def names(self, person: str) -> list[str]:
         return [item.approval.sign_in_id for item in self.held.get(person, [])]

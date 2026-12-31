@@ -19,14 +19,16 @@ from yarl import URL
 
 from nora.domain.api import Caller
 from nora.domain.authentication import App
-from nora.domain.managed import OutcomeStatus, denied
+from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import (
+    Grantable,
     HandOff,
     InAUnit,
     answer_login,
     decide_consent,
     describe_consent,
+    return_host,
     take_code,
 )
 from nora.people.app.fresh_proof import FreshProof
@@ -71,7 +73,8 @@ class ConsentDecision(_Body):
 
     client_id: Annotated[str, Field(min_length=1, max_length=256)]
     approve: bool
-    # The `contract.kind` operations the client may submit; left out, every one of theirs.
+    # The `contract.kind` operations the client may submit; left out, those it asked for, which is
+    # every one of theirs for a command line that named none.
     kinds: list[str] | None = None
 
 
@@ -84,8 +87,12 @@ def _answer(hand_off: HandOff, issuer_origin: Origin) -> web.Response:
     status = hand_off.outcome.status
     if status is OutcomeStatus.COMPLETE and hand_off.asked is not None:
         asked = hand_off.asked
+        back, kinds, named = asked.sent_back_to, hand_off.kinds, hand_off.client_class
         return web.json_response({
             "client": {"id": asked.client_id, "name": asked.client_name},
+            "client_class": None if named is None else named.value,
+            "return_host": None if back is None else return_host(back),
+            "kinds": None if kinds is None else sorted(kinds),
             "scopes": list(asked.scopes),
         }, headers=_NO_STORE)
     if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
@@ -133,11 +140,11 @@ def _view(
 
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
-    issuer_url: str, audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
+    issuer_url: str, audience: str, bindings: BindingStore, grantable: Grantable,
     apps: Sequence[App] = (), in_a_unit: InAUnit | None = None,
 ) -> None:
     """Serve the issuer's hand-offs, which lead only to `issuer_url`, behind the door's own check of
-    the browser's session. `kinds` are the operations this door serves: an approval names no other.
+    the browser's session. An approval names no operation that `grantable` does not give its class.
     `apps` are those the installation names, for whoever is `in_a_unit`."""
 
     async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
@@ -149,16 +156,15 @@ def register_issuer_hand_offs(
 
     async def _consent(caller: Caller, body: ConsentHandOff) -> HandOff:
         return await describe_consent(caller, challenge=body.challenge, issuer=issuer,
-                                      bindings=bindings, apps=apps, in_a_unit=in_a_unit)
+                                      bindings=bindings, apps=apps, in_a_unit=in_a_unit,
+                                      audience=audience, grantable=grantable)
 
     async def _decision(caller: Caller, body: ConsentDecision) -> HandOff:
-        named = None if body.kinds is None else frozenset(body.kinds)
-        if named is not None and not named <= kinds:
-            return HandOff(denied("unknown-kind"))
         return await decide_consent(
             caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
             issuer=issuer, audience=audience, missing_step=fresh_proof.missing_step,
-            bindings=bindings, kinds=named,
+            bindings=bindings, kinds=None if body.kinds is None else frozenset(body.kinds),
+            apps=apps, grantable=grantable,
         )
 
     origin = _origin(issuer_url)

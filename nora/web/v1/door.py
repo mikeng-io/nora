@@ -264,7 +264,9 @@ def build_door(
     )
     app = web.Application(middlewares=[auth_middleware])
 
-    async def _contract(_request: web.Request) -> web.Response:
+    async def _contract(request: web.Request) -> web.Response:
+        if request[_CALLER_KEY].kind is CallerKind.MCP:
+            return _not_found()  # it is told only what is opened to it, and this says all
         return web.json_response(contract_doc)
 
     app.router.add_get(CONTRACT_PATH, _contract)

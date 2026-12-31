@@ -15,6 +15,8 @@ from typing import Literal, cast
 from nora.domain.access_contract import Action, Effect, Identity
 from nora.domain.authentication import RoomAuthentication
 from nora.domain.identity import Identifier, UnmatchableIdentifierError, id_kinds
+from nora.domain.lineage import PORTAL
+from nora.domain.link_commands import link_command
 from nora.domain.managed import (
     CheckResult,
     Outcome,
@@ -45,6 +47,8 @@ from nora.people.app.management_invocation import (
     ResolvedTarget,
 )
 
+#: What marks a message as an instruction to administer.
+MARK = "!!!"
 #: The room-management command verb — `!!!member <verb> [reference]`.
 ROOM_COMMAND = "!!!member"
 
@@ -60,6 +64,8 @@ _KIND_VERBS = {"register", "add", "remove"}
 #: Authoritative refusals rendered for the room — detail → the reply that
 #: says WHY without quoting store internals back.
 _DENIED_REPLIES = {
+    "portal-room": "I don't change rooms or access from this chat — do it in the control panel, "
+    "where you confirm that it's you",
     "file-mode": "I can't do that here — this room isn't on managed identity",
     "not-a-fresh-message": "that message isn't a fresh instruction — send it as a new message",
     "unknown-scope": "I don't know this room's authority scope — nothing applied",
@@ -105,6 +111,13 @@ class Clarify:
     status: Literal["ambiguous", "nothing_found"] = "ambiguous"
 
 
+def marked_in_the_portal(message: NormalizedMessage) -> bool:
+    """Whether this is an administration request from the portal room, by the browser or a client
+    sign-in: no platform authenticates an account for it, so it is only ever refused."""
+    return (message.platform == PORTAL and message.edit_of is None and message.touch is None
+            and message.body.lstrip().startswith(MARK) and link_command(message) is None)
+
+
 def is_room_command(message: NormalizedMessage) -> bool:
     """Dispatch before engagement only from a fresh message's own command text. Edits, reactions and
     quoted content cannot supply new instructions."""
@@ -118,8 +131,10 @@ def is_room_command(message: NormalizedMessage) -> bool:
 
 
 def parse_room_command(message: NormalizedMessage) -> RoomRequest | str | None:
-    """`None` — not a room command; `str` — malformed (the usage reply);
-    `RoomRequest` — the intent `invoke` runs."""
+    """`None` — not a room command; `str` — malformed (the usage reply) or marked where nothing is
+    administered (the refusal); `RoomRequest` — the intent `invoke` runs."""
+    if marked_in_the_portal(message):
+        return _DENIED_REPLIES["portal-room"]
     if not is_room_command(message):
         return None
     tokens = message.body.strip().split()
@@ -242,6 +257,8 @@ class RoomManagement:
     async def invoke(
         self, message: NormalizedMessage, request: RoomRequest
     ) -> Outcome | Clarify:
+        if message.platform == PORTAL:
+            return denied("portal-room")
         services = self._services
         if (
             services is None

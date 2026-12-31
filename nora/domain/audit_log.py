@@ -21,11 +21,13 @@ log = logging.getLogger("nora.audit_log")
 
 Status = Literal["success", "failure", "unknown"]
 Part = Literal["woke", "saw", "came", "size"]
-Actor = Literal["nora", "service"]
+Actor = Literal["nora", "service", "person"]
 #: How many of what, by the part of the story it belongs to and its sort. What nobody counted is
 #: absent, never zero.
 Counts = Mapping[tuple[Part, str], int]
 
+#: How every kind begins whose entries are the person's own, and told to nobody else.
+OWN_SIGN_INS = "sign_in."
 LANGUAGES = ("en", "zh-Hant-HK", "zh-Hans")
 #: Why something ended as it did, in one word. A kind may declare more of its own.
 REASONS = frozenset({
@@ -117,6 +119,10 @@ class Entry:
     span_id: str | None = None
     #: The declared name of what it was done to: a tool, a setting, a service.
     target: str | None = None
+    #: Or its id, of a thing of another area.
+    object_id: UUID | None = None
+    #: Who did it, where the actor is a person.
+    person: str | None = None
     counts: Counts = _NOTHING
     usage: Usage | None = None
     ending: Ending | None = None
@@ -202,7 +208,8 @@ def happened(
     reason: str | None = None, error: str | None = None, actor: Actor = "nora",
     target: str | None = None, counts: Counts = _NOTHING, usage: Usage | None = None,
     began: datetime | None = None, duration_ms: int | None = None,
-    trace: tuple[str, str] | None = None,
+    trace: tuple[str, str] | None = None, person: str | None = None,
+    object_id: UUID | None = None,
 ) -> None:
     """Something happened and is over. It is part of what goes on around it, and in the same room
     unless `place` names another or another unit."""
@@ -215,7 +222,7 @@ def happened(
     trace_id, span_id = trace or (None, None)
     entry = Entry(
         new_id(began), kind, where, actor, parent=_parent(), trace_id=trace_id, span_id=span_id,
-        target=_declared(target),
+        target=_declared(target), object_id=object_id, person=person,
         counts=counts, usage=usage)
     if where.private:
         if usage is None:

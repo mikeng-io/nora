@@ -213,6 +213,8 @@ class CallerKind(StrEnum):
     OPERATOR = "operator"
     PERSON = "person"
     SERVICE = "service"
+    #: An outside model a person allowed: it acts for them, and reaches only what names it.
+    MCP = "mcp"
 
 
 SERVICE_CREDENTIAL_PREFIX = "nora_service_"
@@ -306,8 +308,8 @@ def recognise_services(
 @dataclass(frozen=True)
 class Caller:
     """Authenticated party established once per request; a service's carries its registration and
-    nothing that recognises its credential. A client sign-in's carries its id and the
-    `contract.kind` operations its approval names in `kinds`, `None` for all of the person's."""
+    nothing that recognises its credential. A client sign-in's, a person's or an MCP client's,
+    carries its id and the `contract.kind`s approved, `None` for all of the person's."""
 
     kind: CallerKind
     person_id: str | None = None
@@ -322,14 +324,16 @@ class Caller:
         if self.client_sign_in_id is None:
             if self.kinds is not None:
                 raise ValueError("only a client sign-in's Caller names operation kinds")
-        elif (self.kind is not CallerKind.PERSON or self.session_id is not None
+        elif (self.kind not in (CallerKind.PERSON, CallerKind.MCP) or self.session_id is not None
                 or not self.client_sign_in_id.strip()):
             raise ValueError("a client sign-in is a person's, and never also a session")
+        if self.kind is CallerKind.MCP and (self.client_sign_in_id is None or self.kinds is None):
+            raise ValueError("an MCP Caller is a client sign-in that names its operation kinds")
         if (self.kind is CallerKind.SERVICE) != isinstance(self.service, ServiceRegistration):
             raise ValueError("a service Caller, and only one, carries its ServiceRegistration")
-        if self.kind is CallerKind.PERSON:
+        if self.kind in (CallerKind.PERSON, CallerKind.MCP):
             if not isinstance(self.person_id, str) or not self.person_id.strip():
-                raise ValueError("person Caller must carry a non-empty person_id")
+                raise ValueError(f"{self.kind.value} Caller must carry a non-empty person_id")
             if self.session_id is not None and (
                 not isinstance(self.session_id, str) or not self.session_id.strip()
             ):
