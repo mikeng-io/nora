@@ -202,6 +202,8 @@ class IdentityAccess:
         identifier = direct_identifier(platform, address)
         if identifier is None:
             return None
+        if platform == PORTAL:
+            return await self._portal_person(identifier)
         person = await self.resolve_ref(platform, identifier)
         return person.person_id if person is not None else None
 
@@ -261,10 +263,7 @@ class IdentityAccess:
                 ),
                 display_name=ref.name,
             )
-        canonical = await self._bindings.canonical_person(person_id)
-        if canonical is None:
-            return None
-        return await self._bindings.person(canonical)
+        return await self._bindings.person(person_id)  # by a former id too
 
     async def person_ref(
         self, person_id: str, *, scope: Scope | None = None
@@ -362,13 +361,13 @@ class IdentityAccess:
 
     async def _portal_person(self, person_id: str) -> str | None:
         """On the portal an address is a person id: its canonical, known, active person."""
-        canonical = await self.canonical_person(person_id)
-        if canonical is None or (
-            self._persons is not None and canonical not in self._persons.by_person
-        ):
-            return None
-        lifecycle = await self.person_lifecycle(canonical)
-        return canonical if lifecycle is PersonLifecycle.ACTIVE else None
+        if self._persons is None:
+            standing = (await self._bindings.standings_of((person_id,))).get(person_id)
+            person = None if standing is None else standing.person
+        else:
+            person = await self.person(person_id)
+        return (person.person_id if person is not None
+                and person.lifecycle is PersonLifecycle.ACTIVE else None)
 
     async def refresh_aliases(self, *, ttl_seconds: float = 60.0) -> None:
         """Refresh stale managed aliases and propagate outages. File lookups fold aliases live."""
@@ -596,6 +595,24 @@ class IdentityAccess:
         return await self._authority.check(
             scope=scope, person_id=person_id, permit=permit
         )
+
+    async def permitted_each(
+        self, rooms: Sequence[tuple[str, str, Action]], *, person_id: str,
+    ) -> tuple[CheckResult, ...]:
+        """`permitted` of one person for each `(platform, conversation id, action)`, managed ones
+        in one question."""
+        if self._policy is not None:
+            return tuple([await self.permitted(
+                platform=platform, conversation_id=conversation_id, person_id=person_id,
+                permit=permit) for platform, conversation_id, permit in rooms])
+        if not rooms:
+            return ()
+        await self.refresh_aliases()
+        results: tuple[CheckResult, ...] = await self._authority.check_many(tuple(
+            AccessQuestion(Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id)),
+                           person_id, permit)
+            for platform, conversation_id, permit in rooms))
+        return results
 
     async def scope_admitted(
         self, platform: str, conversation_id: str
