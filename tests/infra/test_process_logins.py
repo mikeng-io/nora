@@ -34,12 +34,13 @@ READ_ONLY = ("row_history", "alembic_version")
 ADDED_TO = {"audit_log_target": {"SELECT", "INSERT"}, "audit_log_count": {"SELECT", "INSERT"},
             "audit_log_usage": {"SELECT", "INSERT"}, "audit_log": {"SELECT"},
             "service_instance": {"SELECT"}}
-#: What the two doors ask for and the main process carries out; everybody may look.
+#: What the two doors ask for and the main process carries out; everybody may look. The public
+#: door adds to the last two by some columns only (test_setting_writers.py).
 ASKED_FOR = {
     "main": {"managed_operation": {"INSERT", "UPDATE"}, "setting": {"INSERT", "UPDATE", "DELETE"},
              "setting_request": {"INSERT", "UPDATE"}, "feature_change": {"INSERT"}},
     "door": {"managed_operation": {"INSERT", "UPDATE"}, "setting": set(),
-             "setting_request": {"INSERT"}, "feature_change": {"INSERT"}},
+             "setting_request": set(), "feature_change": set()},
 }
 NOTHING: dict[str, set[str]] = {table: set() for table in ASKED_FOR["main"]}
 

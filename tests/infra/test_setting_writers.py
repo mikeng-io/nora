@@ -3,7 +3,7 @@ install, as the host makes it and as the migration leaves one that was made befo
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -50,14 +50,26 @@ MAY = {
              ("feature_change", "INSERT")},
     "door": {("setting_request", "INSERT"), ("feature_change", "INSERT")},
 }
+#: What the door may not say of a row it adds, each beside the columns that it may give.
+FORGED = {
+    "the newest switch": "INSERT INTO feature_change (number, person_id, id, feature, turned_on) "
+                         "OVERRIDING SYSTEM VALUE VALUES (1000000, 'bob', "
+                         "gen_random_uuid(), 'gallery', true)",
+    "when it was switched": "INSERT INTO feature_change (person_id, id, feature, turned_on, "
+                            "changed_at) VALUES ('bob', gen_random_uuid(), 'gallery', true, now())",
+    "what became of it": "INSERT INTO setting_request (person_id, id, name, state) "
+                         "VALUES ('bob', gen_random_uuid(), 'llm.model', 'complete')",
+    "when it was asked": "INSERT INTO setting_request (person_id, id, name, asked_at) "
+                         "VALUES ('bob', gen_random_uuid(), 'llm.model', 'infinity')",
+}
 END = "SELECT nora_end_late_setting_request(:who, :id)"
 
 
-def _written(url: str) -> set[tuple[str, str]]:
-    """What this login can write, each tried and taken back; anything but a refusal raises."""
-    engine, done = create_sync_engine(url), set()
+def _written(url: str, writes: Mapping[Any, str]) -> set[Any]:
+    """What of `writes` this login can do, each tried and taken back. Only a refusal is no."""
+    engine, done = create_sync_engine(url), set[Any]()
     try:
-        for write, statement in WRITES.items():
+        for write, statement in writes.items():
             with engine.connect() as conn:
                 try:
                     met = conn.execute(sa.text(statement)).rowcount
@@ -84,17 +96,28 @@ def made(clean_pg_url: str) -> Iterator[dict[str, str]]:
 
 @pytest.mark.parametrize("process", PROCESSES)
 def test_each_login_writes_only_what_its_process_does(made: dict[str, str], process: str) -> None:
-    assert _written(made[process]) == MAY.get(process, set())
+    assert _written(made[process], WRITES) == MAY.get(process, set())
+
+
+@pytest.mark.parametrize("migrated", [False, True])
+def test_the_door_forges_no_part_of_what_it_adds(
+    clean_pg_url: str, made: dict[str, str], migrated: bool,
+) -> None:
+    if migrated:
+        command.downgrade(alembic_config(clean_pg_url), BEFORE)
+        assert _written(made["door"], FORGED) == set(FORGED)
+        command.upgrade(alembic_config(clean_pg_url), "head")
+    assert _written(made["door"], FORGED) == set()
 
 
 def test_the_migration_closes_an_install_whose_logins_were_there(
     clean_pg_url: str, made: dict[str, str],
 ) -> None:
     command.downgrade(alembic_config(clean_pg_url), BEFORE)
-    assert {process: _written(made[process]) for process in PROCESSES} == {
+    assert {process: _written(made[process], WRITES) for process in PROCESSES} == {
         process: set(WRITES) for process in PROCESSES}
     command.upgrade(alembic_config(clean_pg_url), "head")
-    assert {process: _written(made[process]) for process in PROCESSES} == {
+    assert {process: _written(made[process], WRITES) for process in PROCESSES} == {
         process: MAY.get(process, set()) for process in PROCESSES}
 
 
@@ -166,7 +189,9 @@ async def test_nobody_ends_a_request_that_is_not_theirs_to_end(
     with pytest.raises(DBAPIError) as refused:
         await _run(engines[process], END, who=who, id=id_)
     assert getattr(refused.value.orig, "sqlstate", None) == "42501"
-    assert await _state(engines["main"], id_, who) == "undone"
+    # Read as it stands: the store's own read would end it.
+    async with engines["owner"].connect() as conn:
+        assert await conn.scalar(sa.text("SELECT state FROM setting_request")) == "asked"
 
 
 async def test_both_doors_switch_a_feature_and_tell_of_it(engines: dict[str, AsyncEngine]) -> None:

@@ -15,11 +15,13 @@ depends_on = None
 
 _DOOR, _OPENER = "nora_credential_door", "nora_credential_opener"
 _TABLES = "setting, setting_request, feature_change"
+#: The door names neither what became of a request, nor when, nor which switch is the newest.
 _RIGHTS = (
     ("INSERT, UPDATE, DELETE", "setting", _OPENER),
-    ("INSERT", "setting_request", _DOOR),
+    ("INSERT (person_id, id, name, value, seen)", "setting_request", _DOOR),
     ("INSERT, UPDATE", "setting_request", _OPENER),
-    ("INSERT", "feature_change", f"{_DOOR}, {_OPENER}"),
+    ("INSERT (id, person_id, feature, turned_on)", "feature_change", _DOOR),
+    ("INSERT", "feature_change", _OPENER),
 )
 
 _END = "nora_end_late_setting_request(text, uuid)"

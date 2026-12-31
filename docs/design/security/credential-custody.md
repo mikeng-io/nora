@@ -51,10 +51,10 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   decides which one each process is handed.
 - **Nobody else writes in the operator's name.** What the operator asks at the private door is carried out on the
   strength of the name in its row, and other processes may write in some of the same tables: the public door, and
-  where a memory is corrected the bridges too. The database refuses every login but the main process's and the owner's
-  a row that names the operator, and any change to one.
+  where a memory is corrected every other process too. The database refuses every login but the main process's and the
+  owner's a row that names the operator, and any change to one.
 - **The main process alone writes a setting.** The door may ask for a change of one and switch a feature of the web app,
-  and changes neither afterwards: a request that waited too long it ends by a function with that one right. No other
+  and changes neither afterwards, nor says what became of it or when it was: a request that waited too long it ends by a function with that one right. No other
   process may do any of it. The door does say who asks, so one that is taken over can ask as anybody but the operator,
   and the main process checks only whether that person may; a feature it switches without being checked at all.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
