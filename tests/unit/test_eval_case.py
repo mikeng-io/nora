@@ -491,7 +491,8 @@ def test_checkpoint_fields_are_validated(tmp_path):
 
     message = {"id": "m", "message": {"text": "generated input"}}
     for stimuli, extra, match in (
-        ([{**message, "checkpoint": "generated_cut"}], {}, "only a window saves a checkpoint"),
+        ([{**message, "checkpoint": "generated_cut"}], {},
+         "only a window or a story saves a checkpoint"),
         ([{"id": "w", "window": {"duration": "5m"}, "checkpoint": "generated_cut"}], {},
          "requires until_ms"),
         ([window, {"id": "w2", "window": {"until_ms": 6000}}], {}, "only the last stimulus"),

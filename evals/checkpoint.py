@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -43,6 +43,8 @@ class Checkpoint:
     instant_ms: int
     run: str
     generation: str | None = None
+    #: Lived without a model: no trial that asks one may go on from it.
+    offline: bool = False
 
 
 def checkpoint_database(name: str) -> str:
@@ -53,9 +55,16 @@ def checkpoint_database(name: str) -> str:
 
 async def verify_replay_sources(source_url: str, saved: str, cases: Iterable[Case]) -> None:
     """Refuse an incompatible plan before even its first independent case can run."""
+    cases = tuple(cases)
+    # A part of a story keeps its state for the parts of the same plan that go on from it.
+    kept = {s.checkpoint for case in cases for s in case.stimuli if s.story is not None}
+    for name in sorted(filter(None, kept)):
+        if await _record(source_url, name) is not None:
+            raise EvidenceError(
+                f"the state {name!r} is kept already: leave the case that makes it out of the plan")
     sources = {saved: None}
     for case in cases:
-        if case.from_checkpoint is not None:
+        if case.from_checkpoint is not None and case.from_checkpoint not in kept:
             sources[checkpoint_database(case.from_checkpoint)] = None
         for stimulus in case.stimuli:
             if stimulus.reflection is not None:
@@ -116,25 +125,30 @@ async def save_checkpoint(
     return True
 
 
-async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
-    """The named checkpoint's record; a missing or unreadable one is an evidence error."""
+async def _record(source_url: str, name: str) -> sa.Row[Any] | None:
     admin = create_sql_engine(_url(source_url, "postgres"), autocommit=True)
     try:
         async with admin.connect() as conn:
-            row = (await conn.execute(sa.text(
+            return (await conn.execute(sa.text(
                 "SELECT shobj_description(oid, 'pg_database') FROM pg_database "
                 "WHERE datname = :name"), {"name": checkpoint_database(name)})).one_or_none()
     finally:
         await admin.dispose()
+
+
+async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
+    """The named checkpoint's record; a missing or unreadable one is an evidence error."""
+    row = await _record(source_url, name)
     if row is None:
         raise EvidenceError(f"checkpoint {name!r} not found")
     try:
-        record = json.loads(row[0])
+        record = json.loads(row[0] or "")
         point = Checkpoint(**record)
         if not (isinstance(point.build, str) and isinstance(point.case, str)
                 and type(point.until_ms) is int and type(point.instant_ms) is int
                 and isinstance(point.run, str) and point.instant_ms >= point.until_ms
-                and (point.generation is None or isinstance(point.generation, str))):
+                and (point.generation is None or isinstance(point.generation, str))
+                and type(point.offline) is bool):
             raise TypeError
     except (TypeError, ValueError):
         raise EvidenceError(f"checkpoint {name!r} record unreadable") from None
@@ -142,7 +156,9 @@ async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
 
 
 @asynccontextmanager
-async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetime]:
+async def checkpoint_start(
+    source_url: str, case: Case, *, live: bool = False,
+) -> AsyncIterator[datetime]:
     """Use and record the checkpoint only when it stays stable across the clone."""
     assert case.from_checkpoint is not None
     point = await read_checkpoint(source_url, case.from_checkpoint)
@@ -151,6 +167,9 @@ async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetim
         raise EvidenceError(
             f"checkpoint {case.from_checkpoint!r} ends at {point.until_ms}, "
             f"case anchor is {case.anchor.before_ms}")
+    if live and point.offline:
+        raise EvidenceError(
+            f"checkpoint {case.from_checkpoint!r} was lived without a model: drop it and live it")
     yield datetime.fromtimestamp(point.instant_ms / 1000, UTC)
     if point != await read_checkpoint(source_url, case.from_checkpoint):
         raise EvidenceError(f"checkpoint {case.from_checkpoint!r} changed during restore")
@@ -160,7 +179,7 @@ async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetim
 
 async def save_trial_checkpoint(
     source_url: str, build: str | None, case: Case, database_url: str, now: datetime, *,
-    passed: bool, replace_existing: bool = False,
+    passed: bool, replace_existing: bool = False, offline: bool = False,
 ) -> None:
     """Cut a passing trial's copy as its last stimulus's checkpoint; a later case starts there."""
     last = case.stimuli[-1]
@@ -168,12 +187,12 @@ async def save_trial_checkpoint(
     assert evidence is not None
     if last.checkpoint is None or not passed:
         return
-    assert last.window is not None and last.window.until_ms is not None
+    assert last.ends_ms is not None
     if build is None:
         raise EvidenceError("checkpoint: the run's build SHA is unknown")
-    point = Checkpoint(build=build, case=case.id, until_ms=last.window.until_ms,
+    point = Checkpoint(build=build, case=case.id, until_ms=last.ends_ms,
                        instant_ms=int(now.timestamp() * 1000), run=evidence.run_id,
-                       generation=uuid4().hex)
+                       generation=uuid4().hex, offline=offline)
     if await save_checkpoint(source_url, database_url, last.checkpoint, point,
                              replace_existing=replace_existing):
         evidence.record("checkpoint.saved", name=last.checkpoint, **asdict(point))

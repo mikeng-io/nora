@@ -51,6 +51,7 @@ from nora.subject.url_world import (
     http_origin,
     http_url,
     is_ip_literal,
+    sent_bytes,
 )
 
 #: The declared model upstream reachable for an in-flight admitted dispatch
@@ -631,10 +632,10 @@ class IsolatedServices:
 
         self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
 
-    def _url_response(self, method: str, url: URL, client: str) -> ReplayResponse:
+    def _url_response(self, method: str, url: URL, client: str, request: Any) -> ReplayResponse:
         if self._url_world is None or self._declared_endpoint(str(url)):
             self._deny_dispatch("external_dependency_not_isolated", method, url.host, client)
-        return self._url_world.fetch(method, url, component=http_component(client))
+        return self._url_world.fetch(method, url, http_component(client), sent_bytes(request))
 
     def _guard_aiohttp(self) -> None:
         original = aiohttp.ClientSession._request
@@ -669,7 +670,8 @@ class IsolatedServices:
                       or prepared.headers.get("Upgrade", "").lower() == "websocket"):
                     self._refuse("websocket", detail=_destination_category(target.host))
                 else:
-                    replay = self._url_response(prepared.method, http_url(str(target)), "aiohttp")
+                    replay = self._url_response(
+                        prepared.method, http_url(str(target)), "aiohttp", prepared)
                     response = aiohttp_response(prepared, replay, client)
                 if response.status in {301, 302, 303, 307, 308}:
                     explicit_url = URL(response.headers.get("Location")
@@ -701,7 +703,7 @@ class IsolatedServices:
                 if (self._url_world is not None and not self._declared_endpoint(str(request.url))
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
                     response = self._url_response(
-                        request.method, http_url(str(request.url)), _module.__name__)
+                        request.method, http_url(str(request.url)), _module.__name__, request)
                     return _module.Response(response.status, headers=response.headers,
                                             content=response.body_bytes, request=request)
                 cause = await self._model_refusal_async(client, request)
@@ -723,7 +725,7 @@ class IsolatedServices:
                 if (self._url_world is not None and not self._declared_endpoint(str(request.url))
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
                     response = self._url_response(
-                        request.method, http_url(str(request.url)), _module.__name__)
+                        request.method, http_url(str(request.url)), _module.__name__, request)
                     return _module.Response(response.status, headers=response.headers,
                                             content=response.body_bytes, request=request)
                 cause = self._model_refusal(client, request)

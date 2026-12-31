@@ -8,6 +8,7 @@ owns:
   - recorded run: "the model outputs of one live trial, kept so the same trial can be replayed deterministically"
   - replay checkpoint: "a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start"
   - unit window: "a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy"
+  - invented story: "weeks of invented talk, pictures and whereabouts of invented people, lived by Nora from an empty database"
 ---
 
 # Loop suites
@@ -97,6 +98,44 @@ prefix of history runs once and the decision after it runs many times.
   checkpoint.
 - A replay checkpoint is private data and stays on the evaluation host, as the saved
   database does.
+
+## Invented stories
+
+Real history shows what happened and is private. An invented story shows what
+should happen and may be read by anyone who judges it. A story is a directory:
+people, rooms and times of decision, what everybody says, sends and does, and
+what the outside world answers.
+
+- **Lived, not written.** Nora starts from an empty database and gets each event
+  at its own time by the entrance the running Nora has for it: a room's message
+  over its platform's bridge, a private one over her web app, a whereabout as
+  positions that her own collector and analytics make stays and trips of. Her
+  answers, reflections and proactive turns come when her own rules call for
+  them; no case sets a route.
+- **One state for every arm.** The story is lived once up to each time of
+  decision and the state is kept as a replay checkpoint, named by the story, the
+  time and the build. Every arm and every repeat goes on from a fresh copy of it
+  to where watching ends. What happens at the very time of decision, a message
+  or a stay, opens the part that is tried. An answer still being written then
+  ends at that very time, and a kept state holds nothing of a later one.
+- **It knows no case.** What was written for the judge (which event belongs to
+  which case, and what is right) is never opened by what plays the story, and
+  the notes on people are dropped on reading.
+- **Whole, or ERROR.** After each part the database is asked, not the calls that
+  wrote to it. The messages on record must be the ones played: in their order,
+  each by who said it, in the same words, with the words of a voice message.
+  Every position must be there and folded. Nothing that Nora's own rules owed by
+  then may be undone: a reflection that was put back must have closed since, and
+  one given up is a fault. No state is kept of a part that fails.
+- A picture without a file enters with its description as its reading; one with a
+  file is read once, by the media model of a live plan, while the story is lived.
+- The outside answers from the story on the trial's own clock. What it does not
+  answer is a gap of the world, never "nothing found".
+
+A case that expects nothing is «played, not judged» in the receipt: the story was
+played whole and she lived through it, and its behavior is UNMEASURED. What she
+did is in the evidence: what she wrote and in which room, her plans and
+notes, the tools she asked and what they answered, tokens, and seconds per phase.
 
 ## What the evidence must connect
 

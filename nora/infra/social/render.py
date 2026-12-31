@@ -217,23 +217,24 @@ _PAST_THE_CAP = f"not read here (past the first {MAX_READ_ITEMS}); media_fetch r
 
 def render(
     result: Result, *, max_chars: int, frame_code: Callable[[str], str] | None = None,
+    now: int | None = None,
 ) -> dict[str, Any]:
     """`result` → the model-facing dict. A non-`ok` result is its status and
     Nora's sentence, nothing else; an `ok` one is rendered from its view.
     `frame_code` names each story frame by the turn's code; a frame never carries its link."""
     if result.status != "ok":
         return {"status": result.status, "note": result.note}
-    view = result.view
+    view, now = result.view, int(time.time()) if now is None else now
     if isinstance(view, ProfileView):
         return _profile(view, max_chars)
     if isinstance(view, SearchView):
         return _search(view, max_chars)
     if isinstance(view, PostsView):
-        return _posts(view, max_chars)
+        return _posts(view, max_chars, now)
     if isinstance(view, PostView):
-        return _post(view, max_chars)
+        return _post(view, max_chars, now)
     if isinstance(view, StoryView):
-        return _story(view, max_chars, frame_code)
+        return _story(view, max_chars, frame_code, now)
     raise TypeError(f"no render for {type(view).__name__}")
 
 
@@ -340,12 +341,12 @@ def _accounts_text(view: SearchView) -> str:
 # ---- post ---------------------------------------------------------------------
 
 
-def _posts(view: PostsView, max_chars: int) -> dict[str, Any]:
+def _posts(view: PostsView, max_chars: int, now: int) -> dict[str, Any]:
     """Summaries only: opening a listed link uses the existing post read."""
     entries = []
     budget = max_chars // max(1, len(view.posts))
     for post in view.posts:
-        head = post.kind + _post_age(post.taken_at, int(time.time()))
+        head = post.kind + _post_age(post.taken_at, now)
         if post.collab:
             head += " (co-authored)"
         blocks: list[_Block] = [[head]]
@@ -366,8 +367,8 @@ def _posts(view: PostsView, max_chars: int) -> dict[str, Any]:
     }
 
 
-def _post(view: PostView, max_chars: int) -> dict[str, Any]:
-    text, shortened = _lay_out(_post_blocks(view, int(time.time())), max_chars)
+def _post(view: PostView, max_chars: int, now: int) -> dict[str, Any]:
+    text, shortened = _lay_out(_post_blocks(view, now), max_chars)
     out: dict[str, Any] = {
         "status": "ok",
         "source_kind": POST_SOURCE_KIND,
@@ -446,9 +447,9 @@ def _outcome(items: tuple[ItemView, ...]) -> str:
 
 
 def _story(
-    view: StoryView, max_chars: int, frame_code: Callable[[str], str] | None,
+    view: StoryView, max_chars: int, frame_code: Callable[[str], str] | None, now: int,
 ) -> dict[str, Any]:
-    text, truncated = _lay_out(_story_blocks(view, int(time.time())), max_chars)
+    text, truncated = _lay_out(_story_blocks(view, now), max_chars)
     out: dict[str, Any] = {
         "status": "ok",
         # WHAT this is, explicitly. A story result that says only «here are

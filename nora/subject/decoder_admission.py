@@ -1,4 +1,4 @@
-"""The index build's media decoders, the only processes a trial's guard lets start.
+"""The media decoders of an index build or a story, the only processes a trial's guard lets start.
 
 Pinned absolute `ffmpeg`/`ffprobe` run in the embed path's own shape and controls. The
 guard refuses `subprocess.Popen`, the `os` families `system`, `posix_spawn*`, `spawn*`,
@@ -25,7 +25,12 @@ from pathlib import Path
 from typing import Any, Never
 from unittest.mock import patch
 
-from nora.infra.vision.preprocess import frame_args, pinned_decoders, probe_args
+from nora.infra.vision.preprocess import (
+    frame_args,
+    image_args,
+    pinned_decoders,
+    probe_args,
+)
 
 __all__ = ["PinnedDecoders", "admits", "decoders_admitted"]
 
@@ -122,7 +127,8 @@ def admits(call: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
         return False
     args = list(argv)
     if args[0] == decoders.ffmpeg:
-        return _fits(args, frame_args(0.0))
+        # A still picture comes on stdin; the rest reads a scratch file.
+        return args[1:] == image_args()[1:] or _fits(args, frame_args(0.0))
     if args[0] == decoders.ffprobe:
         return _fits(args, probe_args())
     return False
