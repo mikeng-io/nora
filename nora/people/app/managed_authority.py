@@ -42,7 +42,7 @@ from nora.domain.managed import (
     unavailable,
     unknown_scope,
 )
-from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, RoomsUnknownError, TopologySource
 from nora.domain.management import (
     AccessChange,
     ActorKind,
@@ -185,17 +185,17 @@ class AuthorityService:
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
         senders = await current_senders(
             self._bindings, {q.person_id for q in questions if q.person_id is not None}, blocked)
-        addresses: dict[Scope, ResourceAddress | None] = {}
+        addresses: dict[Scope, ResourceAddress | CheckResult] = {}
         results: list[CheckResult] = []
         asked: dict[int, Question] = {}
         for index, question in enumerate(questions):
             person_id = question.person_id
             if question.scope not in addresses:
-                addresses[question.scope] = await self._topology.address_of(question.scope)
+                addresses[question.scope] = await self._place(question.scope)
             sender = senders[person_id] if person_id is not None else None
             address = addresses[question.scope]
-            if address is None:
-                results.append(unknown_scope("scope-not-in-topology"))
+            if isinstance(address, CheckResult):
+                results.append(address)
             elif isinstance(sender, CheckResult):
                 results.append(sender)
             else:
@@ -205,6 +205,14 @@ class AuthorityService:
         for index, answer in zip(asked, answers, strict=True):
             results[index] = answer
         return tuple(results)
+
+    async def _place(self, scope: Scope) -> ResourceAddress | CheckResult:
+        """Where `scope` is, or the one answer to whatever is asked about it."""
+        try:
+            address = await self._topology.address_of(scope)
+        except RoomsUnknownError:  # closes the rooms of that server, and nothing else asked
+            return check_unavailable("rooms-unknown")
+        return unknown_scope("scope-not-in-topology") if address is None else address
 
     async def apply(self, op: Operation) -> Outcome:
         try:

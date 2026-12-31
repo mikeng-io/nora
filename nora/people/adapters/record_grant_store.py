@@ -1,5 +1,5 @@
 """`GrantStore` over Nora's own record: the access contract, asked over the statements and
-suspensions of one moment. It keeps no answer and holds no copy."""
+suspensions of one moment. It keeps no answer. What is published to another store is that one's."""
 
 from __future__ import annotations
 
@@ -85,7 +85,8 @@ def _what_stands(asked: Collection[EffectiveQuestion]) -> sa.CompoundSelect[tupl
         .where(held.subject_id.is_(None), about),
         sa.select(named.c.asked, nothing, nothing, nothing, nothing)
         .join_from(named, MANAGED_PERSON, MANAGED_PERSON.c.person_id == named.c.now)
-        .where(MANAGED_PERSON.c.lifecycle == PersonLifecycle.SUSPENDED.value))
+        # Not «suspended»: a state that this version does not know opens nothing.
+        .where(MANAGED_PERSON.c.lifecycle != PersonLifecycle.ACTIVE.value))
 
 
 def _statement(row: sa.Row[tuple[str | None, ...]]) -> Statement:
@@ -98,8 +99,13 @@ class RecordGrantStore(GrantStore):
     """Every `ask` reads anew, so a change is in force with its commit, in every process. The tree
     is the caller's, who sees to it that it did not move meanwhile."""
 
-    def __init__(self, engine: AsyncEngine, *, answer_seconds: float = _ANSWER_SECONDS) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, publishes_to: GrantStore | None = None,
+        answer_seconds: float = _ANSWER_SECONDS,
+    ) -> None:
+        """`publishes_to` is kept for a release that still asks it, and is never asked here."""
         self._reads, self._answer_seconds = reading(engine), answer_seconds
+        self._published = publishes_to
 
     async def ask(
         self,
@@ -133,8 +139,9 @@ class RecordGrantStore(GrantStore):
         registry: ResourceRegistry,
         statements: Iterable[Statement],
     ) -> Outcome:
-        """Nothing to do: what is recorded is what is asked."""
-        return complete()
+        if self._published is None:
+            return complete()  # what is recorded is what is asked
+        return await self._published.rebuild(registry, statements)
 
 
 async def everybody_on_record(engine: AsyncEngine) -> Everybody:
@@ -145,6 +152,6 @@ async def everybody_on_record(engine: AsyncEngine) -> Everybody:
             sa.select(person.person_id, person.lifecycle),
             sa.select(MANAGED_ALIAS.c.former_person_id, nothing)))).all()
     return Everybody(
-        {row.person_id: row.lifecycle == PersonLifecycle.SUSPENDED.value
+        {row.person_id: row.lifecycle != PersonLifecycle.ACTIVE.value
          for row in rows if row.lifecycle is not None},
         frozenset(row.person_id for row in rows if row.lifecycle is None))

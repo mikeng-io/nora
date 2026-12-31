@@ -375,18 +375,15 @@ async def test_analytics_rechecks_consent_after_the_sql_social_read(
     assert not result.items and not result.observed_from
 
 
-async def test_empty_eligible_analytics_cannot_hide_an_unavailable_authority(
+async def test_analytics_start_while_keto_is_away_and_never_ask_it(
     social, example_config, clean_pg_url, tmp_path, ory, aiohttp_server,
 ):
     from aiohttp import web
 
-    from nora.analytics.composition import AnalyticsStartupError, open_rollup
+    from nora.analytics.composition import open_rollup
 
     _, engine = social
     env = await _case(engine, example_config, tmp_path, clean_pg_url)
-    for person in env.case.people:
-        assert (await env.case.bindings.hold_identity(person_id=person,
-            operation_id="generated-empty-analytics")).status is OutcomeStatus.COMPLETE
     requests = []
 
     async def unavailable(request):
@@ -398,10 +395,9 @@ async def test_empty_eligible_analytics_cannot_hide_an_unavailable_authority(
     server = await aiohttp_server(app)
     managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
         kratos_public_url=ory.kratos_public, keto_read_url=str(server.make_url("/")),
-        keto_write_url=ory.keto_write, timeout_seconds=15)
+        keto_write_url=str(server.make_url("/")), timeout_seconds=15)
     cfg = env.cfg.model_copy(update={"identity": env.cfg.identity.model_copy(
         update={"managed": managed})})
-    with pytest.raises(AnalyticsStartupError, match="authority failed"):
-        async with open_rollup(cfg):
-            pass
-    assert requests
+    async with open_rollup(cfg) as opened:
+        assert opened is not None
+    assert not requests

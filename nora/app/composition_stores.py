@@ -426,18 +426,12 @@ async def managed_identity(
     except OrySignInError as exc:
         await session.close()
         raise StartupError(str(exc)) from None
-    # Probe through the ports themselves: either side that does not answer is refused.
+    # Probe through the port itself: a sign-in service that does not answer is refused.
     if not await services.registry.reachable():
         await session.close()
         raise StartupError(
             "managed identity: Kratos admin listener unreachable — refusing "
             "to run half-wired"
-        )
-    if not await services.grants_reachable():
-        await session.close()
-        raise StartupError(
-            "managed identity: Keto read listener unreachable — refusing to "
-            "run half-wired"
         )
     if keeps_rooms:  # Nora herself, before she reads anybody's choice
         taken = await _people_wire.take_facts_from_sign_in(

@@ -46,6 +46,7 @@ from nora.domain.managed import (
 from nora.domain.managed_ports import (
     BindingStore,
     LinkRequestStore,
+    RoomsUnknownError,
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
@@ -359,7 +360,7 @@ class FileTopologySource(TopologySource):
         platform, _, cid = scope.id.partition("/")
         if (scope.kind is ScopeKind.ROOM and isinstance(registry, PolicyRegistry)
                 and registry.room_unknown(platform, cid)):
-            raise RuntimeError("room discovery is incomplete")
+            raise RoomsUnknownError("room discovery is incomplete")
 
     async def scope_exists(self, scope: Scope) -> bool:
         return await self.address_of(scope) is not None
@@ -390,7 +391,7 @@ class FileTopologySource(TopologySource):
         rooms = self._policy.rooms()
         registry = self._policy.registry
         if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
-            raise RuntimeError("room discovery is incomplete")
+            raise RoomsUnknownError("room discovery is incomplete")
         out: set[Scope] = {INSTANCE_SCOPE}
         out |= {Scope(ScopeKind.UNIT, unit) for unit in self._policy.named_units()}
         out |= {

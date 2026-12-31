@@ -8,6 +8,7 @@ import uuid
 
 import asyncpg
 import pytest
+import sqlalchemy as sa
 import tomli_w
 
 from nora.__main__ import StartupError, build_app
@@ -167,9 +168,8 @@ async def test_managed_backend_refuses_to_start_when_kratos_cannot_answer(env):
         await build_app(env)
 
 
-async def test_managed_backend_refuses_to_start_when_keto_cannot_answer(env, ory):
-    """Kratos answers but Keto is down: selection still refuses — the same
-    no-fallback rule on the authority half, against a REAL Kratos."""
+async def test_managed_backend_starts_while_keto_cannot_answer(env, ory):
+    """Kratos answers but Keto is down: who may do what is Nora's own record."""
     values = tomllib.loads(env.read_text())
     values["identity"] = {
         "backend": "managed",
@@ -177,15 +177,18 @@ async def test_managed_backend_refuses_to_start_when_keto_cannot_answer(env, ory
                     "keto_read_url": _DEAD, "keto_write_url": _DEAD},
     }
     env.write_text(tomli_w.dumps(values))
-    with pytest.raises(StartupError, match="Keto read listener unreachable"):
-        await build_app(env)
+    app = await build_app(env)
+    try:
+        assert not app.deps.managed_services.access.is_file_backend
+    finally:
+        await app.shutdown()
 
 
-async def test_a_running_managed_backend_answers_unavailable_when_ory_drops(
+async def test_a_running_managed_backend_answers_unavailable_when_its_record_is_unread(
     env, ory,
 ):
-    """A live managed process loses its authority mid-flight: the composed
-    access facade answers `unavailable` — the permissive `persons = "*"`
+    """Keto dropping changes no answer. When the statements themselves cannot be read, the
+    composed access facade answers `unavailable` — the permissive `persons = "*"`
     TOML room is never consulted as a fallback."""
     values = tomllib.loads(env.read_text())
     values["identity"] = {
@@ -231,8 +234,14 @@ async def test_a_running_managed_backend_answers_unavailable_when_ory_drops(
         assert (await services.access.check(
             scope=room, person_id="generated-stranger",
             permit="view")).verdict is Verdict.DENIED
-        # The real outage: stop Keto — the next check must not consult TOML.
         _docker("stop", ory.containers[0])
+        assert (await services.access.check(
+            scope=room, person_id="generated-miles",
+            permit="view")).verdict is Verdict.ALLOWED
+        # The real outage: the next check must not consult TOML.
+        async with services.bindings._engine.begin() as conn:
+            await conn.execute(sa.text(
+                "ALTER TABLE access_statement RENAME TO access_statement_away"))
         assert (await services.access.check(
             scope=room, person_id="generated-miles",
             permit="view")).verdict is Verdict.UNAVAILABLE

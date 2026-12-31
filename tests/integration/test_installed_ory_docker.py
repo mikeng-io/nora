@@ -335,7 +335,8 @@ def test_the_publishers_role_reads_the_account_bindings_and_nothing_else(install
     stack = installed
     role, readable = "nora_access_reader", (
         "managed_person", "managed_alias", "managed_identity_hold", "managed_account",
-        "managed_identifier", "managed_authority_block", "first_account_door")
+        "managed_identifier", "managed_authority_block", "access_statement",
+        "first_account_door")
 
     def tables(*names):
         docker("exec", stack.db, "psql", "-Xqw", "-v", "ON_ERROR_STOP=1", "-U", "nora",

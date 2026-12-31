@@ -38,10 +38,7 @@ from nora.domain.managed import (
     complete,
     denied,
 )
-from nora.domain.managed_ports import (
-    BindingStore,
-    TopologySource,
-)
+from nora.domain.managed_ports import BindingStore, RoomsUnknownError, TopologySource
 from nora.domain.management import (
     Scope,
     ScopeKind,
@@ -738,6 +735,8 @@ class FakeTopologySource(TopologySource):
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
         if self.down:
             raise RuntimeError("fake topology is down")
+        if scope.id in self.unlisted:
+            raise RoomsUnknownError("room discovery is incomplete")
         if scope.kind is ScopeKind.INSTANCE:
             return INSTANCE if scope == INSTANCE_SCOPE else None
         if scope.kind is ScopeKind.UNIT:
@@ -755,8 +754,10 @@ class FakeTopologySource(TopologySource):
         return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
-        if self.down or scope.id in self.unlisted:
+        if self.down:
             raise RuntimeError("fake topology is down")
+        if scope.id in self.unlisted:
+            raise RoomsUnknownError("room discovery is incomplete")
         if scope.kind is ScopeKind.ROOM:
             unit = self._room_unit(scope.id)
             if unit is None and await self.address_of(scope) is not None:

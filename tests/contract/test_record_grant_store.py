@@ -275,6 +275,17 @@ async def test_whoever_is_suspended_is_so_under_every_id_they_had(engine) -> Non
         False, False, True, True]
 
 
+async def test_a_state_of_a_person_that_this_version_does_not_know_closes(engine) -> None:
+    store, asked = RecordGrantStore(engine), [ask(who, Action.SPEAK, R) for who in (ID_A, ID_B)]
+    await _record(engine, [allow(ANYONE, Action.SPEAK, R)])
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE managed_person DROP CONSTRAINT ck_managed_person_lifecycle"))
+    await _suspend(engine, ID_A, "later")
+    assert [answer.allowed for answer in await store.ask(asked, TREE)] == [False, True]
+    assert (await everybody_on_record(engine)).suspended[ID_A.id]
+
+
 async def test_what_still_stands_on_a_former_id_is_the_survivors(engine) -> None:
     """Between the two halves of a link: a deny that has not been moved yet is not lost."""
     store = RecordGrantStore(engine)

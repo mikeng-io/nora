@@ -1,5 +1,5 @@
-"""With managed identity the bridges' access list says what the managed grants say: real Keto, and
-Postgres through the role that the release gives the publisher, which can only look."""
+"""With managed identity the bridges' access list says what Nora's record says, read from Postgres
+through the role that the release gives the publisher, which can only look."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from nora.domain.managed import (
 )
 from nora.domain.resource_registry import room_address, space_address, unit_address
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
-from nora.people import ManagedSenders, managed_services, ory_session
+from nora.people import ManagedSenders, managed_services
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from tests.integration.managed_ory import keto as keto
@@ -92,10 +92,9 @@ async def _look_only(url: str) -> str:
 
 
 class World:
-    def __init__(self, services: Any, senders: ManagedSenders, managed: ManagedOryConfig,
-                 policy: Any) -> None:
+    def __init__(self, services: Any, senders: ManagedSenders, policy: Any) -> None:
         self.services, self.senders = services, senders
-        self.managed, self.policy, self._changes = managed, policy, 0
+        self.policy, self._changes = policy, 0
         self.look_only = ""
 
     async def person(self, person_id: str, *platforms: str) -> None:
@@ -118,7 +117,7 @@ class World:
         assert published.status is OutcomeStatus.COMPLETE, published
 
     async def read(self, platform: str = "signal") -> AdmittedSenders:
-        return await self.senders.read(self.managed, self.policy, platform)
+        return await self.senders.read(self.policy, platform)
 
 
 @asynccontextmanager
@@ -132,12 +131,12 @@ async def _world(url: str, keto_urls: tuple[str, str], tmp_path: Path):
                               keto_write_url=write_url, timeout_seconds=10.0)
     engine = create_sql_engine(url)
     look_only = await _look_only(url)
-    reader = ManagedSenders(create_readonly_sql_engine(look_only), {}, ory_session)
+    reader = ManagedSenders(create_readonly_sql_engine(look_only))
     async with aiohttp.ClientSession() as session:
         services = managed_services(
             managed=writes, session=session, policy=policy, engine=engine, credentials={})
         try:
-            world = World(services, reader, ManagedOryConfig(keto_read_url=read_url), policy)
+            world = World(services, reader, policy)
             world.look_only = look_only
             yield world
         finally:
@@ -215,10 +214,15 @@ async def test_grants_that_cannot_be_read_raise_and_the_publishers_role_cannot_w
     async with _world(clean_pg_url, keto, tmp_path) as world:
         await world.person("ada", "signal")
         await world.read()
-        world.senders._grants = None
-        world.managed = ManagedOryConfig(keto_read_url="http://127.0.0.1:1")
+        role = make_url(world.look_only).username
+        owner = world.services.bindings._engine
+        async with owner.begin() as conn:  # as on an installation that was never given this right
+            await conn.execute(sa.text(f"REVOKE SELECT ON access_statement FROM {role}"))  # noqa: S608 — generated
         with pytest.raises(SendersUnreadableError):
             await world.read()
+        async with owner.begin() as conn:
+            await conn.execute(sa.text(f"GRANT SELECT ON access_statement TO {role}"))
+        await world.read()
         # Two locks, because a session may lift the first: read-only, and no right to write or
         # to read anything that was said.
         for statement in ("DELETE FROM managed_person", "SELECT body FROM messages"):
@@ -240,13 +244,13 @@ async def test_the_publishers_own_process_writes_the_managed_list(
         example_config_path.write_text(
             re.sub(r'(?m)^account_key = "signal-.*"$', f'account_key = "{ACCOUNT_KEY}"',
                    example_config_path.read_text())
-            + f"""
+            + """
 [identity]
 backend = "managed"
 
 [identity.managed]
 kratos_admin_url = "http://127.0.0.1:1"
-keto_read_url = "{world.managed.keto_read_url}"
+keto_read_url = "http://127.0.0.1:1"
 keto_write_url = "http://127.0.0.1:1"
 """)
         monkeypatch.setenv("NORA_ACCESS_DATABASE_URL", world.look_only)

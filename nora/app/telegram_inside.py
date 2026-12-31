@@ -21,7 +21,7 @@ from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine, one_piece_of_work
 from nora.obs.health import serve
-from nora.people import ManagedSenders, ory_session
+from nora.people import ManagedSenders
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.projection import ProjectionPublisher
 from nora.platform.bridge.serving import bridge_services
@@ -108,12 +108,11 @@ class TelegramInside:
         kept.mkdir(parents=True, exist_ok=True)
         self._engine = engine = create_sql_engine(
             database_url, keep_connections=cfg.store.keep_connections)
-        self._senders = senders = ManagedSenders(engine, cfg.credentials, ory_session)
+        self._senders = senders = ManagedSenders(engine)
         self._projection = ProjectionPublisher(
             platform="telegram", config_path=Path(), out_dir=kept,
             account_key=settings.account_key, config_loader=lambda _: cfg, ack_emoji=ACK,
-            read_senders=lambda cfg, policy, platform: senders.read(
-                cfg.identity.managed, policy, platform))
+            read_senders=lambda _, policy, platform: senders.read(policy, platform))
         try:
             self._bridge = TelegramBridge(
                 TelegramBridgeConfig(

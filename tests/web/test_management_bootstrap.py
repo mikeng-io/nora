@@ -293,7 +293,7 @@ async def test_a_declared_ory_secret_cannot_silently_be_omitted(configuration, m
         await managed_identity(configuration(settings), None, None, None)
 
 
-async def test_ory_boot_probes_receive_resolved_private_credentials(
+async def test_both_ory_services_receive_resolved_private_credentials(
     configuration, example_config_path, monkeypatch, aiohttp_server, clean_pg_url,
 ):
     monkeypatch.delenv("NORA_TEST_KETO_ADMIN_KEY", raising=False)
@@ -332,7 +332,9 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
     wiring = None
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
-        assert calls == ["kratos", "keto GET", "keto POST", "keto GET"]
+        assert calls == ["kratos"]
+        published = await wiring.services.authority.publish()
+        assert published.status is OutcomeStatus.COMPLETE and calls == ["kratos", "keto GET"]
     finally:
         if wiring is not None:
             await wiring.services.aclose()
@@ -355,24 +357,21 @@ def test_malformed_source_scope_or_secret_reference_is_not_a_valid_configuration
         configuration(SETTINGS.replace(old, new))
 
 
-@pytest.mark.parametrize("failed_service", ["kratos", "keto"])
 @pytest.mark.parametrize("status", [401, 503])
-async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_file_authority(
-    configuration, aiohttp_server, clean_pg_url, failed_service, status,
+async def test_selected_backend_refuses_unavailable_kratos_instead_of_borrowing_file_authority(
+    configuration, aiohttp_server, clean_pg_url, status,
 ):
+    """Keto is away the whole time: nothing at a start waits for it or asks it."""
     failed = False
     calls = []
 
     async def kratos(_request):
         calls.append("kratos")
-        return web.json_response({"error": "absent"},
-            status=status if failed and failed_service == "kratos" else 404)
+        return web.json_response({"error": "absent"}, status=status if failed else 404)
 
     async def keto(request):
         calls.append(f"keto {request.method}")
-        if failed and failed_service == "keto":
-            return web.json_response({"error": "unavailable"}, status=status)
-        return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
+        return web.json_response({"error": "unavailable"}, status=status)
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
@@ -387,15 +386,15 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert not wiring.services.access.is_file_backend
-        assert calls == ["kratos", "keto GET", "keto POST", "keto GET"]
+        assert calls == ["kratos"]
         await wiring.services.aclose()
         await wiring.session.close()
         wiring = None
         failed = True
         calls.clear()
-        with pytest.raises(StartupError, match=failed_service.title()):
+        with pytest.raises(StartupError, match="Kratos"):
             wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
-        assert calls == ["kratos", "keto GET"][:1 + (failed_service == "keto")]
+        assert calls == ["kratos"]
     finally:
         if wiring is not None:
             await wiring.services.aclose()

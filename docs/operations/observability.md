@@ -594,7 +594,7 @@ with `page `, such as `page /threads/$id`. One trace then holds:
 | `page /threads/$id` | `portal` | from the change of pages, or from opening the app, until the page was usable: the frame after the last answer, with nothing more asked for in the next 0.5 s |
 | `load html`, `load script` | `portal` | only when the app was just opened: until its HTML had come, and until its script ran |
 | `GET /v1/graph/threads/{id}` | `portal` | the request as the browser saw it; `nora.page.wait_ms` is until the first of the answer |
-| the same name below it | `public-door` | the door's own part, with its database, Keto and Kratos calls below |
+| the same name below it | `public-door` | the door's own part, with its database and Kratos calls below |
 | `POST /v1/system/page-visits` | `public-door` | the report itself, after the page: no part of what the person waited for |
 
 - On the page's span, `nora.page.first_paint_ms`, `first_data_ms`, `drawn_ms`, `html_ms` and `script_ms` count from its start.

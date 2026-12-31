@@ -296,8 +296,6 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 services = managed_services(managed=cfg.identity.managed,
                     session=await ory_session(cfg.identity.managed, session),
                     policy=policy, engine=engine, credentials=cfg.credentials)
-                if not await services.grants_reachable():
-                    raise AnalyticsStartupError("managed services are unavailable")
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)
                 if deps.refresh_identity is not None:
                     await deps.refresh_identity()

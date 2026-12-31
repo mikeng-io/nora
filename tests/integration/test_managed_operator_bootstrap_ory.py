@@ -206,7 +206,7 @@ async def _interrupt(target):
     journal, = await target.journal()
     assert journal["state"] == OperationJournalState.INCOMPLETE.value
     assert journal["steps"] == {"record": "done", "publish": "pending"}
-    await _assert_admin_scope(target, expected=Verdict.DENIED)
+    await _assert_admin_scope(target)  # what is recorded is in force
     return journal["operation_id"]
 
 

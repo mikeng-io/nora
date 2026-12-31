@@ -98,7 +98,7 @@ async def _written(store: SqlBindingStore) -> tuple[Any, Any]:
 
 
 async def _manages(ory: Any, store: SqlBindingStore, policy: Path) -> set[bool]:
-    """Whether the real Keto, asked past the gateway, lets the person manage the unit."""
+    """Whether Nora's record lets the person manage the unit."""
     async with aiohttp.ClientSession() as http:
         services = managed_services(
             managed=ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
@@ -118,7 +118,9 @@ async def test_people_are_handed_over_and_the_first_admin_made_through_the_gatew
         region_gateway.let_in.clear()
         for action in ("plan", "apply"):
             assert await command(action) == 0, (name, action, capsys.readouterr())
-            assert region_gateway.refused == [] and region_gateway.let_in, (name, action)
+            assert region_gateway.refused == []
+            # A plan of the first admin reads Nora's record alone.
+            assert bool(region_gateway.let_in) == ((name, action) != ("first admin", "plan"))
         doors[name] = region_gateway.doors()
         if name == "hand over":
             assert await _manages(ory, store, tmp_path / "policy.toml") == {False}
@@ -176,11 +178,9 @@ async def test_without_the_setting_each_byte_is_as_it_was(
             ("kratos_admin_url", "keto_read_url", "keto_write_url"), f"http://{at}"))
         assert await commands["hand over"]("plan", unsigned) == 3
         await _somebody(store)
-        assert await commands["first admin"]("plan", unsigned) == 3
+        assert await commands["first admin"]("plan", unsigned) == 0
     start = f"HTTP/1.1\r\nHost: {at}\r\nAccept: application/json\r\n"
     assert [one.decode() for one in seen] == [
+        # The first admin asks no service: who may do what is Nora's own record.
         f"GET /admin/identities/by/external/{ADMIN} {start}\r\n",
-        # An access answer first reads what the last publish reached.
-        "GET /relation-tuples?page_size=500&namespace=Identity&object=grants&relation=stamp "
-        f"{start}\r\n",
     ]

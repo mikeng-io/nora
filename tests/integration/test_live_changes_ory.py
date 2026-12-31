@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import aiohttp
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.api import build_public_door, live_changes, public_routes
 from nora.config.identity import ManagedOryConfig
@@ -159,7 +160,7 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
                 try:
                     base = f"http://127.0.0.1:{runner.addresses[0][1]}"
                     await _journey(http, base, store, sessions, tokens, stop_keto=lambda: _docker(
-                        "stop", stack.containers[0]))
+                        "stop", stack.containers[0]), engine=engine)
                 finally:
                     await runner.cleanup()
                 assert not [t for t in asyncio.all_tasks() if "ChangeStream" in repr(t.get_coro())
@@ -178,7 +179,7 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
 
 async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentStore,
                    sessions: KratosSessionAuthority, tokens: dict[str, tuple[str, str]], *,
-                   stop_keto: Callable[[], Any]) -> None:
+                   stop_keto: Callable[[], Any], engine: AsyncEngine) -> None:
     def auth(person: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {tokens[person][0]}"}
 
@@ -220,5 +221,9 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     await create(ROOM_A, "alice", "after the session ended")
     assert b"data:" not in await alice.ends()  # one interval closes it, and nothing is sent
 
-    stop_keto()
-    assert b"data:" not in await bob.ends()  # access down closes it at the next fixed check
+    stop_keto()  # nobody asks it
+    await store.change_state(document_id=b_doc, state="active", set_by="bob")
+    assert await bob.next_data() == {"documents"}
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE access_statement RENAME TO access_statement_away"))
+    assert b"data:" not in await bob.ends()  # access unread closes it at the next fixed check

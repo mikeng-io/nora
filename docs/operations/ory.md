@@ -26,8 +26,8 @@ The internal `ory` network contains the provisioning and migration containers,
 Kratos, Keto, `db`, `nora`, `presence`, `analytics` and, while it runs, the
 [public API door](configuration.md#the-public-api-door). The Ory containers
 join only that network, except a Kratos that
-[signs people in with Discord](#signing-in-with-discord) and Keto, which
-[the bridges' access list](#the-bridges-access-list) reads, and publish no ports.
+[signs people in with Discord](#signing-in-with-discord) and Keto, whose read listener is also on
+the network `keto-read`, and publish no ports.
 Both portals and the other base services
 stay outside it. Access to Kratos admin and Keto write is granted by network
 membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
@@ -35,25 +35,20 @@ for authenticated gateways.
 
 ### The bridges' access list
 
-With `backend = "managed"`, `bridge-projection` reads who may speak and write directly from
-Keto's read listener and the account bindings in Postgres. It asks Nora nothing.
+With `backend = "managed"`, `bridge-projection` answers who may speak and write directly from Nora's own record in
+Postgres. It asks neither Nora nor an Ory service.
 
-- **Keto.** The two share a second internal network, `keto-read`. Keto's write listener binds
-  to the address that the name `keto-write` has on `ory`, so on `keto-read` only the read
-  listener answers. The publisher is not on `ory` and reaches neither it nor Kratos.
-- **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT` from the six tables
-  of people, accounts, former ids and holds, and from `first_account_door`, a view that tells it until when
+- **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT`: from the tables of people, accounts,
+  former ids and holds, from the access statements, and from `first_account_door`, a view that tells it until when
   somebody waits for a [first account](../design/identity/linking.md#the-first-account) and which accounts were
-  claimed. While that view cannot be read nobody new may claim one, and everybody else stays admitted. Provisioning makes the role when
-  `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
+  claimed. While that view cannot be read nobody new may claim one, and everybody else stays admitted. Provisioning makes
+  the role when `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
   that exist, so on a fresh installation apply the release once more after Nora has first
-  started, before the backend becomes `managed`.
+  started, before the backend becomes `managed`. The migrations grant what a release adds.
   With `deploy_ory` on, the wrapper refuses a malformed password before it touches anything, and
-  a missing one once the backend is `managed`.
-- **Only the installed Keto.** The release gives the publisher neither the credential that
-  `keto_key_env` names nor a network to a Keto of your own. With either, or with `managed` while
-  `deploy_ory` is off, the list withholds everybody.
-- **When either cannot be read,** the list withholds everybody at once, the publisher asks again
+  a missing one once the backend is `managed`. With `deploy_ory` off the publisher is given no address of the database,
+  so the list withholds everybody.
+- **When it cannot be read,** the list withholds everybody at once, the publisher asks again
   every quarter of a second for five seconds and then with each tick, and the container turns
   unhealthy; see [the runbook](runbook.md#4e-the-platform-bridges-and-the-admission-projection).
 
@@ -454,8 +449,7 @@ They are not user-editable profile traits. Kratos metadata is not a replacement
 for uniqueness constraints or authorization at Nora's binding store. Public
 identity views do not enumerate private account identifiers or memberships.
 
-Keto answers scoped permission questions over canonical identities and resources.
-It does not discover accounts, prove ownership or decide that two identities are the
+Neither service discovers accounts, proves ownership or decides that two identities are the
 same. Identity state, ownership and permission decisions remain distinct inputs
 to admission.
 
@@ -613,6 +607,11 @@ The older portal comes back to `/api/auth/callback/telegram` on its own address.
 
 ## Keto
 
+Nora decides from [her own record](../design/identity/access.md#one-record-one-answer) and asks Keto nothing. She still
+publishes every change to it, so that the release before this one finds it as it should be when somebody goes back.
+While Keto is away everything is answered; a change stays unfinished, and whoever lost access by it is held back
+until it is published.
+
 Nora publishes to Keto through `PATCH /admin/relation-tuples` (204 on commit;
 400/404 on invalid deltas) and reads on the read API through
 `GET /relation-tuples` (paginated listing with `page_size`/`page_token`) and
@@ -673,8 +672,7 @@ network membership above controls which services can reach the write listener.
 
 ### The record and the grants compared
 
-Nora can answer every access question [from her own record](../design/identity/access.md#one-record-one-answer) as well.
-Whether that says the same as Keto on an installation is asked on the installation itself:
+Whether Keto still says the same as the record is asked on the installation itself:
 
 ```bash
 docker exec nora uv run --no-sync python -m nora access compare

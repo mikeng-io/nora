@@ -1,4 +1,4 @@
-"""Ask the access contract whom one platform's bridge may answer, from the managed grants."""
+"""Ask the access contract whom one platform's bridge may answer, from her record."""
 
 from __future__ import annotations
 

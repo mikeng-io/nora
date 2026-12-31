@@ -445,7 +445,7 @@ what is asked about people and access, four for recording that a sign-in code wa
 asked for, three for the locks of people whose passkeys or choices are being
 changed, and one each for the change stream's listener, readiness and the lock an
 account change holds. It runs no migration: it is ready only while its database's
-schema is not behind its image, and Kratos (admin and public) and Keto answer. `GET`
+schema is not behind its image, and Kratos (admin and public) answers. `GET`
 or `HEAD` on `/live` and `/ready` answer anyone at its root and name nothing; while
 it is not ready, every other request has it ask them once more, and is unavailable when
 one still does not answer. Policy and identity reload as
@@ -455,7 +455,7 @@ metrics but does not serve them.
 Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
 span for each, named by its route. A span holds the method, the route's template, the
 status, the time and the door's own address, and nothing the caller sent: no header,
-query, id, body or person. What a request asks of the database, Kratos and Keto stands
+query, id, body or person. What a request asks of the database and Kratos stands
 under it, without values. The door joins no trace a caller names. `/live`, `/ready` and
 requests refused while it is not ready have no span. The span of a file or of the live
 stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
