@@ -48,7 +48,7 @@ class _Walk:
             await self._more()
         self._at += count
 
-    async def past(self, mark: bytes) -> None:
+    async def go_past(self, mark: bytes) -> None:
         """Go to just after the next `mark`, one byte long."""
         while (at := self._held.find(mark, self._at)) < 0:
             self._at = len(self._held)
@@ -115,7 +115,7 @@ async def _in_jpeg(walk: _Walk) -> bool:
             continue
         # The pixels go on to the next mark that is neither filled up nor a restart.
         while True:
-            await walk.past(b"\xff")
+            await walk.go_past(b"\xff")
             after = await walk.take(1)
             if after != b"\x00" and not b"\xd0" <= after <= b"\xd7":
                 walk.back(len(after))

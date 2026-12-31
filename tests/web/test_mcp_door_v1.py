@@ -4,7 +4,6 @@ of what is opened to it, that everything else is not found, and how what is open
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -537,19 +536,40 @@ async def test_a_picture_with_words_written_into_it_does_not_leave(
     assert await leaves_nothing_behind(media_type, Bytes(data), mask_coordinates) is leaves
 
 
+class Copied(bytes):
+    """Bytes that count how many of them were copied, in themselves and in all made of them."""
+
+    count = 0
+
+    def __getitem__(self, at: Any) -> Any:
+        return self._made(super().__getitem__(at)) if isinstance(at, slice) else (
+            super().__getitem__(at))
+
+    def __add__(self, more: Any) -> Copied:
+        return self._made(super().__add__(more))
+
+    def __radd__(self, before: bytes) -> Copied:
+        return self._made(bytes(before) + bytes(self))
+
+    @classmethod
+    def _made(cls, data: bytes) -> Copied:
+        cls.count += len(data)
+        return cls(data)
+
+
 @pytest.mark.parametrize(("media_type", "start", "part", "end"), [
     ("image/gif", b"GIF89a" + bytes(7) + b"\x21\xf9", b"\x01\x00", b"\x00\x3b"),
     ("image/jpeg", b"\xff\xd8\xff\xda\x00\x02", b"\xff\x00", b"\xff\xd9"),
     ("image/jpeg", b"\xff\xd8", b"\xff\xe0\x00\x02", b"\xff\xd9"),
 ], ids=["gif blocks", "jpeg pixels", "jpeg parts"])
-async def test_a_picture_made_of_tiny_parts_holds_nobody_up(
-    media_type: str, start: bytes, part: bytes, end: bytes,
+async def test_a_picture_made_of_tiny_parts_is_not_copied_at_each_of_them(
+    monkeypatch: pytest.MonkeyPatch, media_type: str, start: bytes, part: bytes, end: bytes,
 ) -> None:
     data = start + part * ((PIECE_BYTES - len(start + end)) // len(part)) + end
-    picture = HeldBlob.checked(sha256(data).hexdigest(), data)
-    before = time.process_time()  # what it costs, and not how busy the machine is
+    picture = HeldBlob.checked(sha256(data).hexdigest(), Copied(data))
+    monkeypatch.setattr(Copied, "count", 0)
     assert await leaves_nothing_behind(media_type, picture, mask_coordinates)
-    assert time.process_time() - before < 0.5
+    assert len(data) <= Copied.count <= 8 * len(data)
 
 
 @pytest.mark.parametrize("title", [
