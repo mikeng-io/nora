@@ -33,6 +33,7 @@ from nora.web.v1 import (
     OperationRoute,
     ReportRoute,
     SignInStep,
+    build_contract_document,
     build_door,
 )
 from nora.web.v1.description import CONTRACT_DESCRIPTIONS
@@ -174,3 +175,27 @@ async def test_the_private_door_says_which_of_its_callers_each_route_is_for(
         "post /v1/intake/operations": [{"service": []}],
         "get /v1/intake/operations/{id}": [{"service": []}],
     }
+
+
+def test_a_route_says_whose_each_kind_is_only_where_they_are_not_all_the_same() -> None:
+    async def _never(_request: Any) -> Any:
+        raise AssertionError("a document sends nothing")
+
+    class _Body(BaseModel):
+        id: str
+        kind: str
+
+    def _said(other: CallerKind) -> dict[str, Any]:
+        route = OperationRoute(
+            contract=ContractName.INTAKE, stable_name="events", result_type=_Thing,
+            callers=frozenset({CallerKind.SERVICE}), submit_handler=_never, get_handler=_never,
+            kinds=(OperationKindSpec("event", _Body),
+                   OperationKindSpec("fix", _Body, callers=frozenset({other}))))
+        document = build_contract_document((), operations=(route,))
+        said: dict[str, Any] = document["paths"]["/v1/intake/operations"]["post"]
+        return said
+
+    apart = _said(CallerKind.OPERATOR)
+    assert apart["x-nora-callers"] == ["operator", "service"]
+    assert apart["x-nora-kind-callers"] == {"event": ["service"], "fix": ["operator"]}
+    assert "x-nora-kind-callers" not in _said(CallerKind.SERVICE)

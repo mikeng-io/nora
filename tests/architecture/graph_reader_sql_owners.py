@@ -22,6 +22,10 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.on_day"),
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations._said_again"),
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.stored")}
+    # What was learned in a unit and what taught it, for the operator at the host alone, outside
+    # every pass: only what reads may see. A correction locks the row it is about to end.
+    | {("nora.memory.adapters.lessons", "lessons_on"),
+       ("nora.memory.adapters.lesson_corrections", "SqlLessonRetiring._retire_in")}
     # The unit's open matters: what a reflection pass is told of by name, and which of them a new
     # one may be. Both read only what reads may see; a link or a part only ever keeps one back.
     | {("nora.memory.adapters.matters", "open_matters"),

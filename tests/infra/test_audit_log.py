@@ -770,9 +770,15 @@ async def test_what_an_mcp_client_did_names_the_sign_in_it_came_through(
     """So a grant somebody was tricked into tells each thing that was done by it."""
     caller = Caller(CallerKind.MCP, person_id="made-up-person", client_sign_in_id=sign_in,
                     kinds=frozenset({"intake.stop"}))
+    await logged.run("INSERT INTO managed_person (person_id) VALUES ('made-up-person')")
     for outcome in OperationOutcome:
         client_used(caller, "intake.stop", outcome)
-    await logged.background.drain()
+    told = await logged.seen(Viewer(person="made-up-person"))
+    assert {entry.targets for entry in told} == {("intake.stop", sign_in)}
+    assert len(told) == len(OperationOutcome)
+    everything = Viewer(frozenset({"ours", "theirs"}), instance=True, person="bob")
+    for other in (everything, OPERATOR, Viewer(person="nobody")):
+        assert await logged.seen(other) == []
     rows = await logged.run("""
         SELECT l.kind, l.status, l.status_code, t.position, t.role, t.type,
                coalesce(t.name, t.object_id::text) AS named

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from nora.app.known_services import known_services
+from nora.app.operator_caller import PEOPLE_ALONE, asker, who_did
 from nora.app.setup_api import PersonNames, SetupReads, as_started
 from nora.app.status_api import RecordedHealth, read_of_held
 from nora.domain.access_contract import Action
@@ -82,7 +83,8 @@ class CredentialInUse(BaseModel):
 
     since: datetime | None = Field(
         description="Since when it is in use. Null where the host's file holds it.")
-    by: PersonRef | None = Field(description="Null where the host's file holds it.")
+    by: PersonRef | None = Field(
+        description="Null where the operator gave it at the host or the host's file holds it.")
 
 
 class OutsideConnection(BaseModel):
@@ -173,9 +175,8 @@ class Connections:
             rooms.setdefault(room.platform, set()).update(room.ids)
         written = await self.messages.last_messages(
             {platform: frozenset(ids) for platform, ids in rooms.items()})
-        names = await self.names(frozenset(
-            f.given.person_id for f in facts.values()
-            if f.given is not None and f.given.person_id is not None))
+        people = await who_did(
+            (f.given.person_id for f in facts.values() if f.given is not None), self.names)
         found = []
         for service in services:
             fact = facts.get(service.id, ConnectionFacts())
@@ -192,7 +193,7 @@ class Connections:
                 health_part=service.part if service.part in recorded else None,
                 used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
-                credential=_credential(fact, names),
+                credential=_credential(fact, people),
                 offers=[*offers_of(
                     service, fact, everything=everything, seals=self.reads.seals),
                     *_again(service, state)],
@@ -205,7 +206,7 @@ class Connections:
 def door_connections(
     cfg: Config, engine: AsyncEngine, policy: Policy, health: RecordedHealth, names: PersonNames,
 ) -> Connections:
-    """The connections as the public door tells and takes them. It holds the public half of a key
+    """The connections as either door tells and takes them. It holds the public half of a key
     alone; without it, everything still runs and nothing can be given."""
     sealing = None
     if cfg.custody.on:
@@ -223,14 +224,14 @@ def _at(ms: int | None) -> datetime | None:
     return None if ms is None else datetime.fromtimestamp(ms / 1000, UTC)
 
 
-def _credential(fact: ConnectionFacts, names: Mapping[str, str]) -> CredentialInUse | None:
+def _credential(
+    fact: ConnectionFacts, people: Mapping[str | None, PersonRef],
+) -> CredentialInUse | None:
     if fact.at_host:
         return CredentialInUse(since=None, by=None)
     if fact.given is None:
         return None
-    person = fact.given.person_id
-    return CredentialInUse(since=fact.given.since, by=None if person is None else PersonRef(
-        id=person, name=names.get(person)))
+    return CredentialInUse(since=fact.given.since, by=people.get(fact.given.person_id))
 
 
 def _standing(
@@ -312,6 +313,7 @@ def _again(service: KnownService, state: Standing) -> list[Offer]:
 
 def connections_route(
     connections: Connections, *, who: WhoConnects,
+    callers: frozenset[CallerKind] = PEOPLE_ALONE,
 ) -> CollectionRoute[OutsideConnection]:
     """Declare `management` `connections`. Anybody who may not manage credentials is answered as
     if there were none."""
@@ -319,7 +321,7 @@ def connections_route(
     async def _list(request: ReadRequest) -> Read[Page[OutsideConnection]]:
         async def _items(held: Held) -> Page[OutsideConnection] | None:
             items = await connections.items(
-                connections.clock(), person=request.caller.person_id,
+                connections.clock(), person=asker(request.caller),
                 everything=held == "everything")
             return Page(items=tuple(items), order="declared") if items else None
 
@@ -329,7 +331,7 @@ def connections_route(
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="connections", stable_name="connections",
         summary="Tell what Nora is connected to outside and how each stands.",
-        item_type=OutsideConnection, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=OutsideConnection, callers=callers, list_handler=_list,
         description="Every outside service this release knows that Nora uses or could use, in one "
         "page, for whoever may manage credentials on the instance, and nothing found for anybody "
         "else. No credential and no part of one is in it.")

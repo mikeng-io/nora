@@ -143,12 +143,14 @@ holds each one's shape.
   sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
 - For an [MCP client](clients.md#mcp), reads are closed unless opened and follow non-private
-  views: in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
+  views: in `graph`, everything but `messages`, which are the person's own private chats, its
+  `rooms` telling the ids and units the other reads are asked by; in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
   no `interruptions`, and neither the location nor online-activity parts), `installations`
   without other agents, `tools`, and `skills` (authored, plus learned only within the person's
   clearance, narrowed by the MCP limits);
   `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`,
-  MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md));
+  MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md)),
+  of `attachments` the list and not the file, and of `media` what was sent in shared rooms;
   `references` stay person-only and picture `marks` stay browser-session-only
   ([recognition](../media/recognition.md#where-references-come-from)). In `music`, MCP reads the
   list without which device is playing, never reads song audio blobs, and may be granted list

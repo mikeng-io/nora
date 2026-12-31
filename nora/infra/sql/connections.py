@@ -30,6 +30,7 @@ from nora.domain.credentials import (
     NoCredentialError,
     SecretValue,
 )
+from nora.domain.managed import OPERATOR_ACTOR
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.schema_credentials import (
     CONNECTION,
@@ -130,7 +131,7 @@ class _Asked:
 
 
 class SqlConnections(_Asked):
-    """For the public door. Without `sealing` nothing can be given. A failed read or write
+    """For either door. Without `sealing` nothing can be given. A failed read or write
     raises."""
 
     def __init__(self, engine: AsyncEngine, *, sealing: CredentialDoor | None = None) -> None:
@@ -180,7 +181,8 @@ class SqlConnections(_Asked):
                 with contextlib.suppress(CandidateWaitingError):
                     await self._sealing.give_credential(
                         service, value[0], value[1], operation_id=id_, within=conn,
-                        by=CredentialActor(person_id=person_id))
+                        by=CredentialActor(process=person_id) if person_id == OPERATOR_ACTOR
+                        else CredentialActor(person_id=person_id))
             row = (await conn.execute(sa.select(*_READ).where(
                 _O.operation_id == id_))).one()
         found = _attempt(row)

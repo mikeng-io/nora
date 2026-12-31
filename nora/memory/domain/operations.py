@@ -1,4 +1,5 @@
-"""A person's `intake` dispute, forget or stop: its record and the ports that decide and do it."""
+"""A person's `intake` dispute, forget or stop, and the operator's correction: its record and the
+ports that decide and do it."""
 
 from __future__ import annotations
 
@@ -9,14 +10,18 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 ClaimOperationKind = Literal["dispute", "forget"]
-MemoryOperationKind = Literal["dispute", "forget", "stop"]
+PersonOperationKind = Literal["dispute", "forget", "stop"]
+MemoryOperationKind = PersonOperationKind | Literal["correction"]
 MemoryOperationOutcome = Literal["complete", "rejected"]
 #: Why a stop applied nothing. `being_delivered`: Nora's message went out first.
 StopRefusal = Literal[
     "no_such_thread", "already_ended", "owed_to_someone_else", "owed_to_no_one_person",
     "being_delivered",
 ]
-MemoryRejectionReason = Literal["no_such_claim", "operation_conflict"] | StopRefusal
+PersonRejectionReason = Literal["no_such_claim", "operation_conflict"] | StopRefusal
+#: Why a correction retired nothing. `stale_revision`: the lesson changed since it was read.
+CorrectionRefusal = Literal["no_such_lesson", "stale_revision", "operation_conflict"]
+MemoryRejectionReason = PersonRejectionReason | CorrectionRefusal
 
 
 class MemoryCommitUncertainError(Exception):
@@ -35,6 +40,8 @@ class MemoryOperationIn:
     digest: str
     outcome: MemoryOperationOutcome
     reason: MemoryRejectionReason | None = None
+    #: With `stale_revision`, the one there was.
+    revision: str | None = None
 
     def __post_init__(self) -> None:
         if (self.outcome == "complete") != (self.reason is None):
@@ -45,7 +52,7 @@ class MemoryOperationIn:
 
 @dataclass(frozen=True, slots=True)
 class MemoryOperationRecord:
-    """One stored dispute, forget or stop, read back only by its actor."""
+    """One stored dispute, forget, stop or correction, read back only by its actor."""
 
     actor: str
     id: UUID
@@ -56,6 +63,7 @@ class MemoryOperationRecord:
     outcome: MemoryOperationOutcome
     reason: MemoryRejectionReason | None
     recorded_at: datetime
+    revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,8 +98,18 @@ class ThreadStopping(Protocol):
         ...
 
 
-class MemoryOperations(Protocol):
-    """Memory's operation records and the dispute and forget effects they are written with."""
+class LessonRetiring(Protocol):
+    """The effect of the operator's correction, written with its record."""
+
+    async def retire_lesson(self, record: MemoryOperationIn, *, seen: str) -> MemoryOperationWrite:
+        """End the lesson `record` names if its revision is still `seen`, and commit that with the
+        record, or commit the record of why not. Nothing can change the lesson between the check
+        and the end. `MemoryCommitUncertainError` when the commit's answer was lost."""
+        ...
+
+
+class OperationRecords(Protocol):
+    """Memory's operation records."""
 
     async def operation(
         self, *, actor: str, operation_id: UUID,
@@ -102,6 +120,10 @@ class MemoryOperations(Protocol):
     async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
         """Write a record that applied nothing, unless the id already holds one."""
         ...
+
+
+class MemoryOperations(OperationRecords, Protocol):
+    """Memory's operation records and the dispute and forget effects they are written with."""
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
         """Under the unit's claim lock, decide `can_act`'s state part again on the locked row,

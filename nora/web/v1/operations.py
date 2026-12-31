@@ -275,7 +275,7 @@ def is_opened(spec: OperationKindSpec) -> bool:
     return spec.callers is not None and CallerKind.MCP in spec.callers and not spec.fresh_proof
 
 
-def _kind_callers(owners: Sequence[OperationRoute]) -> dict[str, frozenset[CallerKind]]:
+def kind_callers_of(owners: Sequence[OperationRoute]) -> dict[str, frozenset[CallerKind]]:
     outside = frozenset({CallerKind.MCP})
     return {spec.kind: ((spec.callers if spec.callers is not None else owner.callers) - outside)
             | (outside if is_opened(spec) else frozenset())
@@ -298,7 +298,7 @@ def opened_to_mcp(
 
 
 def path_callers_of(owners: Sequence[OperationRoute]) -> frozenset[CallerKind]:
-    return frozenset().union(*_kind_callers(owners).values())
+    return frozenset().union(*kind_callers_of(owners).values())
 
 
 def _owners_of(owners: Sequence[OperationRoute], caller: Caller) -> list[OperationRoute]:
@@ -458,7 +458,7 @@ def _make_submit_view(
     route = owners[0]
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
-    kind_callers, path_callers = _kind_callers(owners), path_callers_of(owners)
+    kind_callers, path_callers = kind_callers_of(owners), path_callers_of(owners)
     needs_fresh_proof = {
         spec.kind: spec.refused_first for o in owners for spec in o.kinds if spec.fresh_proof}
     name = path_name(owners)
@@ -564,7 +564,7 @@ def _make_get_view(
     mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     route, path_callers, ids = owners[0], path_callers_of(owners), id_type(owners)
-    kind_callers = _kind_callers(owners)
+    kind_callers = kind_callers_of(owners)
 
     def _is_told(caller: Caller, kind: str) -> bool:
         """Whether an MCP client may read back this kind: the same it may submit."""

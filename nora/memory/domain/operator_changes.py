@@ -4,6 +4,7 @@ hang one open situation under another or take that back."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+from uuid import UUID
 
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -20,6 +21,14 @@ from nora.memory.domain.skill_admission import LEARNED_PARTS
 DATED_PART = "situation"
 #: The edge a situation hangs under a matter by.
 HANGS_BY = "draws_on"
+
+
+def operator_pass(unit: str, operation: UUID) -> PassContext:
+    """What the operator's `operation` writes by: no room, no model and no instruction."""
+    return PassContext(
+        unit, None, False, "operator", "operator", f"operator:{operation}",
+        "", "", "", "", "", "", "", "",
+    )
 
 
 def operator_change(

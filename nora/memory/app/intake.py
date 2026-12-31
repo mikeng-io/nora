@@ -36,6 +36,7 @@ from nora.memory.domain.operations import (
     MemoryOperations,
     MemoryOperationWrite,
     MemoryRejectionReason,
+    OperationRecords,
 )
 
 log = logging.getLogger("nora.memory.intake")
@@ -67,7 +68,7 @@ class RecordedOperations:
     def __init__(
         self,
         *,
-        store: MemoryOperations,
+        store: OperationRecords,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -120,12 +121,14 @@ class RecordedOperations:
     async def _once(
         self, *, actor: str, operation_id: UUID, kind: MemoryOperationKind, unit: str,
         subject: str, effect: Callable[[MemoryOperationIn, datetime], Awaitable[Answer]],
+        seen: str | None = None,
     ) -> Answer:
-        """The record an id already holds, else what `effect` answers."""
+        """The record an id already holds, else what `effect` answers. `seen`: a named revision."""
         observed_at = self._clock()
         op = MemoryOperationIn(
             actor=actor, id=operation_id, kind=kind, unit=unit, subject=subject,
-            digest=operation_digest({"kind": kind, "unit": unit, "subject": subject}),
+            digest=operation_digest({"kind": kind, "unit": unit, "subject": subject,
+                                     **({} if seen is None else {"revision": seen})}),
             outcome="complete",
         )
         try:

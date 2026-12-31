@@ -104,6 +104,10 @@ from nora.memory.domain.intention_operations import limit_to_delivery as limit_t
 from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
+from nora.memory.domain.lessons import HeldLesson as HeldLesson
+from nora.memory.domain.lessons import Lessons as Lessons
+from nora.memory.domain.lessons import lesson_revision as lesson_revision
+from nora.memory.domain.lessons import retirement_id as retirement_id
 from nora.memory.domain.member_scope import MemberScope as MemberScope
 from nora.memory.domain.member_scope import room_refs as room_refs
 from nora.memory.domain.operations import ClaimActing as ClaimActing
@@ -115,6 +119,7 @@ from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperati
 from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.operations import ThreadStopping as ThreadStopping
+from nora.memory.domain.operator_changes import operator_pass as operator_pass
 from nora.memory.domain.page_limits import may_leave as may_leave
 from nora.memory.domain.page_limits import on_a_page as on_a_page
 from nora.memory.domain.page_limits import told_as_account as told_as_account
@@ -244,6 +249,10 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.query_engine", __name__), name)
     if name == "intake_operations_route":
         return getattr(import_module(".adapters.intake_api", __name__), name)
+    if name in ("lessons_route", "correction_operations_route"):
+        return getattr(import_module(".adapters.lessons_api", __name__), name)
+    if name == "LessonCorrections":
+        return getattr(import_module(".app.corrections", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

@@ -33,7 +33,7 @@ the store of messages is the message record. Neither is called audit.
 | **outcome** | success, failure or unknown, with the reason as one of a closed list of words |
 | **actor** | Nora, a person, a process, the operator at the host, or somebody unknown |
 | **place** | the unit it belongs to and the room she was in, or neither where it is about the instance |
-| **targets** | what it was done to: none, one or many |
+| **targets** | what it was done to: none, one or many; of what an [MCP client](../api/clients.md#mcp) did, also the client sign-in it came through |
 | **changes** | of each target, what a value was and what it became |
 | **counts** | how many of what: what woke her, what she looked at, what came of it |
 | **links** | the larger entry it is part of, the [service instance](#who-closes-what) it goes on in, the later entry that took it up, and its trace and span |

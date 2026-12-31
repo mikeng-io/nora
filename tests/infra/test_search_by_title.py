@@ -24,7 +24,8 @@ RELEASE = "We built all of it; the client has yet to agree to the cover."
 
 
 async def _claims(scenario) -> None:
-    # Talks tell which words are common ones.
+    # Talks tell which words are common ones, and one that the telling words were said.
+    await scenario.exchange("said", "boiler repair, lift inspector, release 8.0.3, approval")
     for turn in range(10):
         await scenario.exchange(f"talk:{turn}", "when and where is it for the two, or does it end")
     await scenario.claim("a-lift", content={"text": LIFT}, title="Lift inspection")
@@ -46,7 +47,11 @@ async def _searched(scenario, *, titles: bool, bounds=BOUNDS, **asked) -> list[s
         READ, RetrievalAnchors(**asked), bounds, concerns=frozenset(), as_of=None,
         already_shown=frozenset(), now=await scenario.now())
     assert found.status != "unavailable", found.cause
-    return [row.graph_id for row in found.rows]
+    return _notes(found)
+
+
+def _notes(found) -> list[str]:
+    return [row.graph_id for row in found.rows if not row.graph_id.startswith("said")]
 
 
 @pytest.mark.parametrize("query,off,on", [
@@ -77,7 +82,7 @@ async def test_a_whole_question_reaches_a_long_note_by_its_title(scenario, query
         found = await _reader(scenario, titles).retrieve(
             READ, RetrievalAnchors(query=query), BOUNDS)
         assert found.status != "unavailable", found.cause
-        assert [row.graph_id for row in found.rows] == expected
+        assert _notes(found) == expected
 
 
 async def test_exact_words_are_still_counted_in_the_note_alone(scenario):

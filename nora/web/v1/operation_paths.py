@@ -17,6 +17,7 @@ from .operations import (
     OperationRoute,
     id_type,
     is_opened,
+    kind_callers_of,
     owners_by_path,
     path_callers_of,
     path_name,
@@ -65,10 +66,14 @@ def _register_schema(
 
 
 def _said_beforehand(owners: Sequence[OperationRoute]) -> dict[str, Any]:
-    """What only the document tells: several owners, kinds not offered, and those opened to MCP."""
+    """What only the document tells: several owners, whose each kind is, and those not offered."""
     opened = [spec.kind for owner in owners for spec in owner.kinds if is_opened(spec)]
     unsupported = sorted(kind for owner in owners for kind in owner.unsupported)
+    of_kinds = {kind: sorted(c.value for c in callers)
+                for kind, callers in kind_callers_of(owners).items()}
+    apart = len({tuple(callers) for callers in of_kinds.values()}) > 1
     return {**({"description": _SHARED_PATH} if len(owners) > 1 else {}),
+            **({"x-nora-kind-callers": of_kinds} if apart else {}),
             **({"x-nora-unsupported": unsupported} if unsupported else {}),
             **({OPENED: opened} if opened else {})}
 

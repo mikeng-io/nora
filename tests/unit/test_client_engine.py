@@ -58,7 +58,11 @@ def test_only_what_the_document_opens_to_the_caller_is_offered() -> None:
     operator = Contract(document, caller="operator")
     assert "health" in operator.collections and "own_credentials" not in operator.collections
     assert "intake.event" not in operator.operations  # a service's own
-    assert "intake.event" in Contract(document, caller="service").operations
+    service = Contract(document, caller="service")
+    assert "intake.event" in service.operations
+    # Both are sent to one route, which is open to either caller.
+    assert "intake.correction" in operator.operations
+    assert "intake.correction" not in service.operations
 
 
 def test_a_collection_that_is_only_asked_by_a_query_is_found() -> None:

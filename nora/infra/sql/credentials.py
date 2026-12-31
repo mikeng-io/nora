@@ -1,6 +1,7 @@
 """The custody of outside credentials: sealed in the database, opened by the main process alone.
 
-`CredentialDoor` is all the public door has: it adds a sealed candidate and reads none.
+`CredentialDoor` is all the public door has: it adds a sealed candidate and reads none. The
+main process adds one with it too, for the operator at the private door.
 `CredentialCustody` opens, replaces, removes and locks anew. Each writes what it did in
 `credential_event`, in the same transaction, so nothing is opened without its record."""
 

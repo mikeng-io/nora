@@ -22,6 +22,7 @@ from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
 from nora.app.management_routes import management_routes, who_connects
+from nora.app.operator_door import OperatorParts, operator_operations, operator_routes
 from nora.app.own_credential_api import own_credentials_route
 from nora.app.prices_api import DoorPrices, price_operations_route
 from nora.app.queues_api import queues_route
@@ -351,21 +352,23 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
         routes.append(queues_route(runtime=bridge_runtime))
     custody = getattr(deps, "custody", None)
     routes.append(own_credentials_route(None if custody is None else custody.own))
-    return tuple(routes)
+    return (*routes, *operator_routes(getattr(deps, "operator", None) or OperatorParts()))
 
 
 def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
     """Every operation the private door serves: a bridge's events, where bridge work is run, what
-    the wake gate heard, and what the controllers report to a Nora that holds the voice herself."""
+    the wake gate heard, what the controllers report to a Nora that holds the voice herself, and
+    what the operator changes."""
+    operators = operator_operations(getattr(deps, "operator", None) or OperatorParts())
     voice = tuple(route for name in ("woken_utterances", "voice_events")
                   if (route := getattr(deps, name, None)) is not None)
     bridge_runtime = getattr(deps, "bridge_runtime", None)
     if bridge_runtime is None:
-        return voice
+        return (*voice, *operators)
     store = bridge_runtime.store
     return (bridge_event_operations_route(
         record=functools.partial(record_intake_event, store),
-        find=lambda alias: store.event_by_alias(alias)), *voice)
+        find=lambda alias: store.event_by_alias(alias)), *voice, *operators)
 
 
 def public_routes(

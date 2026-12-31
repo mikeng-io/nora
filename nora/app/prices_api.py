@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from nora.app.operator_caller import PEOPLE_ALONE, asker, callers_by, who_did
 from nora.app.status_api import ByManagement, managed_read, refused_to_manage
 from nora.domain.api import (
     CallerKind,
@@ -168,10 +169,7 @@ class DoorPrices:
 
     async def price_list(self) -> Page[PriceItem]:
         found = await self.store.model_prices()
-        ids = frozenset(own.by for one in found for own in one.own if own.by is not None)
-        names = await self.names(ids)
-        people: dict[str | None, PersonRef] = {
-            id_: PersonRef(id=id_, name=names.get(id_)) for id_ in ids}
+        people = await who_did((own.by for one in found for own in one.own), self.names)
         return Page(items=tuple(_item(one, people) for one in found), order="id")
 
 
@@ -199,7 +197,10 @@ def _became(id_: UUID, done: PriceOperation) -> PriceOperationItem:
         "revision": done.revision, "recorded_at": done.at})
 
 
-def prices_route(reads: DoorPrices, *, by_management: ByManagement) -> CollectionRoute[PriceItem]:
+def prices_route(
+    reads: DoorPrices, *, by_management: ByManagement,
+    callers: frozenset[CallerKind] = PEOPLE_ALONE,
+) -> CollectionRoute[PriceItem]:
     """Declare the read. `by_management` says who may manage settings; anybody else is answered as
     if there were none."""
 
@@ -210,7 +211,7 @@ def prices_route(reads: DoorPrices, *, by_management: ByManagement) -> Collectio
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="prices", stable_name="prices",
         summary="List what the models Nora used cost.", item_type=PriceItem,
-        callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        callers=callers, list_handler=_list,
         description="Each model that answered in a unit, and each that a price was set for, with "
         "its maker's list price, what was set here and since when; for whoever may manage "
         "settings, and nothing found for anybody else. A model that no unit used, but "
@@ -220,9 +221,11 @@ def prices_route(reads: DoorPrices, *, by_management: ByManagement) -> Collectio
 
 
 def price_operations_route(
-    reads: DoorPrices, *, by_management: ByManagement, fresh_proof: FreshProofCheck,
+    reads: DoorPrices, *, by_management: ByManagement,
+    fresh_proof: FreshProofCheck | None,
 ) -> OperationRoute:
-    """Declare both kinds beside people's on `POST /v1/management/operations`."""
+    """Declare both kinds beside people's on `POST /v1/management/operations`; without
+    `fresh_proof` they are the operator's."""
 
     def _answer(
         outcome: OperationOutcome, payload: PriceOperationItem | None = None,
@@ -237,7 +240,7 @@ def price_operations_route(
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[PriceOperationItem]:
-        body, person = request.payload, request.caller.person_id
+        body, person = request.payload, asker(request.caller)
         if not isinstance(body, (SetPriceOperation, UnsetPriceOperation)):
             raise TypeError("unexpected price payload")
         refused = await refused_to_manage(request.caller, by_management)
@@ -262,7 +265,7 @@ def price_operations_route(
         return _answer(OperationOutcome(item.outcome), item)
 
     async def _get(request: ReadRequest) -> Read[PriceOperationItem]:
-        person, item = request.caller.person_id, None
+        person, item = asker(request.caller), None
         try:
             asked = UUID(request.item_id or "")
         except ValueError:
@@ -277,8 +280,9 @@ def price_operations_route(
         (SET, SetPriceOperation), (UNSET, UnsetPriceOperation))
     return OperationRoute(
         contract=ContractName.MANAGEMENT, stable_name="price_operations",
-        callers=frozenset({CallerKind.PERSON}),
-        kinds=tuple(OperationKindSpec(kind, model, fresh_proof=True, refused_first=_refused_first)
-                    for kind, model in kinds),
+        callers=callers_by(fresh_proof),
+        kinds=tuple(OperationKindSpec(
+            kind, model, fresh_proof=fresh_proof is not None, refused_first=_refused_first)
+            for kind, model in kinds),
         result_type=PriceOperationItem, submit_handler=_submit, get_handler=_get,
         fresh_proof=fresh_proof)

@@ -49,7 +49,7 @@ ViewedRooms = Callable[[str], Awaitable[Sequence[ViewedRoom] | None]]
 
 
 @open_to_mcp("id", "name", "platform", "unit")
-class ReaderRoom(BaseModel):
+class ReaderRoomItem(BaseModel):
     """One shared room the caller may view. No private chat is among them."""
 
     id: str
@@ -60,7 +60,7 @@ class ReaderRoom(BaseModel):
 
 def reader_rooms_route(
     viewed: ViewedRooms, *, clock: Callable[[], datetime] = now_utc,
-) -> CollectionRoute[ReaderRoom]:
+) -> CollectionRoute[ReaderRoomItem]:
     """Declare the `graph` `rooms` collection for a signed-in person, and an MCP client."""
 
     def _answer(outcome: ReadOutcome, at: datetime, payload: Any = None) -> Read[Any]:
@@ -69,23 +69,23 @@ def reader_rooms_route(
                     scope=Scope(kind=ScopeKind.SELF), complete=told,
                     failed_sources=() if told else (_SOURCE,))
 
-    async def _rooms(request: ReadRequest) -> tuple[ReaderRoom, ...] | None:
+    async def _rooms(request: ReadRequest) -> tuple[ReaderRoomItem, ...] | None:
         try:
             found = await viewed(request.caller.require_person_id("the rooms of a reader"))
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may name a room
             log.error("rooms unavailable: %s", type(exc).__name__)
             return None
         return None if found is None else tuple(
-            ReaderRoom(id=room.id, name=room.name, platform=room.platform, unit=room.unit)
+            ReaderRoomItem(id=room.id, name=room.name, platform=room.platform, unit=room.unit)
             for room in found)
 
-    async def _list(request: ReadRequest) -> Read[Page[ReaderRoom]]:
+    async def _list(request: ReadRequest) -> Read[Page[ReaderRoomItem]]:
         at, rooms = clock(), await _rooms(request)
         if rooms is None:
             return _answer(ReadOutcome.UNAVAILABLE, at)
         return _answer(ReadOutcome.OK, at, Page(items=rooms, order="unit,platform,id"))
 
-    async def _get(request: ReadRequest) -> Read[ReaderRoom]:
+    async def _get(request: ReadRequest) -> Read[ReaderRoomItem]:
         at, rooms = clock(), await _rooms(request)
         if rooms is None:
             return _answer(ReadOutcome.UNAVAILABLE, at)
@@ -95,5 +95,5 @@ def reader_rooms_route(
     return CollectionRoute(
         contract=ContractName.GRAPH, collection="rooms", stable_name="reader_rooms",
         summary="List the shared rooms the caller may view, each with its unit.",
-        item_type=ReaderRoom, callers=PEOPLE_AND_MCP, list_handler=_list, item_handler=_get,
+        item_type=ReaderRoomItem, callers=PEOPLE_AND_MCP, list_handler=_list, item_handler=_get,
     )

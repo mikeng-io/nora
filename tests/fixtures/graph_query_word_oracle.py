@@ -15,8 +15,10 @@ _TALKS = sa.text("""
     SELECT text FROM graph_search
      WHERE unit = :unit AND table_name = 'graph_exchange' AND state = 'live'
        AND (CAST(:at AS timestamptz) IS NULL OR coalesce(occurred_at, asserted_at) <= :at)
-       AND (:every_room OR lineage_room <> '' AND lineage IN (
+       AND (:every_room OR origin_room IS NOT NULL AND lineage = '{}' OR
+            origin_room IS NOT NULL AND lineage_room <> '' AND lineage IN (
             jsonb_build_array(jsonb_build_array('message', NULL, lineage_room)),
+            jsonb_build_array(jsonb_build_array('message', 'said', lineage_room)),
             jsonb_build_object('row', jsonb_build_array(
                 jsonb_build_array('message', NULL, lineage_room)))))
      ORDER BY coalesce(occurred_at, asserted_at) DESC, graph_id LIMIT :newest
@@ -36,13 +38,13 @@ async def word_oracle(conn, query, scope, *, unit, at, slots, every_room=False):
     every = max(len(talks), 1)
     weights = {word: log(1 + (every - max(said[word], 1) + 0.5) / (max(said[word], 1) + 0.5))
                for word in _words(query)}
-    common = 0.25 * max((weight for word, weight in weights.items() if said[word]), default=0)
-    weights = {word: weight for word, weight in weights.items() if weight >= common}
+    rarest = max((weight for word, weight in weights.items() if said[word]), default=0)
+    weights = {word: weight for word, weight in weights.items() if weight >= 0.25 * rarest}
     usual = mean(len(talk.encode()) for talk in talks) if talks else None
     found = []
     for graph_id, text in rows:
         held = sum(weights.get(word, 0) for word in _words(text or ""))
-        if weights and held >= 0.5 * max(weights.values()):
+        if held and held >= 0.5 * rarest:
             length = len(text.encode()) / usual if usual else 1
             score = held * 2.2 / (1 + 1.2 * (0.25 + 0.75 * length))
             found.append((-round(score, 9), graph_id))

@@ -1586,7 +1586,7 @@
         "type": "null"
        }
       ],
-      "description": "Null where the host's file holds it."
+      "description": "Null where the operator gave it at the host or the host's file holds it."
      },
      "since": {
       "anyOf": [
@@ -2738,7 +2738,7 @@
         "type": "null"
        }
       ],
-      "description": "Null while it was never switched."
+      "description": "Null where it was done at the host, and while it was never switched."
      },
      "id": {
       "const": "gallery",
@@ -8103,7 +8103,7 @@
     "title": "PagePayload[ProofItem]",
     "type": "object"
    },
-   "PagePayload_ReaderRoom_": {
+   "PagePayload_ReaderRoomItem_": {
     "properties": {
      "complete": {
       "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
@@ -8113,7 +8113,7 @@
      },
      "items": {
       "items": {
-       "$ref": "#/components/schemas/ReaderRoom"
+       "$ref": "#/components/schemas/ReaderRoomItem"
       },
       "title": "Items",
       "type": "array",
@@ -8143,7 +8143,7 @@
      "order",
      "complete"
     ],
-    "title": "PagePayload[ReaderRoom]",
+    "title": "PagePayload[ReaderRoomItem]",
     "type": "object"
    },
    "PagePayload_RecordedHealthPart_": {
@@ -11124,7 +11124,7 @@
     "title": "ReadSourcePayload",
     "type": "object"
    },
-   "ReaderRoom": {
+   "ReaderRoomItem": {
     "description": "One shared room the caller may view. No private chat is among them.",
     "properties": {
      "id": {
@@ -11163,7 +11163,7 @@
      "platform",
      "unit"
     ],
-    "title": "ReaderRoom",
+    "title": "ReaderRoomItem",
     "type": "object"
    },
    "RecognitionItem": {
@@ -23402,7 +23402,7 @@
      "payload": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/ReaderRoom"
+        "$ref": "#/components/schemas/ReaderRoomItem"
        },
        {
         "type": "null"
@@ -23448,7 +23448,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[ReaderRoom]",
+    "title": "ReadEnvelope[ReaderRoomItem]",
     "type": "object"
    },
    "reader_rooms.list": {
@@ -23464,7 +23464,7 @@
      "payload": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/PagePayload_ReaderRoom_"
+        "$ref": "#/components/schemas/PagePayload_ReaderRoomItem_"
        },
        {
         "type": "null"
@@ -23510,7 +23510,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[PagePayload[ReaderRoom]]",
+    "title": "ReadEnvelope[PagePayload[ReaderRoomItem]]",
     "type": "object"
    },
    "references.list": {
@@ -30583,6 +30583,49 @@
      "forget"
     ],
     "x-nora-kind": "operation",
+    "x-nora-kind-callers": {
+     "approval": [
+      "person"
+     ],
+     "dispute": [
+      "mcp",
+      "person"
+     ],
+     "forget": [
+      "person"
+     ],
+     "message": [
+      "person"
+     ],
+     "name_own_face": [
+      "person"
+     ],
+     "pick": [
+      "person"
+     ],
+     "refuse_name": [
+      "person"
+     ],
+     "remove_place": [
+      "mcp",
+      "person"
+     ],
+     "remove_reference": [
+      "person"
+     ],
+     "rename_place": [
+      "mcp",
+      "person"
+     ],
+     "save_place": [
+      "mcp",
+      "person"
+     ],
+     "stop": [
+      "mcp",
+      "person"
+     ]
+    },
     "x-nora-mcp": [
      "dispute",
      "stop",
@@ -35965,6 +36008,41 @@
     "x-nora-contract": "music",
     "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
+    "x-nora-kind-callers": {
+     "add": [
+      "mcp",
+      "person"
+     ],
+     "go_past": [
+      "mcp",
+      "person"
+     ],
+     "pause": [
+      "mcp",
+      "person"
+     ],
+     "play_on": [
+      "person"
+     ],
+     "put_next": [
+      "mcp",
+      "person"
+     ],
+     "remove": [
+      "mcp",
+      "person"
+     ],
+     "report": [
+      "person"
+     ],
+     "resume": [
+      "mcp",
+      "person"
+     ],
+     "stop_on": [
+      "person"
+     ]
+    },
     "x-nora-mcp": [
      "add",
      "go_past",
