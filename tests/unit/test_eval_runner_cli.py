@@ -142,7 +142,7 @@ def test_live_plan_names_the_route_models(inputs_for):
     text = text.replace('comprehension_text_model = ""',
                         'comprehension_text_model = "generated-comprehension"')
     text = text.replace(
-        '[media.describe.image]\nenabled = true\nmodel = "nora-media"',
+        '[media.describe.image]\nenabled = true\nmodel = "your-media-model-id"',
         '[media.describe.image]\nenabled = true\nmodel = "generated-describer"')
     inputs.config.write_text(text)
     assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 0
@@ -151,7 +151,7 @@ def test_live_plan_names_the_route_models(inputs_for):
         "models": [
             "generated-comprehension", "generated-describer", "generated-routed-judge",
             "generated-subject",
-            "nora-gate", "nora-judge", "nora-media", "ollamacloud/deepseek-v4-flash:0731",
+            "your-judge-model-id", "your-media-model-id",
         ],
     }
 
@@ -170,7 +170,7 @@ def test_live_plan_refuses_two_upstreams(inputs_for, capsys):
 def test_live_plan_refuses_direct_provider_media(inputs_for, capsys):
     inputs = inputs_for(declared_case("a"))
     inputs.config.write_text(inputs.config.read_text().replace(
-        '[media.describe.video]\nenabled = true\nmodel = "nora-media"',
+        '[media.describe.video]\nenabled = true\nmodel = "your-media-model-id"',
         '[media.describe.video]\nenabled = true\nmodel = "v"\nprovider = "m"',
     ) + '\n[providers.m]\nbase_url = "http://127.0.0.1:1/v1"\napi_key_env = "K"\n')
     assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 2

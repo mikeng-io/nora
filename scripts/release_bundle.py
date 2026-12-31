@@ -84,6 +84,8 @@ _LOCAL_ROOTS = ('nora', 'deploy')
 
 UPSTREAM, UPSTREAM_REGISTRY = 'mikeng-io/nora', 'ghcr.io/mikeng-io/nora-'
 REGISTRY = os.environ.get('NORA_IMAGE_REGISTRY') or UPSTREAM_REGISTRY  # a fork sets its own
+# The streets upstream's portal map draws (west,south,east,north); NORA_BASEMAP_BBOX names others.
+UPSTREAM_BASEMAP_BBOX = '113.80,22.12,114.52,22.60'
 AMD64, ARM64 = 'linux/amd64', 'linux/arm64'
 TAG = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 VERSION = re.compile(TAG.pattern + r'(?:-([1-9][0-9]*)-g([0-9a-f]{7,40}))?')
@@ -630,6 +632,10 @@ def publish_image(args, commit: str, previous: dict) -> None:
                          '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}']
             elif name.endswith('-bridge'):
                 extra = ['--build-arg', f'NORA_VERSION={args.version}']
+            elif name == 'portal':
+                box = os.environ.get('NORA_BASEMAP_BBOX') or (
+                    UPSTREAM_BASEMAP_BBOX if args.repo == UPSTREAM else '')
+                extra = ['--build-arg', f'BASEMAP_BBOX={box}']
             for filename in external:
                 (root / context / filename).write_bytes((Path(context) / filename).read_bytes())
             metadata = args.directory.resolve() / f'{name}.metadata.json'
