@@ -24,6 +24,8 @@ class MemberScope:
     known: Mapping[str, str] = field(default_factory=dict)
     #: Keys of the shared rooms they may view now, which may be named. It opens no record.
     viewed: frozenset[str] = frozenset()
+    #: Whether what is read leaves Nora, to a model somebody else runs.
+    outside: bool = False
 
 
 def shared_room(

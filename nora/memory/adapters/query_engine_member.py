@@ -54,7 +54,12 @@ from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
 from nora.memory.domain.member_scope import MemberScope, room_refs
-from nora.memory.domain.page_limits import on_a_page, told_as_account, told_beside_a_picture
+from nora.memory.domain.page_limits import (
+    may_leave,
+    on_a_page,
+    told_as_account,
+    told_beside_a_picture,
+)
 from nora.memory.domain.query_engine import (
     LINKS_UNREAD,
     DeedAccount,
@@ -106,7 +111,8 @@ class PageAccess(Protocol):
 
 
 async def member_scope(
-    viewer_access: MemberAccess, pages: PageAccess, unit: str, viewer: str,
+    viewer_access: MemberAccess, pages: PageAccess, unit: str, viewer: str, *,
+    outside: bool = False,
 ) -> tuple[MemberScope, MemberScopeSnapshot]:
     """Mint the member's scope in `unit` before any snapshot opens; what is unread of it makes it
     unavailable. The answer of managed access is asked first: whoever compares it afterwards then
@@ -122,10 +128,12 @@ async def member_scope(
     except Exception as exc:
         raise RetrievalUnavailableError("member_access_unavailable") from exc
     clearance = await pages.of_oneself(unit, viewer)
+    if outside:
+        clearance = clearance.for_outside()
     known = {ref: key for ref, key in keys.items() if ref not in private}
     return MemberScope(
         unit=unit, viewer_ids=frozenset((viewer, *presented[0])), clearance=clearance,
-        known=MappingProxyType(known),
+        known=MappingProxyType(known), outside=outside,
         viewed=frozenset(
             key for (platform, ref), owner in snapshot.room_units.items()
             if owner == unit and (key := known.get(room_key(platform, ref))) is not None),
@@ -262,11 +270,13 @@ class _MemberSession(SqlGraphRead):
 
     def _on_page(self, source: str, image: Mapping[str, Any]) -> bool:
         if self._accounts and (source == "graph_deed" or image.get("part") == SKILL_PART):
-            return told_as_account(source, image)
+            return told_as_account(source, image) and not (
+                self.scope.outside and image.get("exposure") == "location")
         if self._sightings and source == "claim":
             return told_beside_a_picture(image)
         return on_a_page(source, image, viewer_ids=self.scope.viewer_ids,
-                         private=self.scope.clearance.here)
+                         private=self.scope.clearance.here) and (
+                             not self.scope.outside or may_leave(source, image))
 
     def _cleared(self, source: str, image: Mapping[str, Any], record: str | None) -> bool:
         clearance, lineage = self.scope.clearance, image.get("lineage")
@@ -328,7 +338,9 @@ class _MemberSession(SqlGraphRead):
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]:
         """The accounts of deeds that served `intentions`, newest first; the deed rows
-        themselves never leave this read."""
+        themselves never leave this read, and to an MCP client there are none."""
+        if self.scope.outside:
+            return GraphReadResult("ok")
         cap = min(self._budget.candidates, self._budget.rows)
         try:
             async with asyncio.timeout_at(self._deadline):
@@ -354,7 +366,9 @@ class _MemberSession(SqlGraphRead):
         self, posts: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, tuple[str, ...]]]:
         """Of each of `posts` the member may see, the ids of the people its live sightings name;
-        the sighting rows themselves never leave this read."""
+        the sighting rows themselves never leave this read, and an MCP client is told of none."""
+        if self.scope.outside:
+            return GraphReadResult("ok")
         opened = await self.open_rows(posts, projection="structure")
         if opened.status != "ok":
             return GraphReadResult("unavailable", cause=opened.cause or "posts_unread")
@@ -374,7 +388,10 @@ class _MemberSession(SqlGraphRead):
         self, intentions: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, str]]:
         """Of the intentions the member may see: (id, the person whose request the revision
-        answers), whether or not they may see the request."""
+        answers), whether or not they may see the request. It may be one of a private chat, so an
+        MCP client is told of nobody."""
+        if self.scope.outside:
+            return GraphReadResult("ok")
         opened = await self.open_rows(intentions, projection="structure")
         if opened.status == "unavailable":
             return GraphReadResult("unavailable", cause=opened.cause)

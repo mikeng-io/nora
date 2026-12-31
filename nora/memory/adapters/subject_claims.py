@@ -92,22 +92,22 @@ class SqlSubjectClaims:
 
     async def can_act(
         self, *, kind: MemoryOperationKind, actor: str, unit: str, claim_id: str,
-        viewer_rooms: Collection[tuple[str, str]],
+        viewer_rooms: Collection[tuple[str, str]], outside: bool = False,
     ) -> bool:
         """Whether `actor` may dispute or forget this claim now: `actionable_claims`, and what
         the read may show them. Answers no content."""
         return bool(await self.read(
             unit=unit, viewer=actor, viewer_rooms=viewer_rooms,
-            acting=_Acting(kind, claim_id),
+            acting=_Acting(kind, claim_id), outside=outside,
         ))
 
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
-        acting: _Acting | None = None, newest: int | None = None,
+        acting: _Acting | None = None, newest: int | None = None, outside: bool = False,
     ) -> tuple[dict[str, Any], ...]:
-        """What `viewer` may read of the claims about them, oldest first; with `newest`, the
-        newest of them alone, so nothing is asked about the evidence of the others. A room is
-        named, and what was said there quoted, only where it is one of `viewer_rooms`."""
+        """What `viewer` may read of the claims about them, oldest first, or the `newest` alone. A
+        room is named, and what was said there quoted, only where it is one of `viewer_rooms`;
+        `outside` leaves out what may not leave Nora."""
         # design/cognition/claims.md «Disputes, deletion and decay» gives the subject this read.
         # `acting` is `can_act`'s alone: this select is the one pinned claims read.
         rows = (
@@ -115,6 +115,9 @@ class SqlSubjectClaims:
             else actionable_claims(acting.kind, viewer)
         )
         clearance = await self._access.of_oneself(unit, viewer)
+        exposures = SHOWN_EXPOSURES
+        if outside:
+            clearance, exposures = clearance.for_outside(), ("external",)
         if clearance.before.lines_unread:  # Any message that is cited here may be a closed one.
             raise RetrievalUnavailableError("access_view_unavailable")
         # What the operator only dated was still told when it was told.
@@ -129,6 +132,7 @@ class SqlSubjectClaims:
                 CLAIM.c.title, CLAIM.c.summary, CLAIM.c.attribute, CLAIM.c.value,
             ).select_from(rows.source).where(
                 CLAIM.c.unit == unit, rows.allowed, _within(clearance),
+                CLAIM.c.exposure.in_(exposures),
                 *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
             ).order_by(told, CLAIM.c.id))).mappings().all()
         # Asked with the connection given back: the answer takes one of its own from this pool.
@@ -139,7 +143,7 @@ class SqlSubjectClaims:
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             links = await _links(conn, unit, [claim["id"] for claim in visible], clearance,
-                                 EDGE.c.type == HANGS_BY, EDGE.c.exposure.in_(SHOWN_EXPOSURES))
+                                 EDGE.c.type == HANGS_BY, EDGE.c.exposure.in_(exposures))
             under = await _under(conn, unit, visible, links)
             # A matter is as new as what was last said in it, so it is never cut off its parts.
             said = {claim["id"]: claim["asserted_at"] for claim in visible}

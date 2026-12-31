@@ -51,7 +51,7 @@ DROPPED_TABLES = {Site(
     JOURNEY_ROWS: {"trigger"},
     # What kind each room is was told from its messages; Clearance goes by who is in it.
     Site("nora.memory.adapters.subject_claims", "SqlSubjectClaims.read",
-         "d96e1ce790e37cd8661a"): {"messages"}}
+         "c89ccdede8efc3e21d1f"): {"messages"}}
 CHECKPOINT_COMMENT = Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db")
 CHECKPOINT_COMMENT_PREDECESSOR = "db157d71c27aa98eef55"
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")

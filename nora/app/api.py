@@ -10,6 +10,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.agent.egress import mask_coordinates
 from nora.agent.own_pages import OwnClearances
 from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
@@ -55,13 +56,14 @@ from nora.conversation import (
     notified_device_operations_route,
     notified_devices_route,
     pick_operations_route,
+    reader_rooms_route,
 )
 from nora.documents import (
     DocumentChangeAudience,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.api import SESSION_COOKIE_NAME, ByCaller, Caller, CallerKind
 from nora.domain.authentication import App, ClientClass
 from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
@@ -90,6 +92,7 @@ from nora.memory import (
     LearnedSkillReads,
     MemoryOperations,
     OfferReads,
+    OutsideGraph,
     SubjectClaimsRead,
     ThreadStopping,
     claims_route,
@@ -128,6 +131,7 @@ from nora.people import (
     StatementRecord,
     accounts_route,
     app_sign_in_steps,
+    client_used,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -146,6 +150,7 @@ from nora.people import (
     sign_in_routes,
     sign_in_steps,
     unavailable_sign_in_steps,
+    viewed_rooms,
     viewer_scopes,
 )
 from nora.web.v1 import (
@@ -162,7 +167,7 @@ from nora.web.v1 import (
     build_service_door,
 )
 from nora.web.v1.changes import Clock
-from nora.web.v1.operations import FreshProofCheck
+from nora.web.v1.operations import FreshProofCheck, opened_to_mcp
 from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.api")
@@ -206,11 +211,11 @@ def build_private_door(
 def grantable_kinds(operations: Sequence[OperationRoute]) -> dict[ClientClass, frozenset[str]]:
     """The kinds a person may grant to each class of client: those that name its caller and need no
     fresh proof, which no client can give. So an MCP client is granted none that is not opened."""
-    callers = {ClientClass.COMMAND_LINE: CallerKind.PERSON, ClientClass.MCP: CallerKind.MCP}
     return {client: frozenset(
-        f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds
-        if caller in (spec.callers or route.callers) and not spec.fresh_proof)
-        for client, caller in callers.items()}
+        f"{route.contract.value}.{spec.kind}" for route in found for spec in route.kinds
+        if CallerKind.PERSON in (spec.callers or route.callers) and not spec.fresh_proof)
+        for client, found in ((ClientClass.COMMAND_LINE, operations),
+                              (ClientClass.MCP, opened_to_mcp(operations)))}
 
 
 def build_public_door(
@@ -299,7 +304,7 @@ def build_public_door(
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
         changes=changes, identities=identities, reports=reports, replaced=replaced.end,
-        line=line,
+        line=line, mask=mask_coordinates, record_use=client_used,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -465,6 +470,10 @@ def public_routes(
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features, settings=settings,
         usage=usage, prices=prices, connections=connections, steps=steps, registry=registry)
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(reader_rooms_route(functools.partial(
+            viewed_rooms, bindings=bindings, topology=topology, authority=authority,
+            room_label=room_label)))
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
@@ -541,8 +550,9 @@ def _member_graph_routes(
                                           place_ids=place_ids, offers=offers),
                         holdings_route)]
     if herself is not None:
-        routes += herself_routes(herself, LearnedSkillReads(
-            graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+        routes += herself_routes(herself, ByCaller(*(LearnedSkillReads(
+            graph=held, bindings=bindings, viewer_access=access, screen=screen).shown
+            for held in (graph, OutsideGraph(graph)))))
     if offers is not None:
         routes.append(offers_route(offers))
     return routes

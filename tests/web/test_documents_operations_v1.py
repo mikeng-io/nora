@@ -40,6 +40,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.web.document_readers import managed_readers
+from tests.web.outside_door import LAT, LNG, OF_A_POINT, WHERE, Outside, outside
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 EXPIRES = NOW + timedelta(hours=24)
@@ -766,3 +767,70 @@ async def test_publish_and_revise_answer_unsupported_and_store_nothing(
         f"/v1/files/operations/{recorded_id}", headers=HEADERS_A,
     )).json()
     assert kept["outcome"] == "ok" and kept["payload"]["kind"] == "archive"
+
+
+CHAT = ("portal", "alice")
+MAP = {"version": 1, "root": {"type": "Page", "props": {"title": "Trip"}, "children": [
+    {"type": "Map", "props": {"places": [{"name": "Pier", "lat": LAT, "lng": LNG}],
+                              "route": [[LAT, LNG]]}},
+    {"type": "Markdown", "props": {"text": f"Meet at {WHERE}"}}]}}
+
+
+async def _asked_outside(
+    aiohttp_client: Any, *kinds: str,
+) -> tuple[Outside, Any, dict[str, UUID]]:
+    """An MCP client of Alice's, with a document of each kind of place."""
+    _, store, bindings, _, _, authority, _ = await _setup_world()
+    topology = FakeTopologySource(
+        rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)}, units={UNIT.id})
+    readers = managed_readers((ROOM_A, ROOM_B), bindings=bindings, topology=topology,
+                              authority=authority, unit=UNIT.id)
+    common: Any = {"documents": store, "document_readers": readers, "topology": topology,
+                   "authority": authority}
+    made = {}
+    for name, (room, of) in {"shared": (ROOM_A, "alice"), "other": (ROOM_B, "bob"),
+                             "chat": (CHAT, "alice")}.items():
+        made[name] = uuid4()
+        await store.create(document_id=made[name], platform=room[0], conversation_id=room[1],
+                           created_by=of, revision=_rev(f"Title {name}", spec=MAP))
+    door = await outside(
+        aiohttp_client, "alice", kinds=kinds, operations=public_operations(**common),
+        routes=public_routes(bindings=bindings, sessions=FakeSessionAuthority(), **common))
+    return door, store, made
+
+
+async def test_an_mcp_client_reads_the_documents_of_shared_rooms_without_their_coordinates(
+    aiohttp_client: Any,
+) -> None:
+    client, _, made = await _asked_outside(aiohttp_client)
+    assert [item["title"] for item in await client.items("/v1/files/documents")] == [
+        "Title shared"]
+    for path in (f"/v1/files/documents/{made['shared']}",
+                 f"/v1/files/documents/{made['shared']}/revisions/1"):
+        _, body = await client.get(path)
+        whole = json.dumps(body)
+        assert "Pier" in whole and "Meet at" in whole, path
+        for word in (*OF_A_POINT, '"lat"', '"route"'):
+            assert word not in whole, (path, word)
+    for name in ("chat", "other"):
+        for path in ("", "/revisions", "/revisions/1"):
+            _, body = await client.get(f"/v1/files/documents/{made[name]}{path}")
+            assert (body["outcome"], body["payload"]) == ("nothing_found", None), (name, path)
+
+
+async def test_an_mcp_client_changes_only_a_document_it_reads_and_by_a_kind_it_was_granted(
+    aiohttp_client: Any,
+) -> None:
+    client, store, made = await _asked_outside(aiohttp_client, "files.archive")
+    for name in ("chat", "other"):
+        _, body = await client.submit("files", "archive", subject=str(made[name]),
+                                      observed_revision=1)
+        assert body["outcome"] == "rejected", (name, body)
+        assert (await store.get(document_id=made[name])).summary.state == "active"
+    status, body = await client.submit("files", "delete", subject=str(made["shared"]),
+                                        observed_revision=1)
+    assert (status, body) == (404, {"error": "not_found"})
+    _, body = await client.submit("files", "archive", subject=str(made["shared"]),
+                                        observed_revision=1)
+    assert body["outcome"] == "complete", body
+    assert (await store.get(document_id=made["shared"])).summary.state == "archived"

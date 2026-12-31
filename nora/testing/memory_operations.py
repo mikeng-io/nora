@@ -86,7 +86,7 @@ class FakeMemoryOperations:
 
     async def can_act(
         self, *, kind: str, actor: str, unit: str, claim_id: str,
-        viewer_rooms: Collection[tuple[str, str]],
+        viewer_rooms: Collection[tuple[str, str]], outside: bool = False,
     ) -> bool:
         claim = self.claims.get((unit, claim_id))
         if claim is not None and claim.rooms is not None and not claim.rooms <= set(viewer_rooms):

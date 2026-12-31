@@ -6,6 +6,7 @@ session (docs/design/api/callers.md, «Client sign-in», «Apps»).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -13,8 +14,8 @@ from types import MappingProxyType
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from nora.domain.api import Caller, CallerKind, MissingProof
-from nora.domain.audit_log import happened
+from nora.domain.api import Caller, CallerKind, MissingProof, OperationOutcome
+from nora.domain.audit_log import Status, happened
 from nora.domain.authentication import (
     App,
     Approval,
@@ -41,7 +42,7 @@ from nora.people.app.authentication import (
     live_client_sign_ins,
     person_caller,
 )
-from nora.people.domain.audit_kinds import CLIENT_APPROVED
+from nora.people.domain.audit_kinds import CLIENT_APPROVED, CLIENT_USED
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
 # Hydra prefixes its access tokens; a Kratos session token never carries this prefix.
@@ -51,6 +52,12 @@ CODE_GRANT = "authorization_code"
 _RENEWAL_GRANT = "refresh_token"
 # Where MCP lets a client be sent back to without `https`: the person's own machine.
 _OWN_MACHINE = frozenset({"localhost", "127.0.0.1", "::1"})
+# An address a client may be sent back to: a host of letters, digits, points and hyphens (or the
+# machine's own IPv6 address), a port, and a path and query with nothing that one reader of an
+# address takes otherwise than another. No name before the host, no `;`, no wildcard, no fragment.
+_WAY_BACK = re.compile(
+    r"https?://(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[::1\])(?::[0-9]{1,5})?"
+    r"(?:/[A-Za-z0-9/._~%+-]*)?(?:\?[A-Za-z0-9/._~%+=&:-]*)?", re.IGNORECASE)
 # How long Hydra lets an access token live where its client says nothing.
 ISSUER_TOKEN_LIFETIME = timedelta(hours=1)
 # The longest a token may live from issue to expiry.
@@ -173,14 +180,14 @@ async def answer_login(caller: Caller, *, challenge: str, issuer: Issuer) -> Han
 def return_host(address: str) -> str | None:
     """The host, with its port, of one exact address a client may be sent back to: `https`, or
     `http` on the person's own machine. None for any other, and for one a reader could mistake."""
-    if not address.isascii() or not address.isprintable() or set(address) & set("*\\ #"):
+    if _WAY_BACK.fullmatch(address) is None:
         return None
     try:
         parsed = urlsplit(address)
         host, _ = parsed.hostname, parsed.port
     except ValueError:
         return None
-    if not host or "@" in parsed.netloc:
+    if not host:
         return None
     if parsed.scheme != "https" and not (parsed.scheme == "http" and host in _OWN_MACHINE):
         return None
@@ -292,6 +299,27 @@ def _approved(person: str, client_id: str, outcome: Outcome) -> None:
              status="success" if done else "unknown", reason=None if done else "unconfirmed")
 
 
+#: How each end of an operation is entered, with the reason of one that did not succeed.
+_ENDED: Mapping[OperationOutcome, tuple[Status, str | None]] = MappingProxyType({
+    OperationOutcome.COMPLETE: ("success", None),
+    OperationOutcome.PENDING: ("success", None),
+    OperationOutcome.DENIED: ("failure", "denied"),
+    OperationOutcome.REJECTED: ("failure", "refused"),
+    OperationOutcome.UNSUPPORTED: ("failure", "refused"),
+    OperationOutcome.INCOMPLETE: ("unknown", "unfinished"),
+    OperationOutcome.UNCERTAIN: ("unknown", "unconfirmed"),
+    OperationOutcome.UNAVAILABLE: ("failure", "unavailable"),
+})
+
+
+def client_used(caller: Caller, kind: str, outcome: OperationOutcome) -> None:
+    """Enter in the audit log what an MCP client did for the person who allowed it, and through
+    which client sign-in, so that one somebody was tricked into leaves a trace of its use."""
+    status, reason = _ENDED[outcome]
+    happened(CLIENT_USED, actor="person", person=caller.person_id, target=kind, status=status,
+             reason=reason, through=caller.client_sign_in_id)
+
+
 async def decide_consent(
     caller: Caller, *, challenge: str, client_id: str, approve: bool, issuer: Issuer,
     audience: str, missing_step: Callable[[Caller], Awaitable[MissingProof | None]],
@@ -325,6 +353,13 @@ async def decide_consent(
     # caller's own session to be live still.
     if (missing := await missing_step(caller)) is not None:
         return HandOff(denied("fresh-proof-required"), missing=missing)
+    if audience not in found.asked.registered_for:
+        # An MCP client registers itself and knows no audience, and the issuer renews a token only
+        # for one its client is registered for.
+        registered = await issuer.register_for(
+            client_id=client_id, audience=(*found.asked.registered_for, audience))
+        if registered.status is not OutcomeStatus.COMPLETE:
+            return HandOff(registered)
     outcome, target = await issuer.accept_consent(
         challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
         audience=(audience,), approved_with=caller.session_id,

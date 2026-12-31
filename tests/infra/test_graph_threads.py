@@ -28,7 +28,14 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, INTENTION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
-from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
+from nora.memory import (
+    ActAuthority,
+    ActEnvelope,
+    OutsideGraph,
+    act_pass,
+    record_pass_handoff_note,
+    settle_pass,
+)
 from nora.memory.adapters import query_engine_member
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.app.threads import THREAD_BUDGET, ThreadReads
@@ -80,8 +87,8 @@ class _Graph:
             viewer_access=self.ask,
         )
         opened = self.engine.open_member
-        self.engine.open_member = lambda unit, viewer, time, budget: opened(
-            unit, viewer, time, replace(budget, seconds=seconds))
+        self.engine.open_member = lambda unit, viewer, time, budget, **how: opened(
+            unit, viewer, time, replace(budget, seconds=seconds), **how)
 
     async def ask(self, viewer: str) -> Any:
         self.calls += 1
@@ -367,6 +374,24 @@ async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenari
     raw = _dump(await reads.get_thread(A, thread_id=thread.id), detail=True)
     for never in (NOTE, keys["plan"], "handoff", ROOM, DM_A):
         assert never not in raw
+
+
+async def test_an_mcp_client_is_told_of_no_deed_and_of_nothing_that_has_ended(world, scenario):
+    keys = await _shared(world)
+    await _private(world, keys["revised"])
+    graph = _Graph(scenario)
+    address = thread_address(UNIT, keys["revised"])
+    for viewer in (A, B):  # The private chat is B's own.
+        outside = _reads(graph, engine=OutsideGraph(graph.engine))
+        thread = (await outside.get_thread(viewer, thread_id=address)).payload
+        assert thread.text == "Plan the dinner for four"
+        assert thread.happened == () and thread.changed_by is None
+        assert [step.text for step in thread.next] == ["Book a table"]
+        assert [row.id for row in thread.rests_on] == [keys["situation"]]
+        listed = await outside.list_threads(viewer, unit=UNIT)
+        assert [t.id for t in listed.payload.items] == [address]
+        own = (await _reads(graph).get_thread(viewer, thread_id=address)).payload
+        assert len(own.happened) >= 2
 
 
 async def test_an_earlier_revision_reaches_the_same_thread(world, scenario):

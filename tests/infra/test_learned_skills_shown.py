@@ -23,7 +23,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.schema import MESSAGES, TAG_TRACE
-from nora.memory import LearnedSkillReads
+from nora.memory import LearnedSkillReads, OutsideGraph
 from nora.memory.adapters.lesson_tally import resting_verdict_paths
 from nora.memory.adapters.skill_reads import loaded_answers
 from nora.memory.app.admission import Stored
@@ -68,11 +68,12 @@ class _Told:
         bindings, access = managed_member_access(scenario.persons, policy=policy)
         self.views: Any = access._authority
         self.access = access
+        self.bindings = bindings
+        self.graph = graph_query_engine(
+            scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
+            viewer_access=self.ask)
         self.reads = LearnedSkillReads(
-            graph=graph_query_engine(
-                scenario.engine, access,
-                LineagePolicy.from_policy(policy, access=access),
-                viewer_access=self.ask),
+            graph=self.graph,
             bindings=bindings, viewer_access=self.ask, screen=lambda text: None,
             clock=lambda: LATER)
 
@@ -319,3 +320,22 @@ async def test_access_that_ended_while_reading_or_cannot_be_told_is_unavailable(
     assert (await told.read(PERSON)).outcome is ReadOutcome.UNAVAILABLE
     told.scopes[PERSON] = check_unavailable("generated")
     assert (await told.read(PERSON)).outcome is ReadOutcome.UNAVAILABLE
+
+
+@pytest.mark.parametrize(("room", "viewer", "leaves"), [(ROOM, PERSON, True), (DM, OTHER, False)])
+async def test_a_skill_learned_in_private_is_not_told_to_an_mcp_client(
+    scenario, checker, told, room, viewer, leaves,
+):
+    if room == ROOM:
+        citations = await three_deeds(scenario)
+    else:
+        await teaching(scenario, room=DM)
+        citations = (await achieved_deed(scenario, "dm", room=DM), "teaching")
+    await _learned(scenario, checker, citations)
+    if room == DM:
+        await _in_private(scenario)
+    assert await told.names(viewer) == ["rain-report"], "the person is told"
+    told.reads = LearnedSkillReads(
+        graph=OutsideGraph(told.graph), bindings=told.bindings, viewer_access=told.ask,
+        screen=lambda text: None, clock=lambda: LATER)
+    assert await told.names(viewer) == (["rain-report"] if leaves else [])

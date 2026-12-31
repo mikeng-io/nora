@@ -151,7 +151,7 @@ def test_two_bridges_join_both_doors_in_any_order() -> None:
 
         health = whole["paths"]["/v1/system/health"]["get"]
         assert set(health["x-nora-servers"]) == set(parts)
-        assert health["x-nora-callers"] == ["operator", "person", "service"]
+        assert health["x-nora-callers"] == ["mcp", "operator", "person", "service"]
         assert whole["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] == {
             "second": ["vote"]}
         assert sorted(str(form) for form in health["responses"]["200"]["content"][

@@ -19,6 +19,16 @@ class OwnClearances(Protocol):
         ...
 
 
+def for_outside(clearances: OwnClearances) -> OwnClearances:
+    """`clearances` for an MCP client of the person: what of each may leave Nora."""
+    async def _narrowed(person: str, unit: str | None = None) -> Mapping[str, Clearance]:
+        found = await clearances(person, unit)
+        narrow = {one: clearance.for_outside() for one, clearance in found.items()}
+        return {one: clearance for one, clearance in narrow.items() if clearance.rooms}
+
+    return _narrowed
+
+
 class OwnPages:
     """Satisfies `OwnClearances`, asked anew at every call."""
 

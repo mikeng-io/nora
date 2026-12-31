@@ -177,6 +177,7 @@ class ConsentRequest:
     # Whether this request says anything of an address to be sent back to, or may hide one.
     names_return: bool = False
     resources: tuple[str, ...] = ()  # the servers it names, as RFC 8707 has it
+    registered_for: tuple[str, ...] = ()  # the audiences the client's own registration holds
 
 
 @dataclass(frozen=True)

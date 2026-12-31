@@ -13,7 +13,7 @@ import re
 import socket
 import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -40,6 +40,7 @@ from .envelope import (
     serialize_read_envelope,
     unavailable_envelope,
 )
+from .outside import OPENED, Mask, leaves_nothing_behind
 from .routes import STABLE_NAME_RE, RecordRead, TraceId
 from .uploads import BlobUpload, make_upload_view, upload_path_entry
 
@@ -293,6 +294,7 @@ def add_blob_paths(
                 "x-nora-callers": sorted(caller.value for caller in blob.callers),
                 "x-nora-kind": "blob",
                 "x-nora-outcomes": list(READ_OUTCOMES),
+                **({OPENED: True} if CallerKind.MCP in blob.callers else {}),
                 "parameters": [
                     {"name": "key", "in": "path", "required": True, "schema": {"type": "string"}},
                     {
@@ -412,6 +414,7 @@ def _make_blob_view(
     caller_key: str,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
     """Build the aiohttp GET handler for one declared blob route."""
 
@@ -431,6 +434,10 @@ def _make_blob_view(
                     or payload.media_type not in route.media_types
                 ):
                     raise TypeError("blob handler returned an undeclared payload or media type")
+                if caller.outside and not await leaves_nothing_behind(
+                        payload.media_type, payload.content, mask):
+                    read = replace(read, outcome=ReadOutcome.NOTHING_FOUND, payload=None)
+            if read.outcome is ReadOutcome.OK and isinstance(payload := read.payload, BlobPayload):
                 content = payload.content
                 ended = functools.partial(record, route.contract.value, "blobs")
                 etag = f'"{content.sha256}"'
@@ -487,13 +494,15 @@ def register_blob_routes(
     record: RecordRead,
     trace_id: TraceId,
     *,
+    mask: Mask,
     portal_origin: str | None = None,
 ) -> None:
     """Register the handlers of all declared blob routes; stopping `app` ends what they do."""
     sending = _Sending()
     app.on_shutdown.append(sending.end)
     for blob in tuple(blobs):
-        view = _make_blob_view(blob, caller_key=caller_key, record=record, trace_id=trace_id)
+        view = _make_blob_view(
+            blob, caller_key=caller_key, record=record, trace_id=trace_id, mask=mask)
         app.router.add_get(blob.path, functools.partial(sending.run, handle=view),
                            allow_head=False)
         if blob.upload is not None:

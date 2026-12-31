@@ -13,7 +13,8 @@ from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
-    CallerKind,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     Page,
     Read,
@@ -43,6 +44,7 @@ from nora.memory.app.api_reads import (
     TextScreen,
     now_utc,
 )
+from nora.memory.app.member_reads import OutsideGraph
 from nora.memory.app.offers import OfferReads
 from nora.memory.app.thread_owed import ShownOwed
 from nora.memory.app.threads import (
@@ -63,7 +65,7 @@ from nora.memory.app.threads import (
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph_operations import Sort
 from nora.memory.domain.threads import parse_address
-from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 log = logging.getLogger("nora.memory.threads_api")
 
@@ -77,6 +79,7 @@ THREADS_DESCRIPTION = (
 )
 
 
+@open_to_mcp("room", "since", "until")
 class ThreadListParams(ClaimListParams):
     """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims, one of
     its rooms by the id `management` `rooms` gives it, and the span of time an event lies in."""
@@ -96,6 +99,9 @@ class ThreadListParams(ClaimListParams):
         return self
 
 
+@open_to_mcp(
+    "id", "form", "by_nora", "room", "text", "title", "summary", "at", "by", "part", "reasoning",
+    "state", "items_since", "attached")
 class ThreadRow(BaseModel):
     """Something a thread comes from: what was said or sent, or what Nora believes, with who and
     when. A stretch of talk is given as its single messages."""
@@ -123,6 +129,7 @@ class ThreadRow(BaseModel):
         "What a message was sent with, or what a `media` row is."))
 
 
+@open_to_mcp("id", "text", "people", "next_delivery_at", "thread")
 class ThreadNext(BaseModel):
     """An open intention that serves the thread: what comes next."""
 
@@ -134,6 +141,8 @@ class ThreadNext(BaseModel):
         "The thread it is by itself, where it can be read and stopped; null when it has none."))
 
 
+@open_to_mcp(
+    "id", "thread", "text", "title", "summary", "sort", "people", "at", "earlier")
 class ThreadPart(BaseModel):
     """An open matter that hangs under this one, such as who is coming to a dinner. The newest
     is first."""
@@ -177,6 +186,7 @@ class PlacePoint(BaseModel):
     lng: float
 
 
+@open_to_mcp("name", "words")
 class ThreadPlace(BaseModel):
     """A place of an event, by the name it was given."""
 
@@ -192,6 +202,8 @@ class ThreadPlace(BaseModel):
         "that no map would know."))
 
 
+@open_to_mcp(
+    "since", "until", "date", "part_of_day", "places", "created_by", "due", "overdue")
 class ThreadEvent(BaseModel):
     """When and where it takes place, only as Nora was told: what nobody said is null. It has
     `since`, or `date` when no hour is known, or neither when only the place is. `until` beside
@@ -210,6 +222,7 @@ class ThreadEvent(BaseModel):
         "Whether that day has passed and it is still open."))
 
 
+@open_to_mcp("by", "by_nora", "to", "to_nora")
 class ThreadOwed(BaseModel):
     """Who gave their word on a matter or has to do it, and for whom. What is null and not Nora
     was not said, or cannot be told."""
@@ -220,6 +233,10 @@ class ThreadOwed(BaseModel):
     to_nora: bool = False
 
 
+@open_to_mcp(
+    "id", "unit", "anchor", "room", "kind", "whose", "sort", "parts", "text", "title", "summary",
+    "since", "until", "state", "reasoning", "asserted_at", "items_since", "people",
+    "next_delivery_at", "next", "changed_at", "stoppable", "event", "owed", "offer")
 class ThreadItem(BaseModel):
     """One matter going on in a unit, as the signed-in person may see it."""
 
@@ -269,6 +286,7 @@ class ThreadItem(BaseModel):
         "caller is shown; one thread's own answer has each under `rests_on`."))
 
 
+@open_to_mcp("rests_on")
 class ThreadDetail(ThreadItem):
     """A thread with what it rests on and what happened."""
 
@@ -389,23 +407,28 @@ def threads_route(
     pictures: SentPictures | None = None,
 ) -> CollectionRoute[ThreadItem]:
     """Declare the `graph` `threads` collection route for a signed-in person; with `offers`, each
-    thread carries its open one, and with `pictures` those its messages came with."""
-    reads = ThreadReads(
-        graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
-        room_label=room_label, primary_room=primary_room, place_ids=place_ids, clock=clock,
+    thread carries its open one, and with `pictures` those its messages came with. An MCP client
+    is told of no saved place and no picture, and of none of these from a private chat."""
+    reads = ByCaller(*(ThreadReads(
+        graph=held, bindings=bindings, viewer_access=viewer_access, screen=screen,
+        room_label=room_label, primary_room=primary_room, place_ids=known, clock=clock,
         read_timeout=read_timeout,
-    )
+    ) for held, known in ((graph, place_ids), (OutsideGraph(graph), None))))
+    open_offers = ByCaller(offers, None if offers is None else offers.for_outside())
+    shown_pictures = ByCaller(pictures, None)
 
     async def _list(request: ReadRequest) -> Read[Page[ThreadItem]]:
         if not isinstance(request.params, ThreadListParams):
             raise TypeError("list_threads requires ThreadListParams")
-        result = await reads.list_threads(
+        result = await reads(request.caller).list_threads(
             _viewer_id(request), unit=request.params.unit, room=request.params.room,
             since=request.params.since, until=request.params.until, cursor=request.cursor,
             limit=request.limit or DEFAULT_PAGE_LIMIT,
         )
         result, held = await _with_offers(
-            offers, _viewer_id(request), result, result.payload.items if result.payload else ())
+            open_offers(request.caller), _viewer_id(request), result,
+            result.payload.items if result.payload else ())
+        pictures = shown_pictures(request.caller)
         result, found = await with_pictures(pictures, _viewer_id(request), result, (
             thing for thread in (result.payload.items if result.payload else ())
             for thing in thread.pictures))
@@ -415,12 +438,15 @@ def threads_route(
     async def _item(request: ReadRequest) -> Read[ThreadDetail]:
         if request.item_id is None:
             raise TypeError("get_thread requires an item id")
-        result = await reads.get_thread(_viewer_id(request), thread_id=request.item_id)
+        result = await reads(request.caller).get_thread(
+            _viewer_id(request), thread_id=request.item_id)
         thread = result.payload
         result, held = await _with_offers(
-            offers, _viewer_id(request), result, (thread,) if thread is not None else ())
+            open_offers(request.caller), _viewer_id(request), result,
+            (thread,) if thread is not None else ())
         if thread is None or result.payload is None:
             return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=None))
+        pictures = shown_pictures(request.caller)
         result, found = await with_pictures(pictures, _viewer_id(request), result, (
             thing for row in thread.rests_on for thing in row.attached))
         return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=_to_detail(
@@ -432,7 +458,7 @@ def threads_route(
         stable_name="threads",
         summary="List the matters going on in a unit.",
         item_type=ThreadItem,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list,
         item_handler=_item,
         detail_type=ThreadDetail,

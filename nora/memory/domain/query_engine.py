@@ -375,5 +375,6 @@ class GraphQueryEngine(Protocol):
     ) -> AbstractAsyncContextManager[GraphReadSession]: ...
 
     def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberGraphRead]: ...

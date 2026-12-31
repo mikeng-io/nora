@@ -144,6 +144,12 @@ def test_a_named_app_is_never_approved_as_a_client() -> None:
     ("https://nora.example@evil.example/", None),
     ("https://evil.example\\@model.example/", None),
     ("https://model.example/back#x", None),
+    ("https://model.example/back;x=1", None),  # what follows is another part to some readers
+    ("https://model.example;.evil.example/", None),
+    ("https://model.example/back?a=b;c=d", None),
+    ("https://model.example/back?a=b&c=%2Fd", "model.example"),
+    ("https://model.example/ba ck", None), ("https://model.example/back\n", None),
+    ("https://model.example/<b>", None), ("https://-model.example/", None),
     ("https://model.example:port/", None),
     ("https://m\u043edel.example/", None),  # a letter that only looks like the one
     ("model://back", None), ("javascript:alert(1)", None), ("/back", None), ("", None),
@@ -375,6 +381,8 @@ class _Waiting:
                  answer: Outcome | None = None) -> None:
         self.asked, self.answer = asked, answer or complete()
         self.given: list[Approval] = []
+        self.registered: list[tuple[str, tuple[str, ...]]] = []
+        self.registering = complete()
 
     @property
     def approvals(self) -> int:
@@ -382,6 +390,11 @@ class _Waiting:
 
     async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
         return complete(), self.asked
+
+    async def register_for(self, *, client_id: str, audience: tuple[str, ...]) -> Outcome:
+        assert not self.given, "a client is registered before it is let in"
+        self.registered.append((client_id, audience))
+        return self.registering
 
     async def accept_consent(self, *, approval: Approval, **_: object) -> tuple[Outcome, str]:
         self.given.append(approval)
@@ -434,6 +447,24 @@ async def test_what_may_not_be_approved_is_refused_and_nothing_is_recorded(
     issuer = _Waiting(asked)
     entry = (replace(APP, client_id=asked.client_id),) if apps else ()
     assert (await _decided(issuer, named, entry)).outcome.status is OutcomeStatus.DENIED
+    assert issuer.given == []
+
+
+async def test_a_client_is_registered_for_this_nora_as_it_is_let_in_so_that_it_can_renew() -> None:
+    issuer = _Waiting(replace(MCP, registered_for=("https://other.example",)))
+    assert (await _decided(issuer)).outcome.status is OutcomeStatus.COMPLETE
+    assert issuer.registered == [("mcp-1", ("https://other.example", "https://nora.example"))]
+    # One that is registered for it already is left as it is.
+    known = _Waiting(replace(COMMAND_LINE, registered_for=("https://nora.example",)))
+    assert (await _decided(known)).outcome.status is OutcomeStatus.COMPLETE
+    assert (known.registered, len(known.given)) == ([], 1)
+
+
+@pytest.mark.parametrize("answer", [unavailable("transport"), denied("refused")])
+async def test_a_client_that_could_not_be_registered_is_not_let_in(answer: Outcome) -> None:
+    issuer = _Waiting(MCP)
+    issuer.registering = answer
+    assert (await _decided(issuer)).outcome == answer
     assert issuer.given == []
 
 

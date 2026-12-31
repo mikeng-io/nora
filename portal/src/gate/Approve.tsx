@@ -18,6 +18,13 @@ export function waitingOf(said: unknown): Waiting | null {
   return of === "command_line" || (of === "mcp" && kinds && typeof host === "string") ? said as Waiting : null;
 }
 
+/** The most of a claimed name that is shown: a longer one could carry a sentence of its own into the question. */
+const LONGEST_NAME = 64;
+const shortly = (name: string) => {
+  const letters = Array.from(name.trim());
+  return letters.length > LONGEST_NAME ? `${letters.slice(0, LONGEST_NAME - 1).join("")}…` : letters.join("");
+};
+
 /** Whether somebody lets a client act for them. It says first what follows from that, and what nobody checked. */
 export function Approve({ asked, challenge, onward, signIn }: { asked: Waiting; challenge: string; onward: (to: unknown) => boolean; signIn: () => void }) {
   const [end, setEnd] = useState<Act["outcome"] | null>(null), [busy, setBusy] = useState(false);
@@ -42,7 +49,7 @@ export function Approve({ asked, challenge, onward, signIn }: { asked: Waiting; 
     <>
       <h1 style={{ fontSize: 22 }}>{t(`approve.title.${of}`)}</h1>
       <ul className="list">
-        <Fact what={<>{client.name.trim() ? <bdi>{t("you.clientNamed", { name: client.name })}</bdi> : t("approve.nameless")}</>} note={t("approve.unchecked")} />
+        <Fact what={<>{client.name.trim() ? <bdi>{t("you.clientNamed", { name: shortly(client.name) })}</bdi> : t("approve.nameless")}</>} note={t("approve.unchecked")} />
         {host !== null && <Fact what={t("approve.sentTo", { host })} note={t("approve.sentNote")} />}
         <Fact what={kinds ? mayDo(kinds) : t("approve.all")} note={t("approve.lede")} />
       </ul>

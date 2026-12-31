@@ -159,6 +159,8 @@ class SubCollectionRoute(Generic[ItemT]):
     covers: bool = False
     #: What one of them is called, where it is not `name` without its plural.
     item_name: str | None = None
+    #: Who may read it; its collection's callers without this, and never an MCP client then.
+    callers: frozenset[CallerKind] | None = None
 
     def __post_init__(self) -> None:
         if not _COLLECTION_RE.fullmatch(self.name):
@@ -290,6 +292,13 @@ class CollectionRoute(Generic[ItemT]):
     def one(self) -> str:
         """What one item is called in a sentence."""
         return _one_of(self.collection, self.item_name)
+
+    @property
+    def sub_callers(self) -> frozenset[CallerKind]:
+        """Who may read what lies below an item. To an MCP client it is closed unless it says so."""
+        sub = self.sub_collection
+        own = None if sub is None else sub.callers
+        return self.callers - {CallerKind.MCP} if own is None else own & self.callers
 
     @property
     def list_path(self) -> str:

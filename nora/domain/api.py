@@ -217,6 +217,11 @@ class CallerKind(StrEnum):
     MCP = "mcp"
 
 
+PEOPLE = frozenset({CallerKind.PERSON})
+#: Whoever is signed in, and an outside model one of them allowed. What names both is opened to it.
+PEOPLE_AND_MCP = frozenset({CallerKind.PERSON, CallerKind.MCP})
+
+
 SERVICE_CREDENTIAL_PREFIX = "nora_service_"
 _SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 _OPERATION_KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -345,6 +350,11 @@ class Caller:
                 raise ValueError(f"{self.kind.value} Caller must not carry a session_id")
 
     @property
+    def outside(self) -> bool:
+        """Whether what is answered leaves Nora, to a model somebody else runs."""
+        return self.kind is CallerKind.MCP
+
+    @property
     def actor(self) -> tuple[str, str]:
         """Whose operation identities these are: two actors never share one, whatever kind."""
         if self.service is not None:
@@ -362,6 +372,18 @@ class Caller:
         if self.person_id is None:
             raise ValueError(f"{context} requires a person caller")
         return self.person_id
+
+
+@dataclass(frozen=True)
+class ByCaller(Generic[T]):
+    """One area's reads for whoever is signed in, and for an MCP client of theirs the same within
+    what may leave Nora."""
+
+    own: T
+    outside: T
+
+    def __call__(self, caller: Caller) -> T:
+        return self.outside if caller.outside else self.own
 
 
 class ScopeKind(StrEnum):

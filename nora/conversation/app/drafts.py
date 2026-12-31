@@ -127,9 +127,11 @@ class DraftReads:
         self, *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess,
         screen: TextScreen, room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
-        clock: Callable[[], datetime] = now_utc,
+        clock: Callable[[], datetime] = now_utc, outside: bool = False,
     ) -> None:
         self._drafts = drafts
+        # For an MCP client: only what was asked for in a shared room, and is for one.
+        self._outside = outside
         self._access = access
         self._viewer_access = viewer_access
         self._screen = screen
@@ -147,6 +149,8 @@ class DraftReads:
         now = self._clock()
         shown = []
         for draft in drafts:
+            if self._outside and not self._may_leave(draft, reach.rooms):
+                continue
             state, reason = _standing(draft, now, self._screen)
             at = (draft.room.platform, draft.room.conversation_id)
             shown.append(ShownDraft(
@@ -155,6 +159,12 @@ class DraftReads:
                 if at in reach.rooms else None,
                 draft.message if draft.source.platform == PORTAL else None))
         return tuple(shown)
+
+    @staticmethod
+    def _may_leave(draft: Draft, rooms: frozenset[tuple[str, str]]) -> bool:
+        """Whether both where it was asked for and where it is to be said are shared `rooms`."""
+        return all((room.platform, room.conversation_id) in rooms
+                   for room in (draft.source, draft.room))
 
     async def _askers(self, viewer: str) -> frozenset[str]:
         return frozenset({viewer, *await self._access.former_persons(viewer)})

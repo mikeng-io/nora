@@ -190,14 +190,16 @@
      "complete": {
       "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
-      "type": "boolean"
+      "type": "boolean",
+      "x-nora-mcp": true
      },
      "items": {
       "items": {
        "$ref": "#/components/schemas/HealthPart"
       },
       "title": "Items",
-      "type": "array"
+      "type": "array",
+      "x-nora-mcp": true
      },
      "next_cursor": {
       "anyOf": [
@@ -209,11 +211,13 @@
        }
       ],
       "default": null,
-      "title": "Next Cursor"
+      "title": "Next Cursor",
+      "x-nora-mcp": true
      },
      "order": {
       "title": "Order",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -229,14 +233,16 @@
      "complete": {
       "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
-      "type": "boolean"
+      "type": "boolean",
+      "x-nora-mcp": true
      },
      "items": {
       "items": {
        "$ref": "#/components/schemas/OwnCredentialItem"
       },
       "title": "Items",
-      "type": "array"
+      "type": "array",
+      "x-nora-mcp": true
      },
      "next_cursor": {
       "anyOf": [
@@ -248,11 +254,13 @@
        }
       ],
       "default": null,
-      "title": "Next Cursor"
+      "title": "Next Cursor",
+      "x-nora-mcp": true
      },
      "order": {
       "title": "Order",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -268,14 +276,16 @@
      "complete": {
       "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
-      "type": "boolean"
+      "type": "boolean",
+      "x-nora-mcp": true
      },
      "items": {
       "items": {
        "$ref": "#/components/schemas/QueueItem"
       },
       "title": "Items",
-      "type": "array"
+      "type": "array",
+      "x-nora-mcp": true
      },
      "next_cursor": {
       "anyOf": [
@@ -287,11 +297,13 @@
        }
       ],
       "default": null,
-      "title": "Next Cursor"
+      "title": "Next Cursor",
+      "x-nora-mcp": true
      },
      "order": {
       "title": "Order",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -417,18 +429,21 @@
     "properties": {
      "complete": {
       "title": "Complete",
-      "type": "boolean"
+      "type": "boolean",
+      "x-nora-mcp": true
      },
      "failed": {
       "items": {
        "type": "string"
       },
       "title": "Failed",
-      "type": "array"
+      "type": "array",
+      "x-nora-mcp": true
      },
      "source": {
       "title": "Source",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -451,7 +466,8 @@
     "description": "Wire representation of the read's `scope` block.",
     "properties": {
      "kind": {
-      "$ref": "#/components/schemas/ScopeKind"
+      "$ref": "#/components/schemas/ScopeKind",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -668,10 +684,12 @@
    "health.item": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -682,7 +700,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -693,7 +712,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -705,12 +725,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -724,10 +746,12 @@
    "health.list": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -738,7 +762,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -749,7 +774,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -761,12 +787,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -780,10 +808,12 @@
    "intake_operations.record": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -798,7 +828,8 @@
        }
       ],
       "default": null,
-      "title": "Payload"
+      "title": "Payload",
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -809,7 +840,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -821,12 +853,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -840,10 +874,12 @@
    "intake_operations.result": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/OperationOutcome"
+      "$ref": "#/components/schemas/OperationOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -858,7 +894,8 @@
        }
       ],
       "default": null,
-      "title": "Payload"
+      "title": "Payload",
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -869,7 +906,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -881,12 +919,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -1910,10 +1950,12 @@
    "own_credentials.list": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -1924,7 +1966,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -1935,7 +1978,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -1947,12 +1991,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -1966,10 +2012,12 @@
    "queues.item": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -1980,7 +2028,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -1991,7 +2040,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -2003,12 +2053,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -2022,10 +2074,12 @@
    "queues.list": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -2036,7 +2090,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -2047,7 +2102,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -2059,12 +2115,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -2178,10 +2236,12 @@
    "voice_operations.record": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -2192,7 +2252,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -2203,7 +2264,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -2215,12 +2277,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [
@@ -2234,10 +2298,12 @@
    "voice_operations.result": {
     "properties": {
      "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
      },
      "outcome": {
-      "$ref": "#/components/schemas/OperationOutcome"
+      "$ref": "#/components/schemas/OperationOutcome",
+      "x-nora-mcp": true
      },
      "payload": {
       "anyOf": [
@@ -2248,7 +2314,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "scope": {
       "anyOf": [
@@ -2259,7 +2326,8 @@
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "x-nora-mcp": true
      },
      "trace": {
       "anyOf": [
@@ -2271,12 +2339,14 @@
        }
       ],
       "default": null,
-      "title": "Trace"
+      "title": "Trace",
+      "x-nora-mcp": true
      },
      "when": {
       "format": "date-time",
       "title": "When",
-      "type": "string"
+      "type": "string",
+      "x-nora-mcp": true
      }
     },
     "required": [

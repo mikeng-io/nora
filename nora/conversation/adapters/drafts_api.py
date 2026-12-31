@@ -25,7 +25,9 @@ from nora.conversation.domain.direct_transcript import DirectAccess
 from nora.conversation.domain.drafts import DraftReason, Drafts, DraftState
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
-    CallerKind,
+    PEOPLE,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     OperationAnswer,
     OperationRequest,
@@ -34,11 +36,20 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.values import now_utc
-from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute, RoomRef
+from nora.web.v1 import (
+    CollectionRoute,
+    OperationKindSpec,
+    OperationRoute,
+    RoomRef,
+    open_to_mcp,
+)
 
 ApprovalOutcome = Literal["complete", "rejected"]
 
 
+@open_to_mcp(
+    "id", "text", "said_as", "room", "platform", "state", "reason", "made_at", "until",
+    "approved_at", "settled_at")
 class DraftItem(BaseModel):
     """Words Nora proposes to say in a room for the caller. The room hears `said_as: text`.
     `text` is null where Nora may not say it, `room` where the caller may not view the room."""
@@ -116,11 +127,13 @@ def drafts_route(
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[DraftItem]:
     """Declare the `graph` `drafts` collection: the caller's own drafts, paged, and one by id."""
-    reads = DraftReads(drafts=drafts, access=access, viewer_access=viewer_access, screen=screen,
-                       room_label=room_label, primary_room=primary_room, clock=clock)
+    readers = ByCaller(*(DraftReads(
+        drafts=drafts, access=access, viewer_access=viewer_access, screen=screen,
+        room_label=room_label, primary_room=primary_room, clock=clock, outside=outside)
+        for outside in (False, True)))
 
     async def _list(request: ReadRequest) -> Read[Page[DraftItem]]:
-        result = await reads.list_drafts(
+        result = await readers(request.caller).list_drafts(
             _person(request.caller), cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT)
         if result.payload is None:
@@ -132,7 +145,8 @@ def drafts_route(
     async def _get(request: ReadRequest) -> Read[DraftItem]:
         if request.item_id is None:
             raise ValueError("get_draft requires item_id")
-        result = await reads.get_draft(_person(request.caller), ref=request.item_id)
+        result = await readers(request.caller).get_draft(
+            _person(request.caller), ref=request.item_id)
         payload = _to_item(result.payload) if result.payload is not None else None
         mapped: Read[DraftItem] = replace(cast("Any", result), payload=payload)
         return mapped
@@ -140,7 +154,7 @@ def drafts_route(
     return CollectionRoute(
         contract=ContractName.GRAPH, collection="drafts", stable_name="drafts",
         summary="List the drafts Nora made for the caller to approve.",
-        item_type=DraftItem, callers=frozenset({CallerKind.PERSON}),
+        item_type=DraftItem, callers=PEOPLE_AND_MCP,
         list_handler=_list, item_handler=_get, paged=True,
         description="The caller's own drafts, newest first. `approved` is on its way; `sent`, "
                     "`lapsed`, `refused` and `uncertain` are how a draft ended.",
@@ -176,7 +190,7 @@ def approval_operations_route(
 
     return OperationRoute(
         contract=ContractName.INTAKE, stable_name="approval_operations",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE,
         kinds=(OperationKindSpec("approval", ApproveDraftOperation),),
         result_type=ApprovalOperationItem, submit_handler=_submit, get_handler=_get,
     )

@@ -15,6 +15,7 @@ from nora.memory import (
     GraphStop,
     MemberScope,
     ReadProjection,
+    may_leave,
     on_a_page,
     room_refs,
     told_as_account,
@@ -41,7 +42,8 @@ class FakeMemberRead:
             return None
         image, clearance = _image(row), self.scope.clearance
         held = told_as_account(row.source, image) if account and row.source == "graph_deed" else (
-            on_a_page(row.source, image, viewer_ids=self.scope.viewer_ids, private=clearance.here))
+            on_a_page(row.source, image, viewer_ids=self.scope.viewer_ids, private=clearance.here)
+            and (not self.scope.outside or may_leave(row.source, image)))
         return row if held and clearance.permits(
             image.get("lineage"), origin=row.origin_room, source=row.source, record=key) else None
 
@@ -98,7 +100,7 @@ class FakeMemberRead:
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]:
-        wanted = set(intentions)
+        wanted = set() if self.scope.outside else set(intentions)
         accounts = []
         for key, row in sorted(self._rows.items()):
             image = row.image or {}
@@ -120,7 +122,7 @@ class FakeMemberRead:
         self, intentions: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, str]]:
         askers = {}
-        for key in dict.fromkeys(intentions):
+        for key in dict.fromkeys(() if self.scope.outside else intentions):
             row = self._admitted(key)
             if (row is None or row.kind != "intention" or not row.replaces
                     or (row.image or {}).get("occasion") != "called"):

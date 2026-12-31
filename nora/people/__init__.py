@@ -74,6 +74,7 @@ from nora.people.app.change_audiences import ManagedChangeAudience as ManagedCha
 from nora.people.app.change_audiences import OwnChangeAudience as OwnChangeAudience
 from nora.people.app.change_audiences import PeopleChangeAudience as PeopleChangeAudience
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
+from nora.people.app.client_sign_in import client_used as client_used
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
 from nora.people.app.fresh_proof import (
@@ -99,6 +100,7 @@ from nora.people.app.management_reach import Reach as Reach
 from nora.people.app.management_reach import looks_after_instance as looks_after_instance
 from nora.people.app.management_reach import looks_after_primary as looks_after_primary
 from nora.people.app.management_reach import read_by_management as read_by_management
+from nora.people.app.management_reads import viewed_rooms as viewed_rooms
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
 from nora.people.app.one_question import one_question as one_question

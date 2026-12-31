@@ -33,8 +33,22 @@ _ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
 
 class MemberGraph(Protocol):
     def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberRead]: ...
+
+
+@dataclass(frozen=True)
+class OutsideGraph:
+    """The graph for an MCP client of a person: each read is minted as one that leaves Nora."""
+
+    graph: MemberGraph
+
+    def open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = True,
+    ) -> AbstractAsyncContextManager[MemberRead]:
+        return self.graph.open_member(unit, viewer, time, budget, outside=True)
 
 
 MemberAccess = Callable[[str], Awaitable[Any]]

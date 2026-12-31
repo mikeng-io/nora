@@ -256,7 +256,7 @@ async def test_contract_document_matches_router_and_rejects_invalid_registration
     assert blob_op["x-nora-kind"] == "blob"
     assert blob_op["x-nora-contract"] == "files"
     assert blob_op["x-nora-collection"] == "blobs"
-    assert blob_op["x-nora-callers"] == ["person"]
+    assert blob_op["x-nora-callers"] == ["mcp", "person"]
     assert blob_op["x-nora-outcomes"] == ["ok", "nothing_found", "unavailable"]
     assert set(blob_op["responses"]["200"]["content"]) == {
         "image/png", "image/jpeg", "image/gif", "image/webp",

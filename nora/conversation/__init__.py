@@ -32,6 +32,7 @@ from nora.conversation.adapters.portal_message import SqlPortalLines as SqlPorta
 from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
 )
+from nora.conversation.adapters.rooms_api import reader_rooms_route as reader_rooms_route
 from nora.conversation.adapters.web_push import WebPush as WebPush
 from nora.conversation.app.asked_about import about_names as about_names
 from nora.conversation.app.asked_about import about_reader as about_reader
