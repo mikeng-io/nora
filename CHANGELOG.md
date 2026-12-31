@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.0.98](https://github.com/mikeng-io/nora/compare/v8.0.97...v8.0.98) (2026-12-31)
+
+
+### Features
+
+* **computer:** work on a shared computer keeps the room it is from ([18049b1](https://github.com/mikeng-io/nora/commit/18049b16d49056bdf34a976a4873b381e600622a))
+* **memory:** one's own pages can ask for the clearance of one's private chat ([1f81770](https://github.com/mikeng-io/nora/commit/1f817708dff1e039febe2dd62a4034efdaef4717))
+
+
+### Bug Fixes
+
+* **computer:** what is open is told through an outage, and said to be perhaps not all ([cea8bc7](https://github.com/mikeng-io/nora/commit/cea8bc766fefdc0448cfeab6f6134eed7b2decd3))
+* **memory:** Clearance says which list was not read, and what that leaves open ([87bafb7](https://github.com/mikeng-io/nora/commit/87bafb7a791badb098e6e4dfe9f52c57b88be9ba))
+* **memory:** a page opens a private chat only to who may use one ([bfc91d5](https://github.com/mikeng-io/nora/commit/bfc91d5e4f645a12bca5e4737c5cd7d5d773b9c1))
+* **memory:** a place of strangers alone leaves nothing unsure ([1aa80c6](https://github.com/mikeng-io/nora/commit/1aa80c6c0109ba0b6543e541b76dc68474483a11))
+* **memory:** the You page is unavailable only for what might be theirs ([315eff8](https://github.com/mikeng-io/nora/commit/315eff8131dbb92576f94041178202cb4ff7c012))
+
 ## [8.0.97](https://github.com/mikeng-io/nora/compare/v8.0.96...v8.0.97) (2026-12-30)
 
 

@@ -36,17 +36,14 @@ def _least(call: Any) -> dict[str, Any]:
     return {p.name: ASKED.get(p.name, "x") for p in needed}
 
 
-class _NothingFound:
-    async def read(self, *_: Any, **__: Any) -> dict[str, Any]:
-        return {"status": "nothing_found"}
-
-    transcript_history = read
+async def _nothing_found(*_: Any, **__: Any) -> dict[str, Any]:
+    return {"status": "nothing_found"}
 
 
 @pytest.mark.parametrize("tool", sorted(BRINGS_IN - set(NOT_KNOWN)))
 async def test_a_tool_says_its_sources_or_is_listed_with_the_reason(tool) -> None:
     world = Tools()
-    world.graph = _NothingFound()
+    world.graph = SimpleNamespace(read=_nothing_found, transcript_history=_nothing_found)
     # The list of documents is a tool of a background session alone.
     of_a_session = {spec.name: in_room(spec, platform="signal", conversation_id=GAMES).call
                     for spec in session_tool_specs(None, None, lambda: None)}
@@ -62,11 +59,6 @@ def test_the_list_names_only_tools_that_bring_something_in() -> None:
     assert all(NOT_KNOWN.values())
 
 
-class _Instagram:
-    async def read(self, **_: Any) -> dict[str, Any]:
-        return {"status": "ok", "text": "a profile"}
-
-
 @pytest.mark.parametrize(("asked", "sources", "untold"), [
     ({"person": "Anna"}, {LineageEntry(SOCIAL, ANNA)}, False),
     ({"handle": "somebody"}, set(), True),
@@ -75,7 +67,8 @@ async def test_a_members_live_account_is_theirs_and_anothers_is_not_known(
     asked, sources, untold,
 ) -> None:
     world = Tools()
-    world.live = _Instagram()
+    world.live = SimpleNamespace(read=AsyncMock(
+        return_value={"status": "ok", "text": "a profile"}))
     with _pass(G):
         answer = await world.ask(
             GAMES, "social_fetch", platform="instagram", what="profile", **asked)
