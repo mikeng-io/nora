@@ -694,7 +694,7 @@ class _AnybodyMayKnow:
     async def there(self, *_: Any, **__: Any) -> str:
         return "open"
 
-    async def who_is_there(self, room: Any, *, direct: bool) -> Any:
+    async def who_is_there(self, room: Any) -> Any:
         return (await room.scope()).live()
 
 

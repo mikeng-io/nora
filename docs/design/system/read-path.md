@@ -152,6 +152,8 @@ sequenceDiagram
 - **What did not say where it is from was for those who were there.** Once somebody has joined, what was made with it is
   not sent, for it cannot be asked about again.
 - **What goes to somebody outside**, a provider asked or a network posted to, has everybody as its readers.
+  [An answer under a public post](../social/README.md#public-summons) is made from that post, what stands under it and
+  what is looked up in public, with no room and no memory; a notice to a device carries no words.
 
 ## The guard
 

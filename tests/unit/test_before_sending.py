@@ -65,7 +65,6 @@ ANNA, BEN, CARL, DORA, EMMA = "anna", "ben", "carl", "dora", "emma"
 FRIENDS, GAMES, FAMILY = "friends", "games", "family"
 PEOPLE = {FRIENDS: {ANNA, BEN, CARL}, GAMES: {ANNA, BEN}, FAMILY: {ANNA, EMMA}}
 F, G = f"signal:{FRIENDS}", f"signal:{GAMES}"
-DIRECT = "00000000-0000-4000-8000-00000000a22a"
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 PICTURE = OutboundAttachment(content=b"generated", media_type="image/png", filename="p.png")
 
@@ -102,8 +101,7 @@ class World:
                              _primary="unit", dm_persons=frozenset({ANNA}))
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
-                               {**{("signal", who): who for who in everybody},
-                                ("signal", DIRECT): ANNA})
+                               {("signal", who): who for who in everybody})
         access = IdentityAccess.for_files(self.persons, self.policy)
 
         async def read(_unit: str) -> Any:
@@ -296,7 +294,7 @@ async def test_a_private_chat_is_its_holders_and_costs_nothing():
         room = await world.looked(ANNA, PORTAL)
         note_looked_up(_from(F))
         asked = world.access.asked
-        assert await world.sending.here(room, direct=True) == "open"
+        assert await world.sending.here(room) == "open"
         assert world.access.asked == asked and world.roster.calls == []
 
 
@@ -387,14 +385,6 @@ async def test_what_a_turn_brings_along_is_asked_about_though_nobody_came_or_wen
             assert await world.sending.here(room, _from(F)) == answer
 
 
-async def test_a_job_of_a_direct_chat_is_asked_about_by_its_holder_and_not_by_a_list():
-    world = World({**PEOPLE, DIRECT: {ANNA}})
-    del world.roster.groups[DIRECT]
-    for sources, answer in ((_from(F), "open"), (_from("signal:elsewhere"), "closed")):
-        assert await world.sending.there("signal", DIRECT, sources, direct=True) == answer
-    assert await world.sending.there("signal", DIRECT, _from(F)) == "unsure"
-
-
 async def test_a_clip_keeps_what_the_turn_that_asked_for_it_had_looked_into():
     store = FakeComputeJobStore()
     with _pass():
@@ -430,6 +420,27 @@ async def test_a_job_waits_while_nobody_can_tell_who_is_there():
     jobs.outcome = SENT
     await jobs.poller.tick()
     assert await jobs.state(job) is ComputeJobState.DONE
+
+
+async def test_where_only_guests_are_a_job_of_another_room_ends_and_one_of_this_room_is_told():
+    """Whom Nora does not know is there all the same: the list was read, so nothing waits."""
+    world = World()
+    world.roster.groups[GAMES] = (frozenset({"a stranger"}), frozenset({"a guest"}))
+    jobs = Jobs(world)
+    other, own = await jobs.ended("other", _from(F)), await jobs.ended("own", _from(G))
+    await jobs.poller.tick()
+    [told] = jobs.told
+    assert "found by own" in told and "other" not in told
+    assert [await jobs.state(job) for job in (other, own)] == [
+        ComputeJobState.FAILED, ComputeJobState.DONE]
+
+
+async def test_a_place_that_is_no_listed_room_gets_nothing():
+    """So is a private chat that is not the web chat: whoever is there, it is closed."""
+    world = World()
+    world.roster.groups["unlisted"] = (frozenset({ANNA}),)
+    for sources in (_from(F), _from("signal:unlisted")):
+        assert await world.sending.there("signal", "unlisted", sources) == "closed"
 
 
 @pytest.mark.parametrize(("change", "outcome", "said"), [

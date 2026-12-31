@@ -6,16 +6,36 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from asyncpg.transaction import Transaction
 
-from tests.integration.public_door_world import World, door_config, door_world, ory
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.documents import RevisionIn
+from nora.domain.resource_registry import room_address
+from tests.integration.public_door_world import ROOM, UNIT, World, door_config, door_world, ory
 
 pytestmark = pytest.mark.integration
 
 __all__ = ["ory"]
+
+DOCUMENTS = "/v1/files/documents"
+#: How often a page of documents reads who somebody is: who asks, and the documents' authors.
+#: Before the read and again after it: who is known, whom of them each room names, every id they
+#: had, who holds the private chat, and whether they may use it.
+PAGE = 2 + 2 * 5
+
+
+async def _document(world: World, room: str, n: int) -> str:
+    """One more, which the person of the world asked for in `room`."""
+    key = uuid4()
+    await world.process.parts.documents.create(
+        document_id=key, platform="signal", conversation_id=room, created_by=world.person,
+        revision=RevisionIn(title=f"Plan {n}", spec={"version": 1}, text=f"Plan {n}",
+                            sha256=f"{n:064x}", media=(), written_by="tag:1"))
+    return str(key)
 
 
 class _Trips:
@@ -60,7 +80,38 @@ async def test_each_check_of_a_person_is_one_statement_and_begins_no_transaction
         # Who asks, checked before the read and again after it.
         assert (own.naming("managed_person"), own.transactions) == (2, 0), own.statements
 
-        page = await trips.of(world, "/v1/files/documents")
-        # Who asks, the right to the rooms before and after the read, and the documents' authors.
-        assert page.naming("managed_person") == 4, page.statements
+        page = await trips.of(world, DOCUMENTS)
+        assert page.naming("managed_person") == PAGE, page.statements
         assert page.transactions == 1, "only the page itself is read in one"
+
+        for n in range(4):
+            await _document(world, ROOM[1], n)
+        several = await trips.of(world, DOCUMENTS)
+        assert several.naming("managed_person") == PAGE, "no more for more documents"
+
+
+@pytest.mark.parametrize("more", [1, 4])
+async def test_a_page_of_documents_asks_no_more_for_more_rooms(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, trips: _Trips, more: int,
+) -> None:
+    named, nameless = ([f"{kind}-{n}" for n in range(more)] for kind in ("named", "nameless"))
+    config = door_config(example_config, tmp_path, ory)
+    with (tmp_path / "policy.toml").open("a", encoding="utf-8") as policy:
+        policy.writelines(
+            f'[[conversations]]\nplatform = "signal"\nid = "{room}"\nlabel = "{room}"\n'
+            f'unit = "{UNIT}"\npersons = []\n' for room in (*named, *nameless))
+    async with door_world(config, clean_pg_url) as world:
+        managed = world.process.parts.shared.managed
+        changed = await managed.statements.change(add=tuple(Statement(
+            Identity(world.person), action, room_address("signal", room), Effect.ALLOW, authored())
+            for rooms, action in ((named, Action.VIEW), (nameless, Action.SPEAK))
+            for room in rooms), operation_id="generated-more-rooms")
+        assert changed.status.value == "complete"
+        assert (await managed.authority.publish()).status.value == "complete"
+        made = [await _document(world, room, n) for n, room in enumerate((*named, *nameless))]
+
+        page = await trips.of(world, DOCUMENTS)
+        # And before the read and after it, whether they may still use the rooms that name nobody.
+        assert page.naming("managed_person") == PAGE + 2, page.statements
+        found = (await world.get(DOCUMENTS, headers=world.headers))[1]["payload"]["items"]
+        assert {item["id"] for item in found} == {*made, str(world.document)}

@@ -146,5 +146,4 @@ def asked_by(
     return ReplyAccess(None if occasion.person_id is None else access, platform=occasion.platform,
                        metrics=metrics, conversation_id=occasion.conversation_id,
                        person_id=occasion.person_id, pause=pause,
-                       still_open=partial(sending.here, room, *occasion.sources,
-                                          direct=occasion.conversation_type == "dm"))
+                       still_open=partial(sending.here, room, *occasion.sources))

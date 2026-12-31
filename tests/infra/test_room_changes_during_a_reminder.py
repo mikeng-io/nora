@@ -29,7 +29,7 @@ from tests.infra.test_proactive_pass import (
     _group_with_roster,
     setup,
 )
-from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_cognition_observability import traced_spans as traced_spans
 
@@ -183,21 +183,15 @@ async def test_a_reminder_waits_when_the_rooms_own_list_changes_with_who_is_in_i
     await _assert_held(scenario, poller, sender)
 
 
-@pytest.mark.parametrize(("room", "reads"), [("group", 2), ("dm", 0)])
-async def test_an_unchanged_room_costs_one_more_member_read_and_hears_its_reminder(
-    scenario, room, reads,
-):
+async def test_an_unchanged_room_costs_one_more_member_read_and_hears_its_reminder(scenario):
     scenario, roster = _group_with_roster(scenario, (OTHER,), listed=frozenset({OTHER}))
-    where = {"lineage": _lineage("place")} if room == "group" else {
-        "origin_room": None, "owed_to": OTHER}
-    await seed_due(scenario, **where)
-    runner = _Turn((("member_list", {}), _SEND) if room == "group" else (_SEND,))
+    await seed_due(scenario, lineage=_lineage("place"))
+    runner = _Turn((("member_list", {}), _SEND))
     poller, sender, _ = _setup(scenario, runner, roster)
     await poller.look(UNIT)
     [(target, text)] = sender.sent
-    assert (target.conversation_id, text) == (ROOM if room == "group" else DM,
-                                              "Generated reminder")
-    assert len(roster.calls) == reads
+    assert (target.conversation_id, text) == (ROOM, "Generated reminder")
+    assert len(roster.calls) == 2
 
 
 @pytest.mark.parametrize("heads_up", [False, True], ids=["an answer", "a heads-up"])

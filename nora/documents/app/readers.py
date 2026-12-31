@@ -140,13 +140,13 @@ class ClearedReaders:
                        and cleared.unread else frozenset())
         might |= {(platform, address): for_oneself(read, person, mine)
                   for platform, address in map(split_room, mine) if platform is not None}
-        for facts, once_read in zip(target.rooms, read.rooms, strict=True):
-            if facts.unit != unit or facts.platform == PORTAL:
-                continue
-            room = _Room(facts, target)
+        rooms = [(_Room(facts, target), once_read)
+                 for facts, once_read in zip(target.rooms, read.rooms, strict=True)
+                 if facts.unit == unit and facts.platform != PORTAL]
+        used = await self._still_uses(person, [room for room, _ in rooms if room.nameless])
+        for room, once_read in rooms:
             named = person in room.people
-            if not (named or room.unread or (
-                    room.nameless and await self._still_uses(person, facts))):
+            if not (named or room.unread or room.keys <= used):
                 continue
             might |= dict.fromkeys(room.keys, _Room(once_read, read).clearance(person, mine))
             if not room.unread:
@@ -179,7 +179,7 @@ class ClearedReaders:
         if room.unread:
             return replace(found, places={})
         if person not in room.people and not (
-                room.nameless and await self._still_uses(person, room.facts)):
+                room.nameless and await self._still_uses(person, [room])):
             return DocumentReader()
         return replace(found, kept=room.keys if room.nameless else frozenset(),
                        makers=self._ids(asker, person, target))
@@ -264,16 +264,20 @@ class ClearedReaders:
         return frozenset({asked_as, person, *self._access.former_ids_for(person)}) | {
             old for old, now in target.aliases.items() if now == person}
 
-    async def _still_uses(self, person: str, facts: RoomFacts) -> bool:
-        """Whether they may still use a room that names nobody; raises when nobody could tell."""
+    async def _still_uses(self, person: str, rooms: Iterable[_Room]) -> frozenset[RoomKey]:
+        """Those of these rooms that name nobody and they may still use; raises when unread."""
+        if not (rooms := tuple(rooms)):
+            return frozenset()
         # They may look at one that anyone may look at, and speak where nobody is named.
-        verdict = (await self._access.permitted(
-            platform=facts.platform, conversation_id=facts.primary_id or min(facts.ids),
-            person_id=person, permit=Action.VIEW if facts.persons is None else Action.SPEAK,
-        )).verdict
-        if verdict is Verdict.UNAVAILABLE:
+        answers = await self._access.permitted_each([
+            (room.facts.platform, room.facts.primary_id or min(room.facts.ids),
+             Action.VIEW if room.facts.persons is None else Action.SPEAK)
+            for room in rooms], person_id=person)
+        if any(answer.verdict is Verdict.UNAVAILABLE for answer in answers):
             raise DocumentsUnreadError
-        return verdict is Verdict.ALLOWED
+        return frozenset[RoomKey]().union(*(
+            room.keys for room, answer in zip(rooms, answers, strict=True)
+            if answer.verdict is Verdict.ALLOWED))
 
 
 def _together(readers: Iterable[DocumentReader]) -> DocumentReader:

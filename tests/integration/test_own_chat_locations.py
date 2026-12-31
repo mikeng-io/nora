@@ -34,7 +34,7 @@ from nora.location.domain.positions import (
     PersonPosition,
     PlaceName,
 )
-from nora.memory import CreateClaim, corpus_kept_from, corpus_kept_from_outside
+from nora.memory import ActAuthority, CreateClaim, corpus_kept_from, corpus_kept_from_outside
 from nora.memory import Scope as GraphScope
 from nora.memory.app.act_scope import act_event
 from nora.memory.wire import SqlPastDays
@@ -271,7 +271,7 @@ async def test_a_phone_is_asked_only_for_somebody_the_map_shows(world: World) ->
 
 
 async def test_a_place_told_there_is_kept_from_groups_and_outside_services(world: World) -> None:
-    with act_event("fixture-pass", SimpleNamespace(pass_context=None, room=None)):
+    with act_event("fixture-pass", ActAuthority("unit")):
         await _tools(world)["location_read"](person="Bob")
         kept = corpus_kept_from(location=True), corpus_kept_from_outside()
     assert kept == ({"Harbour Library"}, {"Harbour Library"})
@@ -415,6 +415,6 @@ async def test_a_street_looked_up_there_is_kept_from_groups_as_a_place_is(own: b
     look = _make__place_by_coordinate(SimpleNamespace(
         geocoder=FakeReverseGeocoder(street), metrics=Metrics(), _disclosed_live_addresses=set(),
         circle_reader=SimpleNamespace(own_chat=own)))
-    with act_event("fixture-pass", SimpleNamespace(pass_context=None, room=None)):
+    with act_event("fixture-pass", ActAuthority("unit")):
         assert (await look(1.0, 2.0))["address"] == street
         assert (street in corpus_kept_from(location=True)) is own
