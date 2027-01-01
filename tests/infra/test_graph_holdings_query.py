@@ -25,7 +25,11 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_exchanges import _exchange_text
 from nora.infra.sql.schema import ROLLUP_BUILD
-from nora.memory.adapters import query_engine_shown, query_engine_walk
+from nora.memory.adapters import (
+    query_engine_holdings,
+    query_engine_shown,
+    query_engine_walk,
+)
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.obs.metrics import Metrics
 from tests.infra.test_graph_holdings import (
@@ -200,6 +204,7 @@ async def test_a_row_told_as_another_leads_on_from_that_one(door, scenario):
 
 
 _FROM_B = Lineage.of({ROW: (unresolved(said_in(DM_B)),)}).to_json()
+_UNPLACED = Lineage.of({ROW: (unresolved(None),)}).to_json()
 _ZEBRA = {"text": "Dinner with a zebra"}
 
 
@@ -227,6 +232,8 @@ async def _kept_back(scenario: Any, kind: str) -> str:
         await claim(scenario, key, exposure="internal", content=_ZEBRA)
     elif kind == "drawn from a direct room":
         await thing(scenario, key, "A secret zebra", lineage=_FROM_B)
+    elif kind == "from nobody knows where":
+        await claim(scenario, key, at=ago(minutes=1), lineage=_UNPLACED, content=_ZEBRA)
     elif kind == "another's fact":
         await claim(scenario, key, part="fact", identities=[B], content=_ZEBRA)
     elif kind == "a person's pointer":
@@ -245,10 +252,11 @@ async def _kept_back(scenario: Any, kind: str) -> str:
 
 _NEVER = ("own stay", "deed", "deed marked external", "another's direct room", "another room",
           "internal", "drawn from a direct room", "another's fact", "a person's pointer",
-          "superseded", "hidden")
+          "superseded", "hidden", "from nobody knows where")
 #: What is theirs to see, and may not leave by an MCP client.
 _NEVER_LEAVES = ("own direct room", "told of a place", "an intention that ended")
-#: What the tables tell without the row being admitted, so that it is not even read.
+#: What the tables tell without the row being admitted, so that it is not even read. Nothing but
+#: its admission tells of the rest, so a bound that counts before it would fill with them.
 _TOLD_BY_TABLE = {"own stay", "deed", "deed marked external", "another's fact",
                   "a person's pointer", "drawn from a direct room", "told of a place",
                   "an intention that ended", "superseded", "hidden"}
@@ -275,9 +283,12 @@ async def test_no_way_passes_what_this_read_does_not_give(
     # An older link, which those to what is kept back would push out if they were examined.
     await claim(scenario, "claim:near", content={"text": "A walk by the sea"})
     await edge(scenario, "claim:shown", "claim:near", "cites", at=ago(hours=9))
-    # As if what there is to see were all that one search ranks, and all that is followed of a row.
+    # As if what there is to see were all that one search ranks, is followed of a row, or is given
+    # of its lines.
     monkeypatch.setattr(query_engine_shown, "RANKED_ROWS", 2)
     monkeypatch.setattr(query_engine_walk, "LINKS_FOLLOWED", 1)
+    monkeypatch.setattr(query_engine_holdings, "LINES_PER_ROW", 1)
+    monkeypatch.setattr(query_engine_holdings, "LINES_EXAMINED_PER_ROW", 2)
     read = _reads(monkeypatch)
     asks: list[dict[str, Any]] = [
         {"ids": ["claim:shown"]}, {"words": "dinner"}, {"words": "dinner", "limit": 1},
@@ -285,7 +296,8 @@ async def test_no_way_passes_what_this_read_does_not_give(
     before = [await told(asked, **one) for one in asks]
     kept = await _kept_back(scenario, kind)
     never = await told(asked, ids=["kept:never"])
-    # A link has the limits of its ends, as its writer gives it them.
+    # A link has the limits of its ends, as its writer gives it them; but of what is from nobody
+    # knows where it is open, so that only its end tells.
     await _bridge(scenario, kept, **{"drawn from a direct room": {"lineage": _FROM_B},
                                      "told of a place": {"exposure": "location"}}.get(kind, {}))
     read.clear()

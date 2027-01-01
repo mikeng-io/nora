@@ -22,7 +22,7 @@ Way = tuple[GraphEdge, ...]
 #: hold its words, the links it follows of one row, and the lines it gives of one.
 Limit = Literal["rows", "search", "links", "lines"]
 #: What a query can fail to read and still answer.
-Unread = Literal["walk", "access"]
+Unread = Literal["walk", "lines", "access"]
 
 
 @dataclass

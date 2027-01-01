@@ -27,8 +27,8 @@ MAX_HOLDINGS_PAGE = 1000
 MAX_HOLDING_IDS = 50
 #: The lines a row's shape carries: the edges leaving it, of these types.
 LINE_TYPES: tuple[EdgeType, ...] = ("cites", "draws_on", "rests_on", "serves", "closed_by")
-#: Lines one row may carry and one page may carry, both counted once admitted; and the edges
-#: examined leaving one row, far above any real row, so the work stays bounded.
+#: Lines one row may carry and one page may carry, both counted once admitted; and how many edges
+#: leaving one row are examined at a time, which is no bound of what is found.
 LINES_PER_ROW = 64
 LINES_PER_PAGE = 8000
 LINES_EXAMINED_PER_ROW = 1024

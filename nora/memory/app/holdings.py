@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
@@ -31,7 +32,7 @@ from nora.memory.app.api_reads import (
     in_turns,
     now_utc,
 )
-from nora.memory.app.holding_query import Reached, Way, find
+from nora.memory.app.holding_query import Reached, Unread, Way, find
 from nora.memory.app.member_reads import (
     NORA,
     ClaimNames,
@@ -183,6 +184,8 @@ class _Found:
     complete: bool = True
     #: It is not complete only because a row has more lines than it is given with.
     cut: bool = False
+    #: What of them was not read: all their lines in the time there was, or who may see them.
+    unread: tuple[Unread, ...] = ()
     more: bool = False
     #: The walk spent its bound before its end, or an id asked for was not read.
     stopped: bool = False
@@ -219,6 +222,12 @@ class HoldingReads:
         self._room_label = room_label
         self._timeout = read_timeout
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
+
+    def _for_one_read(self) -> HoldingReads:
+        """These reads with one screen for all the texts of one: a query has very many."""
+        one = copy(self)
+        one._guard = self._guard.for_one_read()
+        return one
 
     async def list_window(
         self, viewer: str, *, unit: str, since: datetime | None = None,
@@ -316,9 +325,9 @@ class HoldingReads:
         and with the way to each; a row named and not seen is one that is not there."""
         found_so: list[Reached] = []
 
-        async def _work(read: MemberRead) -> _Found:
+        async def _work(reads: HoldingReads, read: MemberRead) -> _Found:
             reached = await find(read, words=words, ids=ids, places=min(limit, MAX_FOUND),
-                                 shown=partial(as_shown, self._guard.safe_text,
+                                 shown=partial(as_shown, reads._guard.safe_text,
                                                read.scope.clearance.here))
             found_so.append(reached)
             if not reached.ways and not reached.limits:
@@ -326,15 +335,15 @@ class HoldingReads:
             opened = await read.open_rows(reached.in_order())
             if opened.status == "unavailable" and not opened.rows_withheld:
                 raise Unsettled
-            return await self._found(read, _whole_ways(opened, reached), limit, words=True)
+            return await reads._found(read, _whole_ways(opened, reached), limit, words=True)
 
         async def _answer() -> Page[ShownHolding]:
-            found, shown = await self._read(viewer, unit, _work, words=True)
+            reads = self._for_one_read()
+            found, shown = await reads._read(viewer, unit, partial(_work, reads), words=True)
             [reached] = found_so
             if found.cut:
                 reached.limits["lines"] = None
-            if not (found.complete or found.cut):
-                reached.unread["access"] = None
+            reached.unread.update(dict.fromkeys(found.unread))
             return Page(
                 items=tuple(replace(row, way=reached.ways[row.id]) for row in shown),
                 order="derived,nearest", complete=not (reached.limits or reached.unread),
@@ -443,6 +452,8 @@ class HoldingReads:
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
             complete=lines.whole and not result.rows_withheld,
             cut=lines.stop is not None and not (lines.rows_withheld or result.rows_withheld),
+            unread=(*(("lines",) if lines.status == "partial" else ()),
+                    *(("access",) if lines.rows_withheld or result.rows_withheld else ())),
             more=len(result.values) > limit, stopped=not result.whole,
             messages=messages, about=about, notes=notes, sent=sent, before=before,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),

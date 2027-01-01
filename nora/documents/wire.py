@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from hashlib import blake2b
 from typing import Any
 
@@ -43,19 +44,32 @@ class GroundWiring:
     cognition_context_screen: Any
 
 
+@dataclass(frozen=True)
+class ContextScreen:
+    """Screens one text by the doctrine of now, or `for_one_read` all the texts of a read by the
+    doctrine at its start: to ask for it looks at every doctrine file."""
+
+    for_one_read: Callable[[], Callable[[str], str | None]]
+
+    def __call__(self, text: str) -> str | None:
+        return self.for_one_read()(text)
+
+
 def context_screen(
     *, content_checks: Any, doctrine_store: Callable[[], Any], canary: Any,
-) -> Callable[[str], str | None]:
+) -> ContextScreen:
     """The autonomous read's screen: the reply scan plus the doctrine canary.
     `doctrine_store` is a getter, because it is built after the screen is bound."""
     kept: dict[str, tuple[LeakGuard, dict[bytes, str | None]]] = {}
 
-    def screen(text: str) -> str | None:
+    def for_one_read() -> Callable[[str], str | None]:
         doctrine = doctrine_store().get(applies_to="cognition")
         if doctrine.sha256 not in kept:
             kept.clear()
             kept[doctrine.sha256] = (LeakGuard(doctrine, canary), {})
-        guard, verdicts = kept[doctrine.sha256]
+        return partial(screen, *kept[doctrine.sha256])
+
+    def screen(guard: LeakGuard, verdicts: dict[bytes, str | None], text: str) -> str | None:
         # By its digest, so that nobody's words are held here.
         key = blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
         if key not in verdicts:
@@ -64,7 +78,7 @@ def context_screen(
             verdicts[key] = (scan_reply(text, content_checks=content_checks)
                              or guard.check(text))
         return verdicts[key]
-    return screen
+    return ContextScreen(for_one_read)
 
 
 def ground(cfg, content_checks, doctrine_store) -> GroundWiring:

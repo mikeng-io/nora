@@ -84,7 +84,7 @@ async def by_shown_words(
     over before all were looked through there is no answer, for nobody knows what was missed."""
     started = monotonic()
     try:
-        async with asyncio.timeout_at(session._deadline):
+        async with asyncio.timeout_at(session._deadline), session.scanning():
             asked = await _asked(session, words)
             found, whole = await _holding(session, asked, shown)
     except GraphReadError as exc:

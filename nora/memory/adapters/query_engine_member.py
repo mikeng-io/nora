@@ -123,16 +123,22 @@ class _MemberSession(SqlGraphRead):
     @asynccontextmanager
     async def apart(self) -> AsyncIterator[None]:
         """A part of its own: where it fails or is slow, the rest of the read goes on."""
-        async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
-            was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
+        async with (asyncio.timeout_at(self._deadline), self._conn.begin_nested(),
+                    self.scanning()):
             await self._end_by(self._deadline)
             yield
-            await self._conn.execute(_STATEMENT_LIMIT, {"to": was})
 
-    async def begin_scan(self) -> None:
-        """Before each step of what looks for rows: a quarter of the time is for loading them, so a
-        step that would begin in it is refused."""
-        await self._end_by(self._deadline - self._budget.seconds / 4)
+    @asynccontextmanager
+    async def scanning(self) -> AsyncIterator[None]:
+        """Steps with a limit each, which what is read after them does not keep."""
+        was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
+        yield
+        await self._conn.execute(_STATEMENT_LIMIT, {"to": was})
+
+    async def begin_scan(self, kept: int = 4) -> None:
+        """Before each step of what looks for rows: one part in `kept` of the time is for loading
+        them, so a step that would begin in it is refused."""
+        await self._end_by(self._deadline - self._budget.seconds / kept)
 
     async def _end_by(self, deadline: float) -> None:
         """Let Postgres end a slow statement at half of what is left until `deadline`."""
