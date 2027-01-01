@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parents[2]
 COMBINATIONS = {
     "none": ((), set()),
     "discord": (("--platforms", "discord"), {"discord-bridge", "bridge-projection"}),
+    "discord+portal": (("--platforms", "discord", "--portal"),
+                       {"discord-bridge", "portal", "public-door", "kratos", "hydra"}),
     "telegram+portal": (("--platforms", "telegram", "--portal"),
                         {"telegram-bridge", "portal", "public-door", "kratos", "hydra"}),
     "whatsapp+portal": (("--platforms", "whatsapp", "--portal", "--origin", "https://nora.example"),
@@ -183,7 +185,7 @@ def test_noras_own_verifier_knows_every_credential_that_init_makes(tmp_path):
                     "--capabilities", "voice")
     values = instance.env().values
     names = [pair for profile in (*PLATFORMS, "voice") for pair in credentials.pairs(profile)]
-    assert len(names) == 5 * 3 + 1 + 3
+    assert len(names) == 5 * 3 + 2 + 3
     services = Services((ServiceRegistration(
         name=recogniser.lower().replace("_", "-"), contracts=frozenset({ContractName.SYSTEM})),
         values[recogniser]) for _, recogniser in names)
@@ -202,7 +204,8 @@ def test_nora_starts_with_the_credentials_and_finds_each_bridge(tmp_path, monkey
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
     cfg = load(instance.config, reads_settings=False)
     registered = {one.name: one for one, _ in cfg.service_registrations()}
-    assert set(registered) == {"telegram-bridge-intake", "voice-wake"} | {
+    assert set(registered) == {
+        "discord-bridge-intake", "telegram-bridge-intake", "voice-wake"} | {
         f"{name}-bridge" for name in PLATFORMS}
     accounts = {one.platform_account for one in registered.values()} - {None}
     assert accounts == {f"{name}:{name}-acct-1" for name in PLATFORMS}
@@ -493,6 +496,41 @@ def test_doctor_names_what_is_wrong(tmp_path, capsys, file, pattern, to, code, s
     edit(instance.folder / file, pattern, to)
     found, said = examined(instance, capsys)
     assert found == code and says in said
+
+
+@pytest.mark.parametrize("platform", ["discord", "telegram"])
+def test_a_bots_token_can_be_given_in_the_web_app_and_doctor_asks_for_none(
+        tmp_path, capsys, platform):
+    instance = made(tmp_path / "nora", "--platforms", platform, "--portal")
+    assert f"{platform}: give her its bot's token in the web app" in capsys.readouterr().out
+    assert examined(instance, capsys)[0] == 0
+    begin = f"{platform.upper()}_BRIDGE"
+    values = instance.env().values
+    assert values[f"{begin}_CONNECTION_URL"] == "http://nora:9110"
+    service = load(instance.config, require_secrets=False,
+                   reads_settings=False).api.services[f"{platform}-bridge"]
+    assert (service.connection, service.recogniser_env) == (platform, f"NORA_SERVICE_{begin}")
+    # Half of what asking her takes stops the bridge.
+    edit(instance.env_file, rf"^{begin}_CONNECTION_CREDENTIAL=.*", "")
+    code, said = examined(instance, capsys)
+    assert code == 2 and f"{begin}_CONNECTION_CREDENTIAL" in said
+
+
+def test_the_audio_controller_takes_discords_token_from_the_host_alone(tmp_path, capsys):
+    instance = made(tmp_path / "nora", "--platforms", "discord", "--portal",
+                    "--capabilities", "voice")
+    assert "as DISCORD_BOT_TOKEN" in capsys.readouterr().out
+    code, said = examined(instance, capsys)
+    assert code == 1 and "waits for DISCORD_BOT_TOKEN" in said
+
+
+def test_an_instance_whose_discord_bridge_cannot_ask_her_yet_still_runs(tmp_path, capsys):
+    instance = made(tmp_path / "nora", "--platforms", "discord", "--portal")
+    edit(instance.env_file, r"^(DISCORD_BRIDGE_CONNECTION_|NORA_SERVICE_DISCORD_).*", "")
+    code, said = examined(instance, capsys)
+    assert code == 1 and "waits for DISCORD_BOT_TOKEN" in said
+    edit(instance.env_file, r"^DISCORD_BOT_TOKEN=.*", "DISCORD_BOT_TOKEN=generated")
+    assert examined(instance, capsys)[0] == 0
 
 
 @pytest.mark.parametrize("name", ["config.toml", "identity.toml", "policy.toml", "compose.yaml"])

@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,17 +15,18 @@ from aiohttp import web
 
 from nora.app.composition_models import lane
 from nora.app.composition_readers import search_provider
-from nora.app.connection_trials import trials
+from nora.app.connection_trials import Tried, _discord, trials
 from nora.app.given_keys import outside_custody
-from nora.app.known_services import known_services
+from nora.app.known_services import DISCORD, TELEGRAM, known_services
 from nora.app.raw_clients import _StructuredCompletionClient
 from nora.app.startup import StartupError
 from nora.config import ConfigError, RouteConfig, load
+from nora.config.api import ServiceConfig
 from nora.config.custody import CustodyConfig
 from nora.config.models import ModelRoute, ProviderConfig
 from nora.config.provider_catalog import CATALOG
 from nora.config.search import SearchConfig
-from nora.domain.connections import NoOutsideKeyError
+from nora.domain.connections import NoOutsideKeyError, OutsideAccount
 from nora.domain.credentials import SecretValue
 from nora.domain.usage import ModelCall, keep_usage
 from nora.infra.credentials import make_master_key
@@ -346,3 +348,97 @@ async def test_each_call_is_recorded_whatever_becomes_of_the_key_while_she_runs(
     assert _told(took) == [("big-one", "m", "ok", 9, 2), ("big-one", None, "failed", None, None),
                            ("big-one", "m", "ok", 9, 2)]
     assert len(there.asked) == 2
+
+
+BOT_TOKEN = "planted-id.planted-time.planted-secret"  # noqa: S105 — made up
+
+
+@dataclass
+class DiscordThere:
+    """Discord's `users/@me`: what it says, and the address and credential of each request."""
+
+    said: Callable[[], web.Response] = lambda: web.json_response(
+        {"id": "7001700170", "username": "her_bot", "discriminator": "0042", "bot": True})
+    asked: list[tuple[str, str, str]] = field(default_factory=list)
+    base: str = ""
+
+    async def answer(self, request: web.Request) -> web.Response:
+        self.asked.append((request.method, request.path, request.headers["Authorization"]))
+        return self.said()
+
+
+@pytest.fixture
+async def discord_there(aiohttp_server: Any) -> DiscordThere:
+    there, app = DiscordThere(), web.Application()
+    app.router.add_route("*", "/{rest:.*}", there.answer)
+    there.base = str((await aiohttp_server(app)).make_url("/api/v10"))
+    return there
+
+
+async def test_a_token_is_tried_at_discord_and_whose_bot_it_is_is_asked(
+    discord_there: DiscordThere,
+) -> None:
+    tried = await _discord(SecretValue(BOT_TOKEN), base_url=discord_there.base)
+    assert tried == Tried("works", OutsideAccount("7001700170", "@her_bot#0042"))
+    assert discord_there.asked == [("GET", "/api/v10/users/@me", f"Bot {BOT_TOKEN}")]
+
+
+@pytest.mark.parametrize(("said", "end"), [
+    (lambda: web.Response(status=401, text=BOT_TOKEN), "turned_away"),
+    (lambda: web.Response(status=403, text=BOT_TOKEN), "turned_away"),
+    (lambda: web.Response(status=429, text=BOT_TOKEN), "no_answer"),
+    (lambda: web.Response(status=500, text=BOT_TOKEN), "no_answer"),
+    (lambda: web.Response(status=307, headers={"Location": "/elsewhere"}), "failed"),
+    (lambda: web.Response(text=f"not json {BOT_TOKEN}"), "failed"),
+    (lambda: web.json_response([BOT_TOKEN]), "failed"),
+    (lambda: web.json_response({"username": BOT_TOKEN}), "failed"),
+    (lambda: web.json_response({"id": 7001700170}), "failed"),
+    (lambda: web.json_response({"id": f"7001 {BOT_TOKEN}"}), "failed"),
+])
+async def test_discord_says_whose_it_is_or_nothing_counts_and_nothing_of_it_is_logged(
+    discord_there: DiscordThere, caplog: pytest.LogCaptureFixture, said: Any, end: str,
+) -> None:
+    discord_there.said = said
+    with caplog.at_level(logging.DEBUG):
+        tried = await _discord(SecretValue(BOT_TOKEN), base_url=discord_there.base)
+    assert tried == Tried(end)
+    assert len(discord_there.asked) == 1, "the token goes to no second address"
+    told = [repr(vars(r)) for r in caplog.records if r.name == "nora.app.connection_trials"]
+    assert len(told) == 1 and "Discord" in told[0]
+    assert not [r for r in caplog.records
+                if r.name != "aiohttp.access" and "planted" in repr(vars(r))]
+
+
+async def test_where_discord_is_away_is_no_answer(unused_tcp_port: int) -> None:
+    base = f"http://127.0.0.1:{unused_tcp_port}"
+    assert (await _discord(SecretValue(BOT_TOKEN), base_url=base)).end == "no_answer"
+
+
+@pytest.mark.parametrize("no_token", ["two words", "a\r\nX-Other: b", "a/b", "a" * 257])
+async def test_what_cannot_be_discords_token_is_never_sent(
+    discord_there: DiscordThere, no_token: str,
+) -> None:
+    tried = await _discord(SecretValue(no_token), base_url=discord_there.base)
+    assert (tried.end, discord_there.asked) == ("turned_away", [])
+
+
+@pytest.mark.parametrize("chat", [DISCORD, TELEGRAM])
+@pytest.mark.parametrize(("without", "connects"), [
+    (None, True), ("custody", False), ("api", False), ("platform", False)])
+def test_a_bots_token_is_taken_where_it_is_sealed_asked_for_and_used(
+    example_config: Any, tmp_path: Path, chat: str, without: str | None, connects: bool,
+) -> None:
+    changes = {
+        "platform": {f"platforms.{chat}.enabled": True},
+        "custody": {"custody": CustodyConfig(instance="nora", public_key="made-up",
+                                             master_key_file=tmp_path / "master")},
+        "api": {"api": example_config.api.model_copy(update={"services": {
+            f"{chat}-bridge": ServiceConfig(
+                contracts=("system",), collections=("system.own-credentials",), connection=chat,
+                recogniser_env="NOBODY_SET")}})}}
+    cfg = override_config(example_config, {
+        key: value for part, change in changes.items() if part != without
+        for key, value in change.items()})
+    assert [s.id for s in known_services(cfg)
+            if s.use == "chat" and s.connects] == ([chat] if connects else [])
+    assert chat in trials(cfg)

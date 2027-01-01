@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import aiohttp
 
 from nora.app.known_services import (
+    DISCORD,
     EXA,
     GOOGLE_MAPS,
     TAVILY,
@@ -26,6 +27,8 @@ from nora.app.known_services import (
 from nora.domain.connections import OutsideAccount, model_service
 from nora.domain.credentials import SecretValue
 from nora.domain.usage import measured, told_model
+from nora.platform.discord.self_id import render_handle
+from nora.platform.discord.send import DEFAULT_API_BASE as DISCORD_API
 from nora.platform.telegram.bot_api import (
     DEFAULT_BASE_URL,
     BotApi,
@@ -48,6 +51,8 @@ _ANYWHERE = "Victoria Peak"
 #: A model that is not there or cannot talk, asked with a key that was taken.
 _NOT_OF_THE_KEY = frozenset({400, 404, 422})
 _BOT_TOKEN = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{1,128}")
+_DISCORD_TOKEN = re.compile(r"[A-Za-z0-9._-]{1,256}")
+_DISCORD_ID = re.compile(r"[0-9]{1,20}")
 
 
 @dataclass(frozen=True)
@@ -202,12 +207,28 @@ async def _telegram(value: SecretValue, *, base_url: str = DEFAULT_BASE_URL) -> 
         str(me["id"]), f"@{name}" if isinstance(name, str) else str(me["id"])))
 
 
+async def _discord(value: SecretValue, *, base_url: str = DISCORD_API) -> Tried:
+    """Whose bot it is, by its unchanging id."""
+    # Anything that is no token is never sent: it could break out of the header.
+    if not _DISCORD_TOKEN.fullmatch(value.reveal()):
+        return Tried("turned_away")
+    end, me = await _ask("Discord", _Asked(
+        f"{base_url}/users/@me", {"Authorization": f"Bot {value.reveal()}"}))
+    if end != "works":
+        return Tried(end)
+    key = me.get("id") if isinstance(me, dict) else None
+    if not isinstance(key, str) or not _DISCORD_ID.fullmatch(key):
+        return Tried("failed")
+    return Tried("works", OutsideAccount(
+        key, render_handle(me.get("username"), me.get("discriminator")) or key))
+
+
 def trials(cfg: Config) -> Mapping[str, Trial]:
     """How each service that can be connected here is asked."""
     asked: dict[str, Trial] = {
         TAVILY: functools.partial(_tavily, cfg), EXA: functools.partial(_exa, cfg),
         GOOGLE_MAPS: functools.partial(_maps, cfg),
-        TELEGRAM: _telegram}
+        TELEGRAM: _telegram, DISCORD: _discord}
     for service in known_services(cfg):
         if service.use == "models":
             asked[service.id] = functools.partial(_model, cfg, service.id)

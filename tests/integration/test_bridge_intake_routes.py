@@ -71,17 +71,15 @@ def _env(tmp_path: Path, **route: str) -> dict[str, str]:
 
 def _settings_read_by(bridge: str, env: dict[str, str], monkeypatch) -> IntakeSettings:
     """What the bridge's own entry reads from this environment when it starts."""
-    if bridge == "telegram":
+    if bridge != "signal":
         intake: IntakeSettings = _load(
-            "deploy/telegram-bridge/entry.py").config_from_env(env).intake
+            f"deploy/{bridge}-bridge/entry.py").config_from_env(env).intake
         return intake
     for name in _ROUTES:
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    if bridge == "signal":
-        return SIGNAL.BridgeConfig.from_env().intake
-    return _load("deploy/discord-bridge/entry.py").INTAKE
+    return SIGNAL.BridgeConfig.from_env().intake
 
 
 @pytest.mark.parametrize("bridge", BRIDGES)
