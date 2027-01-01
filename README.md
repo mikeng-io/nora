@@ -137,7 +137,7 @@ Nora is an experimental personal project, developed in the open as a study of
 assistants that live with people over time. It is not a product. Interfaces and
 deployment requirements change between releases.
 
-- **Installing her is ready, but not public yet.** The `nora` command and the
+- **The install path is built, but not public yet.** The `nora` command and the
   Compose file below are in this repository and built with every release. Most of
   the images still need access to the registry, and `nora-cli` is not on PyPI or
   Homebrew. Nobody has walked the whole path on a clean machine yet.
@@ -174,7 +174,8 @@ to be public.
   none of them and the web app alone.
 - **Models:** `openai`, `openrouter`, `gemini` and `anthropic` are known by name.
   Amazon Bedrock and any OpenAI-compatible address work too, such as Ollama or
-  vLLM on your own computer.
+  vLLM on your own computer. You choose them in the web app; without it, [name
+  them in a file](docs/operations/install.md#the-models), one for pictures too.
 - **Other tools:** `nora mcp` lets Claude, Cursor, Codex and other MCP clients
   read what you allow them. [The command line and MCP](docs/operations/mcp-and-cli.md)
   says how.

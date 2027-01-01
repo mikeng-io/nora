@@ -50,8 +50,17 @@ nora logout https://nora.example    # ends the sign-in at Nora too
 - **Several Noras** are kept side by side. Name one with `nora login … --instance home` and use it with
   `nora get … --instance home`.
 
-On the computer she runs on, with `NORA_OPERATOR_TOKEN` in the environment, `get` and `do` call her private door as the
-operator instead. Each says which door it calls.
+### On the computer she runs on
+
+Sign in as above, at `http://localhost:3401` where that is her address. Her private door, where whoever runs her calls as the
+operator, is not published to this computer, so call it inside her container, from the instance's folder:
+
+```bash
+docker compose exec nora uv run --no-sync python -m nora get health
+```
+
+This needs no web app and no sign-in, but `NORA_OPERATOR_TOKEN` in `.env`. `nora init` makes one; by hand, take
+`openssl rand -hex 32` and recreate `nora`. Each call says which door it takes.
 
 ## Connect an outside model
 

@@ -89,11 +89,27 @@ What each bot has to be allowed at its platform is in [Connect a platform](platf
 
 - **With the web app,** give her a provider's key under Connections and choose the models under Behaviour. `openai`,
   `openrouter`, `gemini` and `anthropic` are there [with their addresses](configuration.md#model-endpoints).
-- **Without it,** write `base_url` and `model` under `[llm]` in `config.toml`, and the key in `.env` as
-  `OMNIROUTE_API_KEY`. That takes any OpenAI-compatible address, those of the four included. The Compose file hands her no
-  `OPENAI_API_KEY` or the like, so a provider chosen by its name finds its key only in the web app.
-- **A model on this computer,** with Ollama or vLLM: `base_url = "http://host.docker.internal:<port>/v1"`, for
-  `localhost` would be her container. It has to listen on more than `127.0.0.1` on Linux.
+- **Without it,** write them in `config.toml` before `nora up`, and the key in `.env` as `OMNIROUTE_API_KEY`:
+
+  ```toml
+  [llm]
+  base_url = "https://api.example.com/v1"
+  model = "…"                # answers people
+
+  [judge]
+  model = "…"                # the second model, below
+
+  [media]
+  vision_model = "…"         # describes pictures; the first one again, if it can see
+  ```
+
+  Put each line into the table that is there already. **`nora up` refuses a model without one for pictures.** Where none of
+  yours can see, add `[media.describe.image]` with `enabled = false` instead. Any OpenAI-compatible address will do, those of
+  the four included. The Compose file hands her no `OPENAI_API_KEY` or the like, so a provider chosen by its name finds its
+  key only in the web app.
+- **A model on this computer,** with Ollama or vLLM: the same, with `base_url = "http://host.docker.internal:<port>/v1"`, for
+  `localhost` would be her container. It has to listen on more than `127.0.0.1` on Linux. **If it takes no key, set
+  `OMNIROUTE_API_KEY` to any word**, such as `none`: while it is empty, `nora up` stops and says that a credential is missing.
 - **Amazon Bedrock** takes [a table of its own](configuration.md#amazon-bedrock) and AWS's own sign-in. Hand her its
   variables in a `compose.override.yaml` beside `compose.yaml`, under `services.nora.environment`.
 - **The second model** checks what she learns and has to be another than the one she reflects with. It is `model` under
@@ -122,17 +138,39 @@ Nothing else has to be reachable. [Exposure](exposure.md) has every way in and w
 - **her files**, in the volume of the extra `rustfs`;
 - **the linked sessions** of WhatsApp, Signal and Instagram, each in a volume of its bridge.
 
-To bring a saved database back, put the saved `.env` and settings into the instance's folder, and begin with no volume of
-the database. Then, in that folder:
+**To bring her back,** begin where she has no volumes: on another computer, or after `docker compose down -v`, which deletes
+all of them, the linked sessions and her files too. Each copy is a folder `~/.nora/backups/<project>/<time>`.
 
-```bash
-docker compose up -d --wait db
-docker compose exec -T db psql -U nora -d postgres < nora.sql
-```
+1. Copy everything in it, `.env` and `nora.sql` included, into the instance's folder, and go there:
 
-It complains that `nora` exists already, which is right. Start her with the release that `release.json` in the copy
-names, or a later one: **an older release does not start on a database that a newer one has changed.** What belongs
-together, and why, is in [backup](backup-and-upgrade.md#what-belongs-to-the-set).
+   ```bash
+   mkdir -p -m 700 ~/.nora/instances/default
+   cp -R ~/.nora/backups/<project>/<time>/. ~/.nora/instances/default/
+   cd ~/.nora/instances/default
+   ```
+
+2. Bring the database back. It complains that the role and the database `nora` exist already, which is right:
+
+   ```bash
+   docker compose up -d --wait db
+   docker compose exec -T db psql -U nora -d postgres < nora.sql
+   ```
+
+3. Put the master key back, here from `~/nora-master-key`. This writes it as her own user, for her alone:
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint sh nora \
+     -c 'umask 077 && cat > /app/state/master-key' < ~/nora-master-key
+   ```
+
+   **If you kept no copy,** take the whole table `[custody]` out of `config.toml` instead. `nora up` then makes a new key,
+   and every credential that was given in the web app has to be given there again. With the table and without its key she does
+   not start, and `nora init --force` does not change that.
+4. Run `nora up`, then delete `nora.sql` from that folder: it holds everything she knows.
+
+`NORA_TAG` in `.env` has to name the release that made the copy, which `release.json` tells, or a later one: **an older
+release does not start on a database that a newer one has changed.** What belongs together, and why, is in
+[backup](backup-and-upgrade.md#what-belongs-to-the-set).
 
 ## Extras
 
@@ -156,8 +194,10 @@ Before a stranger can follow this page from nothing to an answer
 3. **A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and
    silence in any other, a restart, an upgrade and a restore.
 
-`nora doctor` and `nora config validate` read the files and ask Docker. Neither asks whether a model answers or a platform
-takes its token.
+Two checks help meanwhile, and neither asks whether a model answers or a platform takes its token:
+
+- `nora doctor` looks at Docker, the files and who may read them, the passwords, and how she is while she runs.
+- `docker compose exec nora uv run --no-sync python -m nora config validate` checks the keys and values of `config.toml` alone.
 
 ## Other ways to run her
 

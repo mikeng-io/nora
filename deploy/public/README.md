@@ -70,9 +70,17 @@ Besides `enabled = true`, these need an address in `config.toml`:
    [judge]
    model = "…"                       # another model at the same address, which checks what she learns
 
+   [media]
+   vision_model = "…"                # describes pictures; the first one again, if it can see
+
    [api]
    private_host = "0.0.0.0"          # so that the bridges reach her; the port is not published
    ```
+
+   **Replace every other `your-…-model-id` in the file too**, for each is only a placeholder: those under
+   `[media.describe.image]`, `[media.describe.audio]` and `[media.describe.video]` name what describes each kind. Where you
+   have no model for one, write `enabled = false` in its table. She does not use the one under `[evals]`. If your model takes no key, set `OMNIROUTE_API_KEY` in `.env` to
+   any word, such as `none`: she does not start while it is empty.
 
    Every platform is off in the example. Leave `[store] data_dir` as it is there: that is the volume, and anything else is
    lost with the container.

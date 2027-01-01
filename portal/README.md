@@ -238,7 +238,8 @@ puts one moment of the room's week on it.
 
 The tiles, the hills and the letters are served from the portal's own origin, so no map
 provider learns who looks where. A release's [image](../deploy/portal/README.md) has them: this repository's own holds Hong Kong's
-streets, and a fork's the outline of the world, unless its publisher is given a box as `NORA_BASEMAP_BBOX`. They
+streets, and a fork's the outline of the world alone. `scripts/release_bundle.py` takes another box from the environment
+variable `NORA_BASEMAP_BBOX`, which the release workflow does not set. They
 are not in git; for your own build, fetch them once with a `west,south,east,north` box around your city:
 
 ```
