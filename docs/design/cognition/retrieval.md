@@ -1,19 +1,20 @@
 ---
 class: design
-subject: "one read semantics for prefetch and read tools"
+subject: "one read semantics for prefetch, read tools and the queries of Nora's API"
 owns:
   - walk: "going from several rows at once along their edges, the nearest first, and bringing back what was reached together with the way that led there"
   - nearness: "how strongly the graph joins a row to where a walk started; it says what is looked at first and never that it matters"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/api/contracts.md, rel: uses}
 ---
 
 # Retrieval
 
-Retrieval is the [query engine](query-engine.md)'s read behind prefetch and
-every graph read tool: scope first, resolve what is asked once, find seeds, walk
-edges, load current rows.
+Retrieval is the [query engine](query-engine.md)'s read behind prefetch, every
+graph read tool and the graph queries of [Nora's API](../api/contracts.md#reading):
+scope first, resolve what is asked once, find seeds, walk edges, load current rows.
 A read starts at its anchors and grows outward; it never starts from
 everything it may see.
 
@@ -22,21 +23,28 @@ everything it may see.
 | step | actor | does |
 |---|---|---|
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons and exposure the read may see, as conditions every later step applies; it enumerates no rows |
-| **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
+| **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous; a query of the API has no such step |
 | **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
 | **walk** | code | follows edges from all seeds together ([the walk](#the-walk)) by endpoint and type, checking each edge and endpoint against the scope, bounded in rows, edges and working time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
-Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
-model-chosen anchors. Both return the same shape.
+Its users differ in who chooses the anchors: code for prefetch, the model for a read
+tool, the caller for a query of the API. All return the same shape.
+
+**A query of the API** reads under the [member authority](query-engine.md#authority), which
+for an MCP client is narrowed by [what may leave](../api/clients.md#mcp) before anything is
+searched. Its seeds are the caller's `words`, the holdings it names by id, or both, taken as
+given inside one unit: no model reads the question. Every other step is the same. A named row
+outside the scope reads as one that does not exist.
 
 ## The walk
 
 A list answers what is asked. A walk also finds what nobody asked for, because ways that start apart can meet.
 
 - **It starts from two sides at once**: from what is going on, and from what the graph holds of Nora's mind: her open intentions, what
-  others owe, the wants that grew and what she expects. What lies between the two is where something can be done. Her
+  others owe, the wants that grew and what she expects. What lies between the two is where something can be done. A query of
+  the API starts from what it names alone. Her
   [first wants](cycle.md#where-her-wants-come-from) are doctrine and start no walk; with them she reads what it brings.
 - **It starts from, passes and ends at any entity**: a person, a place, a project, a game, a matter. A way from one place by a dish to
   another place needs nobody on it.
@@ -57,7 +65,7 @@ A list answers what is asked. A walk also finds what nobody asked for, because w
 |---|---|
 | **[Clearance](../system/read-path.md)** | what is there at all for this reader |
 | **code** | what is near, by one rule for every kind of row and every reader, set by measuring |
-| **Nora** | what matters, and whether and from where to walk on |
+| **Nora**, or the caller of a query | what matters, and whether and from where to walk on |
 
 **What the ways mean is not computed.** That two people never met and both like the same thing, or that something comes after every
 dinner, is there for Nora to see, and [emerges](emergence.md) from true edges and good ways.
@@ -238,8 +246,8 @@ A step that is full names its limit, and one out of time what it did not read
   the verdict under the same scope, never copied into it. Basis,
   confidence, assertion time, state and edges appear only when they differ
   from an observed, live item's defaults: an inferred claim shows its
-  reasoning and confidence, a retired row its state. A full row id or a store
-  name is never shown.
+  reasoning and confidence, a retired row its state. A store name is never
+  shown, and a full row id only to a caller of the API, who walks on from it.
 - **Coverage is measured, not assumed.** A read that names exact terms scans
   its whole scope for them. It is complete when the scan finished within its
   budget and every row containing a term was returned or counted, so "nothing

@@ -109,8 +109,8 @@ small set of host commands for when she is stopped or must not be needed.
 ## MCP
 
 The **MCP server** offers allowed reads and granted operations as MCP tools, built on the same
-[client engine](#the-client-engine) as the command line. It adds no route, no rule and no
-offline host command.
+[client engine](#the-client-engine) as the command line: all of them, or the part it is
+started for. It adds no route, no rule and no offline host command.
 
 - **Connected by an MCP grant.** Approved in the browser with OAuth authorization code and PKCE
   and [fresh proof](../web/sign-in.md#fresh-proof), bound to that person, that client, this Nora,
@@ -137,6 +137,14 @@ offline host command.
   `presence`, `management`, process-changing `system` operations or [live
   changes](conventions.md#live-changes). A path or kind that is closed to it, or that its grant does not
   name, reads as one that does not exist.
+- **It can be started for a part of what its grant opens**, because an outside model chooses better
+  among few tools. Narrowed to named contracts, such as `graph` alone, it lists only the
+  collections and granted operations of those. Bound to one unit, it fills in `unit` on every call
+  that takes one and does not ask the model for it; the `rooms` of `graph`, which tell the units
+  there are, go too, unless a tool still offered needs a room.
+- **That focus is never a security boundary.** It takes tools out of the model's sight, at the
+  client, and nothing out of the grant's reach. The public door still asks for the grant, the `mcp`
+  class, clearance and egress on every request, as if nothing had been narrowed.
 - **What it returns leaves Nora**, to a model someone else runs. So it is
   [egress](../cognition/boundaries.md#egress): it receives no internal or location row, nothing
   from a direct room, no deed or ended intention ([threads](../web/threads.md#who-sees-a-thread)),
@@ -165,6 +173,14 @@ offline host command.
   maintenance and personal use call one API; the private door separates host authority from
   internet callers, and the recorded `mcp` class separates outside models from a person's own
   terminal.
+- **A focused view of the graph, not a server for it.** An outside agent that works on the graph
+  needs fewer tools, not another way in: a second server would bring a second sign-in and decide
+  clearance again. The same `situations` and `holdings` [queries](contracts.md#reading) serve the
+  portal, a hook that an outside coding agent runs once, and a model that asks through a focused
+  MCP server. The last two hold an [MCP grant](#mcp), since both answers leave Nora. All of it
+  only reads: what the graph holds is written from `intake` and by Nora's own loops. Her
+  [plugins](../agent/plugins.md) face inward, adding sources and actions to her, and are no part
+  of fitting her into another agent.
 - **Fresh proof in the portal alone.** One browser ceremony leaves one place to defend against
   phishing and prompt injection and keeps both derived clients small.
 - **Fail-closed MCP grants and egress.** An outside model can be steered by untrusted text it

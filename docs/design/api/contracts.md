@@ -88,74 +88,88 @@ holds each one's shape.
 
 - Attachments, exports and documents are read for one room by its id in `management`. A room the
   caller may not view answers as one that does not exist.
-- A lesson is read by the operator under the [operator
-  authority](../cognition/query-engine.md#authority), one unit at a time, with the revision a
-  correction must name.
-- `graph` and `presence` are read under the [query engine](../cognition/query-engine.md#authority)'s
-  member and subject authorities for a person.
+- For a person, `graph` and `presence` are read under the [query
+  engine](../cognition/query-engine.md#authority)'s member and subject authorities. A lesson is read by
+  the operator, under the operator authority, one unit at a time, with the revision a correction must name.
 - A thread is one of Nora's own [presentations](../cognition/graph.md#presentations),
   so it is a resource of `graph`. A page is not.
-- **Holdings** are what Nora holds, for drawing over time: the items and aggregates
-  her beliefs stand on, what was said, shared, seen or counted, and her claims and
-  intentions. Their shape says what a row is, in one word of a closed set and never a
-  table's name, when, who said or did it, whose, where and what it rests on, and carries
-  no words; the words are read by id. A row is in it only when the member authority
-  admits it, and a line between two rows only when both ends are admitted: nothing new
-  decides who sees a row. What people said in a direct room reaches its holder as a row
-  whose words stay in that room, and the answer says so, apart from words not sent.
+- **Holdings** are what Nora holds: the items and aggregates her beliefs stand on, what was said,
+  shared, seen or counted, and her claims and intentions. A row is in them only when the member
+  authority admits it, and a line between two rows only when both ends are admitted: nothing new
+  decides who sees a row. What people said in a direct room reaches its holder as a row whose words
+  stay in that room, and the answer says so, apart from words not sent.
+- **Holdings are listed, to draw them over time**: those of a window, or all that are open. A row's
+  shape says what it is, in one word of a closed set and never a table's name, when, who said or
+  did it, whose, where and what it rests on, and carries no words; the words are read by id.
+- **Holdings are queried, to find and follow them**, by [retrieval](../cognition/retrieval.md): from
+  `words`, holdings named by id, or both, in one unit. It walks the admitted edges, the nearest first:
+  `about`, `cites`, `draws on`, `rests on`, `serves`, `closed by`, `part of` and `at`. Derived rows
+  come first, so claims, intentions, entities and exchanges before single items, each with its words
+  by the rule above, its basis, what is inferred also with confidence and reasoning, and the way that
+  led to it, which passes only through rows this read may give. The answer says whether all was looked
+  through or which bound stopped it. A query from a row it gave walks on from there, so search,
+  lineage and neighbourhood are one read.
+- **Situations** are the unit's [situations](../cognition/claims.md#situations) that have not ended,
+  what people owe each other among them, under the member authority: listed, or queried by `words` or
+  an entity, which also finds the [quiet](../cognition/claims.md#how-a-claim-ends) ones. Each tells
+  its sort, its span or due day, who owes it to whom, its confidence, the open intentions joined to it
+  and the ids of its evidence, and has the same id in *holdings*, where a query leads back to its
+  sources. *Claims* are another read: the caller's own profile, under the subject authority. Someone
+  else's facts, traits and guesses are in none of the three.
+- **What is kept back leaves no trace in them.** The authority, and for an MCP client [what may
+  leave](clients.md#mcp), narrow rows and evidence before any is ranked, counted, given a place or
+  called complete. What is kept back is never told as unknown, takes no place, and never leaves a page
+  short with a cursor to more. Where clearance fails, or a read the answer rests on, it is
+  *unavailable*, never empty or a count of zero ([more is not
+  unread](../cognition/query-engine.md#more-is-not-unread)).
 - **A holding says something by itself, or it is no row.** One that only holds another is told
-  as that one: a conversation of a single message as the message, and a message that is only a
-  picture as the picture. Lines to it lead there, and its id answers with the other, still
-  admitted by itself. What says nothing, such as a message that was taken back or a count of no
-  answers, is left out; a removal stays, so that a reader knows words it holds are gone. The
-  words of a row about messages, such as a conversation, a reaction or an edit, are read from
-  those messages under the same rule, and a conversation carries the title of the newest live
-  claim about it that the reader may see. What a message was sent with is told beside its words,
-  by its kind and what it shows, never by the marker Nora reads it by. What is stored, and what Nora herself reads, is the
-  same as before.
-- **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
-  it belongs to, and is not a way to see it from another.
-- A person's position is returned by one read only, the
-  [map read](../location/README.md#the-map-read). A saved place's own point is returned with it.
+  as that one: a conversation of a single message as the message, a message that is only a picture
+  as the picture. Lines to it lead there, and its id answers with the other, still admitted by
+  itself. What says nothing, such as a message taken back or a count of no answers, is left out; a
+  removal stays, so that a reader knows words it holds are gone. The words of a row about messages,
+  such as a conversation, a reaction or an edit, are read from those messages under the same rule,
+  and a conversation carries the title of the newest live claim about it that the reader may see.
+  What a message was sent with is told beside its words, by its kind and what it shows, never by the
+  marker Nora reads it by. What is stored, and what Nora herself reads, stays as it is.
+- **The unit bounds the whole answer.** What someone wrote or owns is found in the unit it belongs to,
+  and is not a way to see it from another.
+- A person's position is returned by one read only, the [map read](../location/README.md#the-map-read).
+  A saved place's own point is returned with it.
 - *Places* are those people saved for the units the caller belongs to, and the provider's of
-  the circles the caller shares now. Any other does not exist for them: not in the list, not by
-  its id, and not in what an operation on it answers. An operation changes a unit's place alone;
-  the provider's is no such place to it.
+  the circles the caller shares now. Any other does not exist for them, in the list, by its id or
+  in what an operation answers. An operation changes a unit's place alone, never the provider's,
+  which is no such place to it.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
-  what was interrupted before. It is told from readings of the source itself and never from
-  people's accounts. A state that began longer ago than the list looks back has no beginning
-  there, and its interruption has. Every person signed in reads it. Whoever holds a management
-  action anywhere in the instance reads all of it, and each of them the same; anyone else reads
-  [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
-  a part they are not shown is one that does not exist, and of interruptions they find
+  what was interrupted before. It is told from readings of the source itself, never from people's
+  accounts. A state that began longer ago than the list looks back has no beginning there, and its
+  interruption has. Whoever holds a management action anywhere in the instance reads all of it, each
+  the same; any other person signed in reads [less of it](../web/status.md#who-sees-what) in the same
+  shape: what they are not shown is empty, such a part does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
 - In `system`, *tools* and *skills* are what [people read of
-  her](../agent/skills.md#what-people-read-of-her): the tools this instance switched on and
-  the authored skills, the same for every person signed in, and with a unit the skills she learned
-  there that this person may see.
-- *Installations* has one item, the same for every person signed in but for one part: what this instance
-  offers and allows, such as the zone its days are in, how far back the map goes and what
-  may be [sent in](../web/chat.md#pictures-files-and-voice). What is switched off is empty.
-  It names the web app's [features](../web/control-panel.md#behaviour) that are on, and the [other
-  agents](../web/control-panel.md#the-area) the asker may be led to.
-  It names no setting, inner host or version, and never says whether a credential is there. Ways to
-  sign in are read before anybody is signed in, so they are a
-  [sign-in step](conventions.md#paths-and-methods) and not here.
+  her](../agent/skills.md#what-people-read-of-her): the tools switched on here and the authored
+  skills, the same for every person signed in, and with a unit the skills she learned there that
+  this person may see.
+- *Installations* has one item, what this instance offers and allows, such as the zone its days are
+  in, how far back the map goes and what may be [sent in](../web/chat.md#pictures-files-and-voice).
+  What is switched off is empty. It names the web app's [features](../web/control-panel.md#behaviour)
+  that are on and, the one part that differs between people, the [other
+  agents](../web/control-panel.md#the-area) the asker may be led to. It names no setting, inner host
+  or version, and never says whether a credential is there. Ways to sign in are read before anybody
+  is signed in, so they are a [sign-in step](conventions.md#paths-and-methods) and not here.
 - For an [MCP client](clients.md#mcp), reads are closed unless opened and follow non-private
-  views: in `graph`, everything but `messages`, which are the person's own private chats, its
-  `rooms` telling the ids and units the other reads are asked by; in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
-  no `interruptions`, and neither the location nor online-activity parts), `installations`
-  without other agents, `tools`, and `skills` (authored, plus learned only within the person's
-  clearance, narrowed by the MCP limits: one that rests on an internal row, as her own deeds are, is
-  not told);
-  `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`,
-  MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md)),
-  of `attachments` the list and not the file, and of `media` what was sent in shared rooms;
-  `references` stay person-only and picture `marks` stay browser-session-only
-  ([recognition](../media/recognition.md#where-references-come-from)). In `music`, MCP reads the
-  list without which device is playing, never reads song audio blobs, and may be granted list
-  operations alone (`play_on`, `stop_on` and `report` stay closed).
+  views. In `graph`: everything but `messages`, which are the person's own private chats; its `rooms`
+  tell the ids and units the other reads are asked by. In `system`: the everyone-signed-in view of
+  `health` (no administrator reasons, no `interruptions`, neither the location nor the online-activity
+  part), `installations` without other agents, `tools`, and `skills` (authored, and those learned
+  within the person's clearance and the MCP limits: none that rests on an internal row, as her deeds
+  are); `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`:
+  metadata-stripped copies, never original video ([custody](../media/custody.md)), of `attachments`
+  the list and not the file, of `media` what was sent in shared rooms; `references` stay person-only
+  and picture `marks` browser-session-only ([recognition](../media/recognition.md#where-references-come-from)).
+  In `music`: the list without which device is playing, never song audio, and list operations alone
+  where granted (`play_on`, `stop_on` and `report` stay closed).
 - *Setups* has one item, for whoever holds a management action on the instance: what is
   still [missing](../system/connections.md#set-up-from-nothing), which optional parts are on, the host facts that may be
   told, and the version that runs. *Connections* are read by whoever may manage credentials and *settings*,
@@ -166,51 +180,47 @@ holds each one's shape.
   and of a setting or a price from what to what. None names a credential, and to anybody else each reads as
   nothing found.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
-  in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
-  to the error service her own errors go to only where the operator switched that on, without who
-  sent them or from where. *Page visits* are told in the same way: how long a page took, which the door
-  puts among its own traces where that is switched on.
+  in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them,
+  without who sent them or from where, to the error service her own errors go to, only where the
+  operator switched that on. *Page visits*, how long a page took, are told alike and go among the door's own
+  traces where that is switched on.
 - In `management`, *identities* are the caller and [whom they
   see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
-  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of them
-  or those where they see one person, and a room's *members* the people on its member list, told with the time that list was last seen
-  whole. Where no such time is known the page is not complete, so nobody is taken to have left.
-  *Resources* are
-  those within the caller's [management reach](../identity/access.md#reading-access):
-  whoever is allowed a management action there reads them, and whoever may manage rooms there also how each
-  is set, what waits for a sign from inside and what was taken away. *Statements* are those
-  standing on one of them, read as [access](../identity/access.md#reading-access) says,
-  by holders of manage grants or delegate there. *Subjects* are their holders within
-  one resource and what *resources* shows beneath it, parent by parent, each with every
-  statement of theirs there that the same rule shows: a page counts holders and never
-  cuts one. *People* are those within one resource and what *resources* shows beneath
-  it, whether they hold anything or not. *Changes* are the statements given and taken
-  back on one resource, or within it, newest first, for whoever reads its statements. [Reading
-  access](../identity/access.md#reading-access) says who is among them and what is told.
-  *Links* are the link requests still open between an account of the caller's and
-  another: each holder sees both accounts as they are [shown](../identity/linking.md#in-the-portal),
-  what the link would do, who has approved and until when. Nobody else is told there is one.
+  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of
+  them or those where they see one person, and a room's *members* the people on its member list, told
+  with the time that list was last seen whole. Where no such time is known the page is not complete,
+  so nobody is taken to have left. *Resources* are those within the caller's [management
+  reach](../identity/access.md#reading-access): whoever is allowed a management action there reads
+  them, and whoever may manage rooms there also how each is set, what waits for a sign from inside
+  and what was taken away. *Statements* are those standing on one of them, read by holders of manage
+  grants or delegate there. *Subjects* are their holders within one resource and what *resources*
+  shows beneath it, parent by parent, each with every statement of theirs there that the same rule
+  shows: a page counts holders and never cuts one. *People* are those within the same bounds, whether
+  they hold anything or not. *Changes* are the statements given and taken back on one resource, or
+  within it, newest first, for whoever reads its statements. [Reading
+  access](../identity/access.md#reading-access) says who is among all these and what is told. *Links*
+  are the link requests still open between an account of the caller's and another: each holder sees
+  both accounts as they are [shown](../identity/linking.md#in-the-portal), what the link would do, who
+  has approved and until when. Nobody else is told there is one.
 - *Register* makes an identity of its own of one account that a room's member list shows, for whoever
-  manages members in that room. An account that is not on that list reads as none, also where Nora knows it from elsewhere.
-- *Suspend* is the [operator's at the host](../identity/access.md#scoped-authority) alone, on the private door: no
-  statement gives it to anybody, and the public door does not know the kind.
+  manages members in that room. An account not on that list reads as none, also where Nora knows it from elsewhere.
+- *Suspend* is the [operator's at the host](../identity/access.md#scoped-authority) alone, on the
+  private door: no statement gives it to anybody, and the public door does not know the kind.
 - *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
-  *retract* takes back what somebody wrote of it, a management action included. Once an
-  allow was taken back, the answer names each asked action that something still allows, and
-  not what or where. That, and the revision for the next change, is told once: sent again or
-  read back, an operation answers its outcome and reason alone. The [notice](conventions.md#live-changes) of
-  a changed statement goes only to those who may read such a statement there, when it is
-  written.
+  *retract* takes back what somebody wrote of it, a management action included. Once an allow was
+  taken back, the answer names each asked action that something still allows, and not what or where.
+  That, and the revision for the next change, is told once: sent again or read back, an operation
+  answers its outcome and reason alone. The [notice](conventions.md#live-changes) of a changed
+  statement goes only to those who may read such a statement there, when it is written.
 
 ## Telling Nora something
 
-Everything a person does that Nora should know of is one `intake` operation that
-records an [item](../cognition/graph.md#five-kinds) as theirs: a message, a pick, a
-stop, an approved draft, a dispute, a request to forget. Where code can settle it, such
-as a [stop](../web/threads.md#what-a-person-can-do), it has taken effect when the
-operation completes. Where it needs meaning, it is recorded and Nora takes it up: the
-operation is complete once that record is durable, and what she does about it is read
-where it lands, never from the operation.
+Everything a person does that Nora should know of is one `intake` operation that records an
+[item](../cognition/graph.md#five-kinds) as theirs: a message, a pick, a stop, an approved draft, a
+dispute, a request to forget. Where code can settle it, such as a
+[stop](../web/threads.md#what-a-person-can-do), it has taken effect when the operation completes.
+Where it needs meaning, the operation is complete once the record is durable; Nora takes it up, and
+what she does about it is read where it lands, never from the operation.
 
 - **One way in, not one handler.** The door establishes the caller and hands the
   operation to the area that owns its kind. That area recognises a repeat, records it and
@@ -228,67 +238,62 @@ where it lands, never from the operation.
   `name_own_face`, `refuse_name`, `remove_reference` and all of `management` stay closed to MCP.
   Marked [chat administration](../identity/administration.md#where-it-is-asked) is never carried
   out from the portal room. A [service](callers.md#her-services) submits only events of its own source
-  and never a person's kind: its event names the platform account that acted, and Nora
-  resolves who that is. A correction is the operator's alone: it retires a
-  [lesson](../cognition/learning.md), and is recorded as theirs.
-- An event that cannot be placed is recorded as unplaced, never dropped and never
-  guessed into a room. That holds for a source that was admitted. What comes from one that
-  was not is refused and recorded nowhere, as an utterance from a
-  [guild with no voice room](../voice/README.md#the-room-it-is-bound-to) is.
+  and never a person's kind: its event names the platform account that acted, and Nora resolves who
+  that is. A correction is the operator's alone: it retires a [lesson](../cognition/learning.md), and
+  is recorded as theirs.
+- An event of an admitted source that cannot be placed is recorded as unplaced, never dropped and
+  never guessed into a room. What comes from any other source is refused and recorded nowhere, as an
+  utterance from a [guild with no voice room](../voice/README.md#the-room-it-is-bound-to) is.
 
 ## Between Nora's own parts
 
-`platform`, `sources`, `voice` and `computer` connect Nora's own processes; a person
-reaches only their [venue](#sound) part of `voice` and their own [live call](../voice/live-call.md#parts). They follow the same conventions, so a
-bridge in any language is checked by the same suite. No contract calls back up: a bridge
-never reads the graph, and what it needs arrives in the operation it was given.
+`platform`, `sources`, `voice` and `computer` connect Nora's own processes; a person reaches only
+their [venue](#sound) part of `voice` and their own [live call](../voice/live-call.md#parts). They follow
+the same conventions, so a bridge in any language is checked by the same suite. No contract calls back
+up: a bridge never reads the graph, and what it needs arrives in the operation it was given.
 
 - **Each says beforehand what it does not offer.** A bridge whose platform has no votes lists
   `vote` as *unsupported* in its document, so Nora offers none there.
-- **Each serves `system` for itself**: its health, its queues and what is set aside. Whether
-  it lives and is ready stays at the root, for the deployment.
+- **Each serves `system` for itself**: its health, its queues and what is set aside. Whether it lives
+  and is ready stays at the root, for the deployment.
 - On `platform`, *complete* rests on the platform's own answer that it took it. The
-  [act](../cognition/acts.md) counts once observe has recorded it, and only that is shown to a
-  person.
+  [act](../cognition/acts.md) counts, and is shown to a person, only once observe has recorded it.
 - `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is
   kept, in memory.
 - **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
   word, so it is asked for by a [query](conventions.md#paths-and-methods), and an operation names
   the same way, in its body, what it is about. So the `comments` of a post are a query of their own,
   and never lie below the post in a path.
-- A social write passes the [action boundary](../social/actions.md), which checks it again
-  for itself. **Every social write goes through the social writer**, the public reply included,
-  so one halt and one count hold for the account. While a halt stands each answers *rejected*,
-  with the halt as its reason. It is read in the writer's health, and the operator clears it
-  there, through `system`. A message in a room is no social write and goes on.
+- A social write passes the [action boundary](../social/actions.md), which checks it again for
+  itself. **Every social write goes through the social writer**, the public reply included, so one
+  halt and one count hold for the account. While a halt stands each answers *rejected* with the
+  halt as its reason. It is read in the writer's health, and the operator clears it there, through
+  `system`. A message in a room is no social write and goes on.
 - Reading back an *uncertain* social write asks the platform whether the state it wanted holds.
 - The computer's file bytes and what a command wrote are read under their [blob
   key](conventions.md#paths-and-methods); a browser is a stream that `browse` opens.
 - **The admission projection is not in the API.** It is a file the publisher leaves for each
   bridge, because a bridge has to know who is admitted while Nora is away.
-- **What turns one input into one output and keeps nothing** is a model behind an adapter, not
-  a part of the API: speech to text, the embedder, the face recogniser. So is all software Nora
+- **What turns one input into one output and keeps nothing**, such as speech to text, the embedder or
+  the face recogniser, is a model behind an adapter, not a part of the API. So is all software Nora
   runs but did not write. Each keeps the protocol its kind has.
 - **What a platform sends to an address of ours**, a webhook or the call that wakes a stopped
   Nora, speaks the sender's protocol up to the process that takes it.
 
 ## Sound
 
-- A controller tells the process that owns its connection what happened, such as a track
-  that ended, as a `playback_event` carrying the event's own identity, the playback and
-  the [connection's generation](../voice/README.md#the-controller). It is applied once,
-  however often it is sent.
+- A controller tells the process that owns its connection what happened, such as a track that ended, as
+  a `playback_event` carrying the event's own identity, the playback and the [connection's
+  generation](../voice/README.md#the-controller). It is applied once, however often it is sent.
 - A [player](../voice/music.md) has the same words as the [group's music](../web/music.md) for the
   same things, and is another player with a list of its own.
-- Words the wake gate heard are an `intake` operation of the wake gate's: a
-  [woken utterance](../voice/README.md#hearing), which voice places and records. It is
-  never a `message`. A `message` names no sender, because its caller is the sender, and a
-  service is never a person.
-- A live stream of sound is opened by an operation and belongs to the caller that opened
-  it. Its frames are the stream's own, and it ends when the caller's access does. The
-  computer's browser connection is opened and ended the same way.
-- A person may join and leave a venue they may view, send their own microphone and hear
-  the rest. They hold none of a controller's operations.
+- Words the wake gate heard are an `intake` operation of its own, a [woken
+  utterance](../voice/README.md#hearing), which voice places and records. It is never a `message`: that
+  names no sender, because its caller is the sender, and a service is never a person.
+- A live stream of sound, like the computer's browser connection, is opened by an operation and
+  belongs to the caller that opened it. Its frames are its own, and it ends when that access does.
+- A person may join and leave a venue they may view, send their own microphone and hear the rest. They
+  hold none of a controller's operations.
 
 Building, deploying and restarting Nora belong to the deployment, never to the API.
 
