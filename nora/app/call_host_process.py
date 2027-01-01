@@ -50,17 +50,25 @@ class CallHostProcess:
         if not settings.enabled:
             raise CallHostStartupError("[live_call] enabled is false")
         try:
-            google = load_google_cloud_credentials(
-                cfg.google_cloud, values, feature="live_call")
             self._services = Services(
                 [(PUBLIC_DOOR, values.get(settings.door_recogniser_env, ""))])
-        except GoogleCloudAuthError:
-            raise CallHostStartupError("[google_cloud] names no usable sign-in") from None
         except ValueError as exc:
             raise CallHostStartupError(f"{settings.door_recogniser_env}: {exc}") from None
-        if google is None:
-            raise CallHostStartupError("[google_cloud] names no usable sign-in")
-        self._google: GoogleCloudCredentials = google
+        self._google: GoogleCloudCredentials | None = None
+        self._api_key = ""
+        if settings.provider == "qwen":
+            self._api_key = values.get(settings.api_key_env, "").strip()
+            if not self._api_key:
+                raise CallHostStartupError(f"{settings.api_key_env} is unset")
+        else:
+            try:
+                google = load_google_cloud_credentials(
+                    cfg.google_cloud, values, feature="live_call")
+            except GoogleCloudAuthError:
+                raise CallHostStartupError("[google_cloud] names no usable sign-in") from None
+            if google is None:
+                raise CallHostStartupError("[google_cloud] names no usable sign-in")
+            self._google = google
         self._credential = values.get(settings.credential_env, "")
         if not self._credential:
             raise CallHostStartupError(f"{settings.credential_env} is unset")
@@ -83,6 +91,8 @@ class CallHostProcess:
 
     def _app(self, session: aiohttp.ClientSession) -> web.Application:
         async def measure() -> tuple[datetime, Sequence[HealthPart]]:
+            if self._google is None:
+                return datetime.now(UTC), ()
             # Kept until it nearly ends, so this asks Google about once an hour.
             await self._google.access_token()
             return datetime.now(UTC), (HealthPart(id="sign_in", state=PartState.OK),)
@@ -101,7 +111,7 @@ class CallHostProcess:
             record=api_read_recorder(self.metrics), trace_id=current_trace_id,
             line=importlib.import_module("nora.calls").wire.host(
                 self.cfg.live_call, credential=self._credential, google=self._google,
-                session=session, counted=self._counted),
+                api_key=self._api_key, session=session, counted=self._counted),
             root={"/live": well, "/ready": well, "/metrics": told})
 
     def _counted(self, reason: str, seconds: float, used: Mapping[str, int]) -> None:

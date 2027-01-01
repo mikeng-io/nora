@@ -914,16 +914,23 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # recogniser_env = "NORA_SERVICE_VOICE_WAKE"
 
 # [live_call] — talking with Nora aloud from the web app, for the people named. A call sends their
-# voice, and the camera's pictures while it is on, to Google. What it needs beside this:
-# docs/operations/configuration.md «Live calls».
+# voice, and the camera's pictures while it is on, to the speech model's provider. What it needs
+# beside this: docs/operations/configuration.md «Live calls».
 
 # [api.services.call-host]         # contracts = ["voice"], collections = ["voice.live-passes"]
 # recogniser_env = "NORA_SERVICE_CALL_HOST"
 
 [live_call]
-language = "en-US"                 # what she mostly speaks on a call
+language = "en-US"                 # what she mostly speaks on a call (provider = "google")
 # enabled = true                   # false by default
 # people = ["<person id>"]
+
+# provider = "google"              # "google" (Vertex AI) or "qwen" (QwenCloud Omni Realtime)
+# model = "qwen3.8-omni-flash-realtime"  # defaults by provider (gemini-3.8-live / qwen3.8-omni-flash-realtime)
+# location = "ap-southeast-1"      # Vertex AI location or QwenCloud region (ap-southeast-1 / cn-beijing)
+
+# voice = "Kiki"                   # defaults by provider (Aoede / Kiki)
+# api_key_env = "QWEN_CLOUD_API_KEY"  # used when provider = "qwen"
 
 # recognition = false              # true: she is told who the camera shows; needs [media.recognition]
 # quiet_seconds = 30               # a call in which nobody speaks ends after so long

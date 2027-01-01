@@ -145,17 +145,20 @@ def public_door_credentials(config: dict, values: dict[str, str]) -> dict[str, s
 
 def live_call_credentials(config: dict, values: dict[str, str]) -> dict[str, dict[str, str]]:
     """What each side of a live call reads: the public door its credential for the call host, and
-    the call host what recognises it, its own credential for Nora and the Google sign-in."""
+    the call host what recognises it, its own credential for Nora and the speech model's sign-in."""
     settings, values = config.get("live_call", {}), dict(values)
-    _canonicalize_google_cloud_sa(config, values)
+    if settings.get("provider", "google") == "qwen":
+        speech_env = settings.get("api_key_env") or "QWEN_CLOUD_API_KEY"
+    else:
+        _canonicalize_google_cloud_sa(config, values)
+        speech_env = _google_cloud_env_name(config) or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"
 
     def named(setting: str) -> str:
         return settings.get(f"{setting}_env") or f"CALL_HOST_{setting.upper()}"
 
     read = {
         "public-door": (named("door_credential"),),
-        "call-host": (named("door_recogniser"), named("credential"),
-                      _google_cloud_env_name(config) or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"),
+        "call-host": (named("door_recogniser"), named("credential"), speech_env),
     }
     return {service: {name: values.get(name, "") for name in names}
             for service, names in read.items()}
@@ -366,9 +369,10 @@ def private_write(path: Path, body: str) -> None:
 
 def _google_cloud_env_name(config: dict) -> str | None:
     gcp_cfg = config.get("google_cloud", {})
+    live_cfg = config.get("live_call", {})
     uses_vertex = (
         (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
-        or bool(config.get("live_call", {}).get("enabled"))
+        or (bool(live_cfg.get("enabled")) and live_cfg.get("provider", "google") == "google")
         or config.get("image_gen", {}).get("provider") == "vertex"
         or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
     )

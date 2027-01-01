@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import re
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 _Name = Annotated[str, StringConstraints(min_length=1, max_length=200, strip_whitespace=True)]
+
+Provider = Literal["google", "qwen"]
+_DEFAULTS: dict[Provider, dict[str, str]] = {
+    "google": {"model": "gemini-3.8-live", "location": "asia-south1", "voice": "Aoede"},
+    "qwen": {"model": "qwen3.8-omni-flash-realtime", "location": "ap-southeast-1", "voice": "Kiki"},
+}
+_LOCATION = re.compile(r"^[a-z0-9-]+$")
 
 #: What the call host is registered as in `[api.services]`, and the one line it may open there.
 CALL_HOST_SERVICE = "call-host"
@@ -17,7 +25,8 @@ _LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 class LiveCallConfig(BaseModel):
     """Off, there is no call and the web app shows none. A call sends the person's voice, and the
-    camera's pictures while it is on, to Google with what Nora tells and finds."""
+    camera's pictures while it is on, to the speech model's provider with what Nora tells and
+    finds."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -27,11 +36,14 @@ class LiveCallConfig(BaseModel):
     #: Tell her who is in view, as `[media.recognition]` lets her. That must be on too.
     recognition: bool = False
 
+    provider: Provider = "google"
     model: str = Field(default="gemini-3.8-live", min_length=1)
-    #: Where on Vertex AI it runs. The sign-in is `[google_cloud]`'s.
+    #: Region where the speech model runs (Vertex AI location or QwenCloud region).
     location: str = Field(default="asia-south1", min_length=1)
     voice: str = Field(default="Aoede", min_length=1)
     language: str = Field(default="yue-HK", min_length=1)
+    #: Credential env name for `provider = "qwen"` (`[google_cloud]` owns Google's).
+    api_key_env: str = Field(default="QWEN_CLOUD_API_KEY", min_length=1)
 
     #: A call in which nobody speaks ends after so long, and the page says so shortly before.
     quiet_seconds: float = Field(default=30.0, ge=10, le=600)
@@ -47,12 +59,30 @@ class LiveCallConfig(BaseModel):
     door_recogniser_env: str = Field(default="CALL_HOST_DOOR_RECOGNISER", min_length=1)
     credential_env: str = Field(default="CALL_HOST_CREDENTIAL", min_length=1)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _provider_defaults(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        provider = data.get("provider", "google")
+        defaults = _DEFAULTS.get(provider)
+        if defaults is None:
+            return data
+        filled = dict(data)
+        for key, value in defaults.items():
+            if key not in filled or filled[key] is None:
+                filled[key] = value
+        return filled
+
     @model_validator(mode="after")
     def _holds_together(self) -> LiveCallConfig:
         if self.enabled and not self.people:
             raise ValueError("[live_call] enabled needs people: nobody could call")
         if self.notice_seconds >= self.quiet_seconds:
             raise ValueError("[live_call] notice_seconds must be shorter than quiet_seconds")
+        if not _LOCATION.fullmatch(self.location):
+            raise ValueError(
+                "[live_call] location must contain only lowercase letters, digits and hyphens")
         for name in ("host_url", "nora_url"):
             address = urlsplit(getattr(self, name))
             if address.scheme != "http" or not address.hostname or address.path not in ("", "/"):

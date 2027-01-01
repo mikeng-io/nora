@@ -726,24 +726,27 @@ gaps of the past are told as `unknown`.
 
 `[live_call]` lets the people it names [talk with Nora aloud](../design/voice/live-call.md)
 from their own conversation in the web app. It is off by default, and off, the web app shows no
-trace of it. **A call sends the person's voice, and the camera's pictures while it is on, to
-Google**, with what Nora is told at its beginning and what she looks up in it.
+trace of it. **A call sends the person's voice, and the camera's pictures while it is on, to the
+speech model's provider** (`Google` or `Alibaba Cloud`), with what Nora is told at its beginning
+and what she looks up in it.
 
 | key | default | meaning |
 |---|---|---|
 | `enabled` | `false` | whether there are calls, and whether an installed release runs the call host |
 | `people` | none | the person ids that may call; nobody else is offered one |
 | `recognition` | `false` | whether she is told by name who the camera shows, as [`[media.recognition]`](../design/media/recognition.md) lets her |
-| `model`, `location` | `gemini-3.8-live`, `asia-south1` | the speech model, and where on Vertex AI it runs |
-| `voice`, `language` | `Aoede`, `yue-HK` | how she sounds and what she mostly speaks |
+| `provider` | `google` | speech model provider: `google` (Vertex AI Gemini Live) or `qwen` (QwenCloud Omni Realtime) |
+| `model`, `location` | `gemini-3.8-live` / `asia-south1` (`google`), `qwen3.8-omni-flash-realtime` / `ap-southeast-1` (`qwen`) | the speech model and region where it runs |
+| `voice`, `language` | `Aoede` (`google`) / `Kiki` (`qwen`), `yue-HK` | how she sounds; `language` applies to `google` (`qwen` follows `voice` and instructions) |
+| `api_key_env` | `QWEN_CLOUD_API_KEY` | credential name in `secret.toml` when `provider = "qwen"` |
 | `quiet_seconds`, `notice_seconds` | `30`, `10` | a call in which nobody speaks ends after so long; the page says so that long before |
 | `longest_seconds` | `600` | a call ends after so long, whatever happens in it |
 | `host_url`, `nora_url` | `http://call-host:9114`, `http://nora:9110` | where the call host answers the public door, and Nora the call host |
 | `door_credential_env`, `door_recogniser_env`, `credential_env` | `CALL_HOST_DOOR_CREDENTIAL`, `CALL_HOST_DOOR_RECOGNISER`, `CALL_HOST_CREDENTIAL` | the names of the credentials below |
 
-It needs `[api.public]`, a sign-in in `[google_cloud]` whose account may use Vertex AI, and an
-entry for the call host on the private door. It cannot be on with `[content_checks]`: her words
-are heard as she makes them.
+It needs `[api.public]`, either a sign-in in `[google_cloud]` (`provider = "google"`) or
+`QWEN_CLOUD_API_KEY` in `secret.toml` (`provider = "qwen"`), and an entry for the call host on the
+private door. It cannot be on with `[content_checks]`: her words are heard as she makes them.
 
 1. Run `nora auth service` twice and put the four values into `secret.toml`: one pair as
    `CALL_HOST_DOOR_CREDENTIAL` and `CALL_HOST_DOOR_RECOGNISER`, the other as
@@ -1154,6 +1157,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | VOICE_WAKE_CREDENTIAL | credentials; its recogniser is the one `[api.services.voice-wake]` names | the wake gate alone | its `/ready` answers 200, and `nora_wake_utterances_total{outcome="complete"}` rises after a woken utterance |
 | CALL_HOST_DOOR_CREDENTIAL, CALL_HOST_DOOR_RECOGNISER | credentials: a pair printed by `nora auth service` | with [`[live_call]`](#live-calls) enabled, the public door has the credential and the call host the recogniser; without them the release is refused | a call opens |
 | CALL_HOST_CREDENTIAL | credentials: a second such pair; its recogniser is the one `[api.services.call-host]` names | the call host alone | a call opens |
+| QWEN_CLOUD_API_KEY / `[live_call] api_key_env` | credentials | with `[live_call] provider = "qwen"`, the call host alone; never Nora or the public door | a call opens |
 | VOICE_CONTROLLER_OPERATOR_RECOGNISER | credentials, optional, of a pair of its own | each audio controller: recognises an operator who reads its health by hand | `system/health` answers that credential |
 | SOCIAL_BRIDGE_CREDENTIAL / `[social.accounts] credential_env`, SOCIAL_BRIDGE_RECOGNISER | credentials: a pair printed by `nora auth service` | with `[social.accounts]` enabled, Nora has the credential and the social bridge the recogniser; without them the release is refused | X answers a read |
 | ACCOUNTS_SANDBOX_CREDENTIAL, ACCOUNTS_SANDBOX_RECOGNISER | credentials: a second such pair | the social bridge has the credential, the [accounts sandbox](../../deploy/accounts-sandbox/README.md) on the host the recogniser; never Nora | the bridge's `/health` says `"sandbox": "ok"` after a read |
