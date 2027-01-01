@@ -1,5 +1,6 @@
 """Stdlib-only `nora mcp login {server}` / `nora mcp logout {server}`: a person's MCP grant for this
-device, by OAuth's authorization code with PKCE, and its token for `nora mcp`, renewed as needed.
+device, by OAuth's authorization code with PKCE, and its token for `nora mcp` and `nora get --mcp`,
+renewed as needed.
 
 It is kept apart from the command line's sign-ins, which may read more than leaves Nora."""
 
@@ -8,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import os
 import queue
 import re
 import secrets
@@ -16,12 +18,12 @@ import sys
 import threading
 import urllib.parse
 import webbrowser
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler
-from typing import Any, TextIO
+from typing import Any, NamedTuple, TextIO
 
 from .contract import MCP_CALLER, Contract
-from .engine import INVALID_ADDRESS, CallError, Engine
+from .engine import INVALID_ADDRESS, CallError, Engine, TokenSource
 from .exits import EXIT_OK, EXIT_UNAVAILABLE, read_exit
 from .issuer import RENEWAL_SCOPE, discover, is_removable, origin_of, register, unregister
 from .mcp_tools import granted_contract
@@ -29,6 +31,8 @@ from .output import printable
 from .sign_ins import SignIns, name_of, token_fields
 from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
+TOKEN_ENV = "NORA_MCP_TOKEN"  # noqa: S105 — the name of a variable, not a credential
+_OPERATOR_TOKEN_ENV = "NORA_OPERATOR_TOKEN"  # noqa: S105 — as above
 CLIENT_NAME = "nora mcp"
 #: How long the browser may take to come back with the person's answer.
 APPROVAL_SECONDS = 600.0
@@ -82,6 +86,50 @@ class SavedGrant:
 def no_sign_in(server: str) -> str:
     """What to tell somebody who has no MCP sign-in at `server`."""
     return f"no MCP sign-in at {server}; run 'nora mcp login {server}'"
+
+
+class Grant(NamedTuple):
+    """An MCP grant to call one server with, and where it is from. Whether the token is one is
+    shown by `granted_contract` alone."""
+
+    url: str
+    token: str | TokenSource
+    held: str
+
+
+def chosen_grant(
+    *, url: str | None, instance: str | None, token_env: str | None,
+    environ: Mapping[str, str] | None = None,
+) -> Grant:
+    """The grant for the server `url` or the one whose MCP sign-in is kept as `instance`: the token
+    in the variable `token_env` names, else, where none is named, `NORA_MCP_TOKEN`'s or the kept
+    sign-in's. Raises CallError without one: no other credential ever stands in for it."""
+    variables = os.environ if environ is None else environ
+    if instance is not None:
+        url = MCP_SIGN_INS.by_name().get(instance)
+        if url is None:
+            raise CallError("wrong_use", f"no MCP sign-in is kept as {instance!r}")
+    if url is None:
+        raise CallError("wrong_use", "pass --url or --instance")
+    if not may_be_called(url):
+        raise CallError("wrong_use", f"{INVALID_ADDRESS}; it must be https, or http on this device")
+    operator = variables.get(_OPERATOR_TOKEN_ENV, "").strip()
+    token = variables.get(token_env or TOKEN_ENV, "").strip()
+    if token_env == _OPERATOR_TOKEN_ENV or (token and token == operator):
+        raise CallError("wrong_use", "the operator credential is never given to an outside model; "
+                                     "connect with a person's MCP grant")
+    if token:
+        return Grant(url, token, "the grant this process was given")
+    if token_env is not None:
+        # The name is not repeated: a credential may have been given in its place.
+        raise CallError("not_signed_in", "the variable that --token-env names is unset or empty; "
+                                         "put the MCP grant's token in it, or leave --token-env "
+                                         "out to use the kept sign-in")
+    record, why = MCP_SIGN_INS.load(origin_of(url) or url)
+    if record is None:
+        raise CallError("not_signed_in", f"{why or no_sign_in(url)}, or put a grant's token in "
+                                         f"{TOKEN_ENV}")
+    return Grant(url, SavedGrant(url, never=operator), "this device's MCP sign-in")
 
 
 def prove(server: str, token: str) -> Contract:
