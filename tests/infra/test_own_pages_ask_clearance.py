@@ -280,11 +280,10 @@ async def test_a_cited_message_is_quoted_only_to_whom_it_may_be_shown(world) -> 
     for who in PEOPLE:
         [claim] = await world.page(who)
         quoted[who] = {entry["ref"]: entry.get("text") for entry in claim["evidence"]}
-    assert quoted[CARL] == {
-        "line": "words of line", "rests-on-games": None, "once-private": None}
+    assert quoted[CARL] == {"line": "words of line"}
     assert quoted[ANNA] == quoted[BEN] == {
         "line": "words of line", "told-of-him": "words of told-of-him",
-        "rests-on-games": "words of rests-on-games", "once-private": None,
+        "rests-on-games": "words of rests-on-games",
         "linked-in-games": "words of a link"}
 
 

@@ -23,7 +23,6 @@ from nora.domain.clearance import Clearance
 from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
-from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_time_schema import (
     HOLDING_ITEM_TABLES,
     holding_rows,
@@ -34,7 +33,7 @@ from nora.infra.sql.graph_time_schema import (
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.query_engine_find import LARGER, SIZE, SPARE, TAKEN, find
 from nora.memory.adapters.query_engine_ranges import never_sent
-from nora.memory.adapters.query_engine_readable import readable, readable_by_room
+from nora.memory.adapters.query_engine_readable import of_table, readable, readable_by_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, media_reading
 from nora.memory.adapters.query_engine_told import (
     NOTES,
@@ -189,29 +188,18 @@ def newest_media(unit: str, graph_ids: tuple[str, ...]) -> sa.Select[Any]:
         p.role.is_distinct_from(COVER_ROLE)).order_by(m.ts.desc(), p.graph_id)
 
 
-async def media_shown(
-    conn: AsyncConnection, unit: str, messages: Collection[str], clearance: Clearance,
-) -> dict[str, dict[str, str]]:
-    """What each picture of `messages`, which the reader may see, shows: by the message's graph
-    id and the picture's handle there. One that they may not see, was revoked or is not described
-    is missing."""
-    if not messages:
-        return {}
-    m, p = MESSAGES.c, METADATA.tables["media_item"].c
-    found = await conn.execute(sa.select(
-        m.graph_id, sa.func.left(p.sha256, HANDLE_CHARS),
-        media_reading(p.sha256, None)["description"].astext,
-        p.graph_id, p.origin_room, p.lineage,
+def media_shown(
+    unit: str, messages: Collection[str], clearance: Clearance | None,
+) -> sa.Select[Any]:
+    """Each picture of `messages` with what it shows, where that is described."""
+    m, media = MESSAGES.c, METADATA.tables["media_item"]
+    p, said = media.c, media_reading(media.c.sha256, None)["description"].astext
+    return sa.select(
+        p.graph_id, of_table(media), m.graph_id.label("message"),
+        sa.func.left(p.sha256, HANDLE_CHARS).label("handle"), said.label("description"),
     ).join(MESSAGES, m.id == p.message_id).where(
-        m.unit == unit, p.unit == unit, m.graph_id.in_(sorted(messages)), p.state == "live",
-        graph_visible(METADATA.tables["media_item"], unit=unit),
-        ~sa.func.nora_media_revoked(unit, p.sha256)))
-    shown: dict[str, dict[str, str]] = {}
-    for message, handle, description, record, origin, lineage in found:
-        if description and clearance.permits(
-                lineage, origin=origin, source="media_item", record=record):
-            shown.setdefault(message, {})[handle] = description
-    return shown
+        *readable(media, unit, clearance), m.unit == unit, m.graph_id.in_(sorted(messages)),
+        p.state == "live", said != "").order_by(p.graph_id)
 
 
 def _open_holdings(session: _MemberSession, after: str | None) -> sa.CompoundSelect[Any]:

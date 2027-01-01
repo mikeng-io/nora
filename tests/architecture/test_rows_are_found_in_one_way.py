@@ -17,7 +17,7 @@ RULES = {"graph_visible", "visible_to_reads", "aggregate_unavailable", "nora_gra
          "nora_media_revoked", "visible_message_parent", "permits", "current_build_id"}
 PLANES = {"origin_room", "lineage_room", "exposure", "hidden_at"}
 
-WALK, TALK, MAP, OPENS, COUNT, WORK, INDEX, SAME, LATER = (
+WALK, TALK, MAP, OPENS, COUNT, WORK, INDEX, SAME = (
     "a walk along links, with a bound for each row",
     "what was said next in a talk, also where a line is gone; what is told of it is opened by id",
     "the map of past days, no row of the graph",
@@ -25,8 +25,7 @@ WALK, TALK, MAP, OPENS, COUNT, WORK, INDEX, SAME, LATER = (
     "a count: it tells of no row, and looks on until it has enough",
     "code's own work, shown to nobody",
     "an index path: its bound is said, or a looser one than the places",
-    "holds an edit against its message, or asks that there is a build, and nobody's leave",
-    "to be moved")
+    "holds an edit against its message, or asks that there is a build, and nobody's leave")
 #: What is left, each with its reason. It may only become shorter.
 LEFT = {name: why for why, names in {
     WALK: """
@@ -50,7 +49,7 @@ LEFT = {name: why for why, names in {
         query_engine_session.message_keys query_engine_skills.any_live_skill
         query_engine_standing._known query_engine_standing._standing
         query_engine_told._newest query_engine_told._stands
-        subject_claims.actionable_claims
+        subject_claims._disputed subject_claims.actionable_claims
     """,
     COUNT: "query_engine_ranges.count_since",
     SAME: "query_engine_matches._messages query_engine_matches.exact_matches",
@@ -66,11 +65,6 @@ LEFT = {name: why for why, names in {
         query_engine_search._merge_room_keys query_engine_search._newest
         query_engine_search._ordered_vector_keys query_engine_search._talks
         query_engine_search._window_candidates query_engine_words._looked_up
-    """,
-    LATER: """
-        query_engine_holdings.media_shown subject_claims._about
-        subject_claims._citations subject_claims._guess_grades subject_claims._links
-        subject_claims._shown subject_claims.read subject_claims.readable_claims
     """,
 }.items() for name in names.split()}
 

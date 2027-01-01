@@ -594,8 +594,7 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
         unit=UNIT, viewer=OTHER, viewer_rooms=frozenset({("signal", DM), ("signal", OTHER_ROOM)}))
     assert (claim["id"], claim["content"], claim["origin_room"]) == (
         "own", "own", "direct message")
-    assert claim["evidence"] == [
-        {"ref": ref, "kind": "unknown"} for ref in ("internal", "private")]
+    assert claim["evidence"] == []  # Nor that there is something which they may not be shown.
 
 
 async def test_a_claim_about_somebody_is_not_theirs_to_see_from_a_room_they_are_not_in(scenario):
@@ -670,15 +669,13 @@ async def test_portal_memory_omits_revoked_citations(scenario, origin, viewer, r
     before = await visible_line()
     before_refs = {entry["ref"]: entry for entry in before["evidence"]}
     assert before_refs.pop(forgotten)["text"] == "Generated words to forget"
-    assert before_refs == {ref: {"ref": ref, "kind": "unknown"}
-                           for ref in (inaccessible, deleted, expired)}
+    assert before_refs == {}  # Of what is not shown nothing is said, whatever keeps it back.
     await wire.memory_intake(scenario.engine, registration).forget(
         unit=UNIT, author=viewer, targets=(forgotten, marker["graph_id"]), at=AT,
     )
 
     after = await visible_line()
-    assert after["evidence"] == [
-        entry for entry in before["evidence"] if entry["ref"] != forgotten]
+    assert after["evidence"] == []
     assert forgotten not in str(after) and "Generated words to forget" not in str(after)
     assert marker["graph_id"] not in str(after) and "Generated removed body" not in str(after)
 

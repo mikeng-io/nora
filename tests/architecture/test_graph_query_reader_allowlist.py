@@ -63,7 +63,6 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
     MOBILITY_COVERAGE,
-    PORTAL_DELETE_SITES,
     computed_registration_writes,
     keyed_write_bases,
     reader_classification,
@@ -95,8 +94,6 @@ _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
 } | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
-_SUBJECTS = "nora.memory.adapters.subject_claims"
-SUBJECT_CLAIM_HEADS = Site(_SUBJECTS, "SqlSubjectClaims.read", "80b874ac4e8ed17fd075")
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -507,10 +504,6 @@ def _guarded_replacements(
             if new == JOURNEY_ROWS and old.fingerprint == "b6212987074d78b844b0":
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"debrief_obligation"}
-            elif new == SUBJECT_CLAIM_HEADS:
-                # A forget may take a claim only its actor's own live dispute hid.
-                assert (old_guard, new_guard) == ("guarded", "guarded") and (
-                    new_tables == old_tables | {"dispute", "registry"})
             else:
                 assert old_tables == new_tables | DROPPED_TABLES.get(new, set()), (old, new)
             if new_guard == "excused":
@@ -589,8 +582,7 @@ def _require_same_classifications(
             continue
         if change := entry.get("reclassification"):
             assert not previous.get("reclassification"), site
-            origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
-            assert change["from"] == _disposition(previous) == origin, site
+            assert change["from"] == _disposition(previous) == "open", site
             assert change["to"] == _disposition(entry) != "open", site
             continue
         old_guard, new_guard = previous["guard"], entry["guard"]
@@ -624,12 +616,11 @@ def _rehashed_owner(site: Site, entry: dict, previous: dict) -> bool:
 def _require_reclassification(
     site: Site, entry: dict, proof: dict, guarded: Counter[Site],
 ) -> None:
-    origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
-    assert proof["from"] == origin and proof["to"] == _disposition(entry), site
+    assert proof["from"] == "open" and proof["to"] == _disposition(entry), site
     reason = proof["reason"]
     assert isinstance(reason, str) and reason.strip() and "\n" not in reason, site
     kind = proof["proof_kind"]
-    if site in PORTAL_DELETE_SITES | {MOBILITY_COVERAGE}:
+    if site == MOBILITY_COVERAGE:
         assert kind == "structural-statement" and proof["to"] == "excused", site
     if proof["to"] == "guarded":
         assert kind == "shared-visibility" and guarded[site] == entry["count"], site

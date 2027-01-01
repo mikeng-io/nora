@@ -56,11 +56,6 @@ _REACTION_PLACEMENT = Site("nora.infra.sql.record_store", "SqlRecordStore.append
                            "14b9f39d2eedb2f26096")
 _EMPTY_RESTORE = Site("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows",
                       "798207f21d08cd0ccbdf")
-_SUBJECT_CLAIMS = "nora.memory.adapters.subject_claims"
-PORTAL_DELETE_SITES = frozenset({
-    Site(_SUBJECT_CLAIMS, "_citations", "67e15503e945928b027f"),
-    Site(_SUBJECT_CLAIMS, "_citations", "d3f2217b8272e422445f"),
-})
 MOBILITY_COVERAGE = Site(
     "nora.infra.sql.mobility", "SqlMobilityStore.unavailable_windows", "c7644bff89cec323ef07",
 )
@@ -407,9 +402,6 @@ def require_write_base_statement(site: Site, load: Callable[[str], str | None]) 
 
 
 def require_bound_structural_statement(site: Site, load: Callable[[str], str | None]) -> None:
-    if site in PORTAL_DELETE_SITES:
-        _require_portal_delete_boundary(load(site.module) or "")
-        return
     if site == MOBILITY_COVERAGE:
         require_mobility_overlap_proof(load)
         return
@@ -433,13 +425,13 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
 
 def _require_portal_delete_boundary(source: str) -> None:
     tree = ast.parse(source)
-    owner, = (node for node, name in _symbols(tree) if name == "_citations")
+    owner, = (node for node, name in _symbols(tree) if name == "_messages")
     expected = ast.parse(
         "~sa.exists(sa.select(MESSAGE_DELETE.c.id).where(MESSAGE_DELETE.c.message_id == msg.id))",
         mode="eval",
     ).body
     assert any(
-        isinstance(node, ast.Assign) and ast.unparse(node) == "edge, msg = (EDGE.c, MESSAGES.c)"
+        isinstance(node, ast.Assign) and ast.unparse(node) == "msg = MESSAGES.c"
         for node in _scoped_nodes(owner)
     ), "The delete test must bind the native parent message"
     predicates = [

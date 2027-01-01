@@ -38,9 +38,12 @@ ENGINE_SQL_OWNERS = (
     # Which first-hand rows a note repeats, of those its pass was shown: their ids alone leave the
     # read, no word, and only to narrow who may read the note.
     | {("nora.memory.adapters.first_hand", "repeated")}
-    # Which of a person's shown claims hang under another shown one, by links they may see.
-    | {("nora.memory.adapters.subject_claims", "_under"),
-       ("nora.memory.adapters.subject_claims", "_links")}
+    # What is held of one person, for their own page, on the member's session: ids and links that
+    # are admitted there like any other, and of admitted claims alone their words, when one was
+    # disputed and which hang under another. `_may_act` asks of one claim by its id.
+    | {("nora.memory.adapters.subject_claims", name)
+       for name in ("_claims", "_said_of", "_disputed", "_links", "_under", "_messages",
+                    "_may_act", "_read", "_evidence", "actionable_claims")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
        ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
@@ -523,9 +526,6 @@ UNCHANGED_SIBLING_SITES = frozenset({
     ("evals.journey_graph", "JourneyGraph._read_owner", "0bb9a6a3709f5f167e74"),
     ("evals.journey_graph", "JourneyGraph._read_owner", "a58a3ea4334196e360d5"),
     ("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02"),
-    # Dropping the citation's excluded-persons filter leaves the delete-marker reads intact.
-    ("nora.memory.adapters.subject_claims", "_citations", "67e15503e945928b027f"),
-    ("nora.memory.adapters.subject_claims", "_citations", "d3f2217b8272e422445f"),
     # The history scope no longer compares an image's excluded persons; its entity read is intact.
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),

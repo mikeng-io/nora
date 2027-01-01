@@ -19,6 +19,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_member import (
     MemberAccess,
     SqlMemberRead,
+    _MemberSession,
     member_read,
     member_scope,
 )
@@ -26,6 +27,7 @@ from nora.memory.adapters.query_engine_ranges import private_line_said
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.read_turns import ReadTurns
+from nora.memory.domain.member_scope import MemberScope
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
     GraphReadTime,
@@ -156,6 +158,29 @@ class SqlGraphQueryEngine:
                 session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
                 )
+                try:
+                    yield session
+                finally:
+                    session.close()
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("snapshot_unavailable") from exc
+
+    @asynccontextmanager
+    async def open_oneself(
+        self, unit: str, person: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
+    ) -> AsyncIterator[_MemberSession]:
+        """What is held of one signed-in person, for their own page; who they are and which rooms
+        they see is the caller's to have asked."""
+        deadline = asyncio.get_running_loop().time() + budget.seconds
+        clearance = await self._access.of_oneself(unit, person)
+        scope = MemberScope(
+            unit=unit, viewer_ids=frozenset((person,)), outside=outside,
+            clearance=clearance.for_outside() if outside else clearance)
+        try:
+            async with _read_snapshot(self._engine) as conn:
+                session = _MemberSession(
+                    conn, scope, None, self._access.access, time, budget, deadline)
                 try:
                     yield session
                 finally:
