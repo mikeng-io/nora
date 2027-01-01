@@ -65,7 +65,7 @@ from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_days import SqlPastDays as SqlPastDays
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
-from nora.memory.adapters.query_engine_member import MemberAccess
+from nora.memory.adapters.query_engine_member_scope import MemberAccess
 from nora.memory.adapters.query_engine_rows import _held_media as held_media  # noqa: F401
 from nora.memory.adapters.query_engine_rows import read_media_inputs as read_media_inputs
 from nora.memory.adapters.recorded_social_items import SqlRecordedSocialItems

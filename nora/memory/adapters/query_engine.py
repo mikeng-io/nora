@@ -17,12 +17,8 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.first_account import PrivateChat
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_member import (
-    MemberAccess,
-    SqlMemberRead,
-    member_read,
-    member_scope,
-)
+from nora.memory.adapters.query_engine_member import SqlMemberRead, member_read
+from nora.memory.adapters.query_engine_member_scope import MemberAccess, member_scope
 from nora.memory.adapters.query_engine_ranges import private_line_said
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess

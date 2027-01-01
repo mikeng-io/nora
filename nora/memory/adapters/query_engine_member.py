@@ -9,20 +9,22 @@ text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterator, Mapping
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Collection,
+    Iterator,
+    Mapping,
+)
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
-from types import MappingProxyType
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Literal, TypeVar
 
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.domain.clearance import Clearance
-from nora.domain.lineage import RoomFacts, room_key
-from nora.domain.managed import CheckResult
 from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
@@ -37,6 +39,7 @@ from nora.memory.adapters.query_engine_holdings import (
     open_rows_range,
     window_rows,
 )
+from nora.memory.adapters.query_engine_member_scope import MemberScopeSnapshot
 from nora.memory.adapters.query_engine_ranges import (
     change_askers,
     deed_ids_serving,
@@ -50,6 +53,7 @@ from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
+from nora.memory.adapters.query_engine_situations import cut_words, open_situations
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
@@ -89,69 +93,8 @@ from nora.memory.domain.retrieval import (
 )
 from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
 
-
-class MemberScopeSnapshot(Protocol):
-    """One viewer's managed access, as `viewer_scopes` answers it."""
-
-    @property
-    def units(self) -> frozenset[str]: ...
-
-    @property
-    def rooms(self) -> frozenset[tuple[str, str]]: ...
-
-    @property
-    def direct_units(self) -> frozenset[str]: ...
-
-    @property
-    def room_units(self) -> Mapping[tuple[str, str], str]: ...
-
-
 _T = TypeVar("_T")
 _STATEMENT_LIMIT = sa.text("SELECT set_config('statement_timeout', :to, true)")
-
-MemberAccess = Callable[[str], Awaitable[MemberScopeSnapshot | CheckResult]]
-
-
-class PageAccess(Protocol):
-    """What one person may be shown of a unit, and every room known in it."""
-
-    access: IdentityAccess
-
-    async def of_oneself(self, unit: str, person: str) -> Clearance: ...
-
-    async def unit_room_index(
-        self, unit: str,
-    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]: ...
-
-
-async def member_scope(
-    viewer_access: MemberAccess, pages: PageAccess, unit: str, viewer: str, *,
-    outside: bool = False,
-) -> tuple[MemberScope, MemberScopeSnapshot]:
-    """Mint the member's scope in `unit` before any snapshot opens; what is unread of it makes it
-    unavailable. The answer of managed access is asked first: whoever compares it afterwards then
-    learns of a change between the two."""
-    try:
-        snapshot = await viewer_access(viewer)
-        presented = await pages.access.presented_by(viewer)
-        if isinstance(snapshot, CheckResult) or presented is None:
-            raise RetrievalUnavailableError("member_access_unavailable")
-        _, keys, private = await pages.unit_room_index(unit)
-    except RetrievalUnavailableError:
-        raise
-    except Exception as exc:
-        raise RetrievalUnavailableError("member_access_unavailable") from exc
-    clearance = await pages.of_oneself(unit, viewer)
-    if outside:
-        clearance = clearance.for_outside()
-    known = {ref: key for ref, key in keys.items() if ref not in private}
-    return MemberScope(
-        unit=unit, viewer_ids=frozenset((viewer, *presented[0])), clearance=clearance,
-        known=MappingProxyType(known), outside=outside,
-        viewed=frozenset(
-            key for (platform, ref), owner in snapshot.room_units.items()
-            if owner == unit and (key := known.get(room_key(platform, ref))) is not None),
-    ), snapshot
 
 
 class _MemberSession(SqlGraphRead):
@@ -665,6 +608,18 @@ class SqlMemberRead:
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]:
         return await self._session.anchor_candidates(room, with_event=with_event)
+
+    def open_situations(
+        self, *, room: str | None, people: tuple[str, ...], thing: str | None, quiet: bool,
+        after: tuple[datetime, str] | None, step: int,
+    ) -> AsyncGenerator[GraphReadResult[GraphRow], None]:
+        return open_situations(self._session, room=room, people=people, thing=thing, quiet=quiet,
+                               after=after, step=step)
+
+    async def cut_words(
+        self, texts: tuple[str, ...], *, singles: bool,
+    ) -> GraphReadResult[frozenset[str]]:
+        return await cut_words(self._session, texts, singles=singles)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
         return await self._session.stopped(intentions)

@@ -41,6 +41,8 @@ from nora.media.domain.attachments import FileKey, FilePage, FilePlace, SentFile
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory import OfferReads, SqlOfferHolders
 from nora.memory.app.member_posts import PostPeople, SeenPosts
+from nora.memory.app.situations import SituationReads
+from nora.memory.domain.situations import SituationsAsked
 from nora.memory.wire import SqlLessons
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
@@ -266,6 +268,21 @@ async def _holdings(env: dict[str, Any]) -> list[Page]:
         ask = {"cursor": cursor} if cursor else {}
         page = await door.payload(limit=1, until=_iso(NOW), **ask)
         return page["complete"], page["next_cursor"]
+    return await _follow(fetch)
+
+
+async def _situations(env: dict[str, Any]) -> list[Page]:
+    for n in range(3):
+        await claim(env["scenario"], f"claim:matter-{n}", at=ago(hours=n + 1), sort="ongoing")
+    graph = _Graph(env["scenario"])
+    reads = SituationReads(graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+                           screen=lambda _text: None, read_timeout=60)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_situations(
+            A, unit=UNIT, asked=SituationsAsked(), cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
     return await _follow(fetch)
 
 
@@ -533,6 +550,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "messages"): _messages,
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
+    ("graph", "situations"): _situations,
     ("graph", "drafts"): _drafts,
     ("graph", "lessons"): _lessons,
     ("graph", "offers"): _offers,

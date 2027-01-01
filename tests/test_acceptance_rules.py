@@ -115,6 +115,8 @@ RULE_TESTS = {
     "R-221": "test_an_address_a_server_elsewhere_may_not_name_is_sent_nothing_by_a_login",
     "R-222": "test_noras_own_account_is_recorded_on_no_list_and_everybody_else_is",
     "R-223": "test_no_way_passes_what_this_read_does_not_give",
+    "R-224": "test_quiet_ones_are_found_by_a_query_alone_and_hidden_ones_never",
+    "R-225": "test_a_focused_server_and_a_hooks_read_stay_with_the_mcp_grant",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

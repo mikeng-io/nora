@@ -7,7 +7,6 @@ read opens and again before release; a change in between makes the read unavaila
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -56,8 +55,16 @@ from nora.memory.app.thread_evidence import (
     shows,
 )
 from nora.memory.app.thread_owed import ShownOwed, shown_owed
+from nora.memory.app.thread_places import (
+    PlaceIds,
+    PlaceKey,
+    ShownPlace,
+    saved_keys,
+    shown_places,
+    told_places,
+)
 from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
-from nora.memory.domain.events import Event, EventKey, EventPlace, PartOfDay
+from nora.memory.domain.events import Event, EventKey, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import overdue, stated_sort
 from nora.memory.domain.member_scope import shared_room
@@ -101,10 +108,6 @@ _OUTCOMES = frozenset({"answered", "silent", "failed", "cut_off"})
 log = logging.getLogger("nora.memory.threads")
 
 T = TypeVar("T")
-#: A saved place by its circle, empty for one of the unit's own, and its id there; and the ids of
-#: those a viewer may be told.
-PlaceKey = tuple[str, str]
-PlaceIds = Callable[[str, Collection[PlaceKey]], Awaitable[Mapping[PlaceKey, str]]]
 ThreadKind = Literal["intention", "situation"]
 ThreadState = Literal["open", "settled"]
 Whose = Literal["people", "nora"]
@@ -175,17 +178,6 @@ class ShownDeed:
     outcome: str | None
     incomplete: bool
     at: datetime | None
-
-
-@dataclass(frozen=True)
-class ShownPlace:
-    """A place of an event by the name it was given, with its id for who may be told it, and the
-    latitude and longitude that a map search gave for a public one."""
-
-    id: str | None
-    name: str | None
-    point: tuple[float, float] | None = None
-    words: str | None = None
 
 
 @dataclass(frozen=True)
@@ -275,13 +267,6 @@ class _Draft:
     #: The rows it rests on, and for a list the newest pictures they came with.
     cited: tuple[GraphRow, ...] = ()
     pictures: tuple[SentThing, ...] = ()
-
-    @property
-    def saved_places(self) -> tuple[PlaceKey, ...]:
-        """The saved places its event names, whoever may be told which they are."""
-        return tuple((place.circle_id or "", place.place_id)
-                     for place in (self.event.places if self.event else ())
-                     if place.place_id is not None)
 
     @property
     def over(self) -> bool:
@@ -433,7 +418,10 @@ class ThreadReads:
         shown: list[ShownThread] = []
 
         async def _show(found: T, people: Mapping[str, ActivePerson]) -> None:
-            places = await self._told_places(viewer, drafts(found))
+            # Half of the read's time, so that a slow answer withholds a place and no thread.
+            places = await told_places(self._place_ids, self._timeout / 2, viewer, [
+                key for draft in drafts(found) if draft.event
+                for key in saved_keys(draft.event.places)], source=_SOURCE)
             shown.extend(await in_turns(drafts(found), lambda draft: self._render(
                 draft, people, places, detail=detail)))
 
@@ -444,27 +432,6 @@ class ThreadReads:
         )
         return found, tuple(shown)
 
-    async def _told_places(
-        self, viewer: str, drafts: Collection[_Draft],
-    ) -> Mapping[PlaceKey, str]:
-        """The ids of the saved places `viewer` may be told; none when they cannot be read."""
-        # Half of the read's time, so that a slow answer withholds a place and no thread.
-        named = tuple({key for draft in drafts for key in draft.saved_places})
-        if self._place_ids is None or not named:
-            return {}
-        try:
-            async with asyncio.timeout(self._timeout / 2):
-                return await self._place_ids(viewer, named)
-        except Exception as exc:  # noqa: BLE001 — a place is withheld; names nobody and no place
-            log.warning("%s: places withheld, error=%s", _SOURCE, type(exc).__name__)
-            return {}
-
-    def _found(self, place: EventPlace) -> tuple[tuple[float, float] | None, str | None]:
-        """Its point and what to search for; a saved place says neither, for it may be hidden."""
-        if place.place_id is not None:
-            return None, None
-        return place.point, place.town and self._guard.safe_text(f"{place.name} {place.town}")
-
     def _event(
         self, draft: _Draft, people: Mapping[str, ActivePerson], places: Mapping[PlaceKey, str],
     ) -> ShownEvent | None:
@@ -473,9 +440,7 @@ class ThreadReads:
             return None
         return ShownEvent(
             since=event.since, until=event.until, day=event.day, part_of_day=event.part_of_day,
-            places=tuple(ShownPlace(
-                places.get((place.circle_id or "", place.place_id or "")),
-                self._guard.safe_text(place.name), *self._found(place)) for place in event.places),
+            places=shown_places(event.places, places, self._guard.safe_text),
             created_by=people.get(event.created_by) if event.created_by else None, due=event.due,
             overdue=event.due and is_open(draft.anchor) and overdue(event.day, draft.now),
         )

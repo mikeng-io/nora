@@ -233,6 +233,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.threads_api", __name__), name)
     if name == "holdings_route":
         return getattr(import_module(".adapters.holdings_api", __name__), name)
+    if name == "situations_route":
+        return getattr(import_module(".adapters.situations_api", __name__), name)
     if name == "offers_route":
         return getattr(import_module(".adapters.offers_api", __name__), name)
     if name in ("OfferReads", "OfferHolders"):

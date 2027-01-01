@@ -1,5 +1,32 @@
 # Changelog
 
+## [8.0.140](https://github.com/mikeng-io/nora/compare/v8.0.139...v8.0.140) (2027-01-01)
+
+
+### Features
+
+* **api:** list and query the situations of a unit, for people and MCP clients ([1cc1a53](https://github.com/mikeng-io/nora/commit/1cc1a530e50566df9bfbc8d6990ca5c6556d7568))
+
+
+### Bug Fixes
+
+* **api:** search situations by the words that are shown, and tell where a plan is ([1720cb8](https://github.com/mikeng-io/nora/commit/1720cb8cb146d1337c0e8692d21dc119fd200328))
+* **memory:** name the unit of the situations query where its check can read it ([1325f7b](https://github.com/mikeng-io/nora/commit/1325f7b6a39cdec81a97ea64c497a948f0d6aef1))
+
+## [8.0.139](https://github.com/mikeng-io/nora/compare/v8.0.138...v8.0.139) (2027-01-01)
+
+
+### Features
+
+* **clients:** start nora mcp for part of its grant and read once with it ([5ff0761](https://github.com/mikeng-io/nora/commit/5ff07613bee9a43775f77ef9a95836636948332f))
+
+## [8.0.138](https://github.com/mikeng-io/nora/compare/v8.0.137...v8.0.138) (2027-01-01)
+
+
+### Maintenance
+
+* remove pre-launch publication caveats after v8.0.137 ([31a87a2](https://github.com/mikeng-io/nora/commit/31a87a2be0ecbb851216f4a33076ce05f0e3a88c))
+
 ## [8.0.137](https://github.com/mikeng-io/nora/compare/v8.0.136...v8.0.137) (2027-01-01)
 
 

@@ -67,7 +67,8 @@ OPENED: dict[str, Any] = {
         "GET /v1/graph/claims", "GET /v1/graph/drafts", "GET /v1/graph/drafts/{id}",
         "GET /v1/graph/holdings", "GET /v1/graph/holdings/{id}", "GET /v1/graph/offers",
         "GET /v1/graph/offers/{id}", "GET /v1/graph/rooms", "GET /v1/graph/rooms/{id}",
-        "GET /v1/graph/threads", "GET /v1/graph/threads/{id}", "POST /v1/graph/queries",
+        "GET /v1/graph/situations", "GET /v1/graph/situations/{id}", "POST /v1/graph/queries",
+        "GET /v1/graph/threads", "GET /v1/graph/threads/{id}",
         "GET /v1/files/attachments", "GET /v1/files/attachments/{id}",
         "GET /v1/files/blobs/{key}", "GET /v1/files/documents", "GET /v1/files/documents/{id}",
         "GET /v1/files/documents/{id}/revisions", "GET /v1/files/documents/{id}/revisions/{n}",
@@ -233,7 +234,7 @@ async def test_the_tools_an_outside_model_gets_from_its_contract_are_those_opene
     assert {name for name, tool in tools.items() if tool.changes} == {
         "do_intake_stop", "do_files_publish"}
     read = {"attachments", "claims", "documents", "drafts", "health", "holdings", "media", "offers",
-            "threads"}
+            "situations", "threads"}
     assert read <= {name.partition("_")[2].replace("graph_", "").replace("files_", "")
                     for name, tool in tools.items() if not tool.changes}, sorted(tools)
     assert "person" not in tools["list_media"].input_schema["properties"]
