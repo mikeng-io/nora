@@ -227,7 +227,7 @@ def test_config_uses_the_target_shape(toml_path):
     # tiers replace default/deep, and carry their own timeout. These two track
     # the DEPLOYMENT (DEC-84); `tests/test_env_template.py` is what keeps the
     # template and config.toml from drifting apart.
-    assert cfg.llm.model == "ollamacloud/deepseek-v4-flash:0731"
+    assert cfg.llm.model == "your-model-id"
     assert cfg.llm.timeout_seconds == 360  # DEC-197
     assert cfg.llm.limits.turns == 20
     assert cfg.llm.max_tokens == 2000
@@ -934,16 +934,10 @@ def test_an_unknown_dreamer_key_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
-def test_the_shipped_dreamer_model_is_the_one_nora_runs(toml_path):
-    """`deepseek-v4-flash`, stated explicitly — an operator decision, not a
-    measurement.
-
-    Running Nora's own model keeps the architecture's claim falsifiable — the
-    Dreamer is meant to do better because it is DIFFERENTLY SITUATED, not
-    smarter — so this equality is asserted rather than left to coincidence."""
+def test_the_shipped_dreamer_model_is_the_main_one(toml_path):
+    """A copied config names one model: the Dreamer's is unset, so it is `[llm] model`."""
     cfg = load(toml_path)
-    # The literal carries the deployment's `:0731` catalog tag.
-    assert cfg.dreamer.model == "ollamacloud/deepseek-v4-flash:0731"
+    assert cfg.dreamer.model == ""
     assert cfg.dreamer_model() == cfg.llm.model
 
 
@@ -1218,7 +1212,7 @@ def test_cognition_ships_with_20s_starting_values(toml_path):
     c = load(toml_path).cognition
     assert (c.quiet_seconds, c.cue_quiet_seconds, c.batch_max, c.max_age_seconds,
             c.cooldown_seconds, c.max_concurrent_sessions) == (1800, 120, 80, 3600, 300, 2)
-    assert c.timezone == "Asia/Hong_Kong"
+    assert c.timezone == "UTC"
 
 
 def test_cognition_config_bare_default_is_1800():

@@ -13,8 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    PEOPLE,
+    PEOPLE_AND_MCP,
     Caller,
-    CallerKind,
     ContractName,
     OperationAnswer,
     OperationRequest,
@@ -42,6 +43,7 @@ from nora.web.v1 import (
     OperationKindSpec,
     OperationRoute,
     PersonRef,
+    open_to_mcp,
 )
 
 T = TypeVar("T")
@@ -59,6 +61,7 @@ Words = Annotated[str, StringConstraints(min_length=1, max_length=WORDS_MAX,
                                          pattern=r"^[^\x00]*\S[^\x00]*$")]
 
 
+@open_to_mcp("unit")
 class MusicUnitParams(BaseModel):
     """Typed query parameters naming the unit whose music is read."""
 
@@ -67,6 +70,7 @@ class MusicUnitParams(BaseModel):
     unit: Unit
 
 
+@open_to_mcp("unit", "words")
 class MusicSongQuery(BaseModel):
     """`POST /v1/music/queries` (`collection='songs'`): songs for words or a link."""
 
@@ -76,6 +80,7 @@ class MusicSongQuery(BaseModel):
     words: Words
 
 
+@open_to_mcp("id", "song", "title", "artist", "seconds", "added_by")
 class MusicEntry(BaseModel):
     """A song on the list: `id` is its place on the list, `song` the song and its sound's key,
     `picture` its picture's, which may not be there. Nobody added the one Nora picked."""
@@ -89,6 +94,7 @@ class MusicEntry(BaseModel):
     added_by: PersonRef | None = None
 
 
+@open_to_mcp("song", "played_seconds", "paused")
 class MusicNow(BaseModel):
     """What sounds now, and how far it has played at the moment of the answer."""
 
@@ -105,6 +111,7 @@ class MusicPlayer(BaseModel):
     quiet: bool
 
 
+@open_to_mcp("unit", "revision", "now", "next")
 class MusicListItem(BaseModel):
     """A unit's one list: what sounds now, what comes next, the device that plays it."""
 
@@ -115,6 +122,7 @@ class MusicListItem(BaseModel):
     player: MusicPlayer | None = None
 
 
+@open_to_mcp("id", "title", "artist", "seconds", "played_at", "added_by")
 class MusicSongItem(BaseModel):
     """A song Nora found or the unit played, with who last added it. `picture` is the key its
     picture is read by, which may not be there."""
@@ -224,6 +232,8 @@ class ReportMusicOperation(_Op):
     played_seconds: Annotated[float, Field(ge=0, le=LONGEST_SECONDS)]
 
 
+@open_to_mcp(
+    "id", "kind", "unit", "outcome", "reason", "revision", "recorded_at", "list")
 class MusicOperationItem(BaseModel):
     """How an operation ended; `list` is how things stand, when it is answered to a member."""
 
@@ -244,6 +254,10 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
     ("play_on", PlayOnMusicOperation), ("stop_on", StopOnMusicOperation),
     ("report", ReportMusicOperation),
 )
+
+
+#: What changes the list. What sounds on a device is told and begun by somebody who holds it.
+_OF_THE_LIST = frozenset({"add", "go_past", "pause", "resume", "put_next", "remove"})
 
 
 def _person(person_id: str | None, names: dict[str, str]) -> PersonRef | None:
@@ -326,14 +340,14 @@ def music_routes(reads: MusicReads) -> tuple[CollectionRoute[Any], CollectionRou
     lists = CollectionRoute(
         contract=ContractName.MUSIC, collection="lists", stable_name="music_lists",
         summary="List what the group of a unit is playing and what comes next.",
-        item_type=MusicListItem, callers=frozenset({CallerKind.PERSON}), list_handler=_lists,
+        item_type=MusicListItem, callers=PEOPLE_AND_MCP, list_handler=_lists,
         query_type=MusicUnitParams,
     )
     songs = CollectionRoute(
         contract=ContractName.MUSIC, collection="songs", stable_name="music_songs",
         summary="List the songs the group of a unit has played.",
         item_type=MusicSongItem, detail_type=MusicSongDetail,
-        callers=frozenset({CallerKind.PERSON}), list_handler=_history, item_handler=_song,
+        callers=PEOPLE_AND_MCP, list_handler=_history, item_handler=_song,
         query_type=MusicUnitParams, paged=True, query_body_type=MusicSongQuery,
         query_handler=_find,
     )
@@ -403,8 +417,10 @@ def music_operations_route(operations: MusicOperations, names: PersonNames) -> O
 
     return OperationRoute(
         contract=ContractName.MUSIC, stable_name="music_operations",
-        callers=frozenset({CallerKind.PERSON}),
-        kinds=tuple(OperationKindSpec(kind, model) for kind, model in _KINDS),
+        callers=PEOPLE,
+        kinds=tuple(OperationKindSpec(
+            kind, model, callers=PEOPLE_AND_MCP if kind in _OF_THE_LIST else PEOPLE)
+            for kind, model in _KINDS),
         result_type=MusicOperationItem, submit_handler=_submit, get_handler=_get,
     )
 
@@ -424,5 +440,5 @@ def music_blob_route(reads: MusicReads) -> BlobRoute:
         return read.map(lambda blob: BlobPayload(media_type=media_type, content=blob))
 
     return BlobRoute(contract=ContractName.MUSIC, stable_name="music_sounds",
-                     callers=frozenset({CallerKind.PERSON}),
+                     callers=PEOPLE,
                      media_types=(_SOUND_TYPE, _PICTURE_TYPE), handler=_get)

@@ -40,7 +40,7 @@ from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 PATH, OPERATIONS = "/v1/management/set-up-steps", "/v1/management/operations"
 ASIDE, UP = "put_aside_step", "take_up_step"
-SECOND = "nora-judge"  # [judge] model in config.example.toml
+SECOND = "your-judge-model-id"  # [judge] model in config.example.toml
 ORDER = ["passkey", "model", "second_model", "group", "account", "own_account", "room", "answer"]
 
 

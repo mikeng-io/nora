@@ -79,8 +79,8 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
     assert (seeds["lexical"].ids, seeds["vector"].ids) == (lex_ids, vec_ids), (
         seeds, lex_ids, vec_ids,
     )
-    assert seeds["lexical"].cause == ("lexical_breadth" if lexical_breadth else None)
-    assert seeds["vector"].cause == ("vector_candidates" if vector_breadth else None)
+    assert ("lexical_breadth" in seeds["lexical"].reasons) is bool(lexical_breadth)
+    assert ("vector_candidates" in seeds["vector"].reasons) is bool(vector_breadth)
     ranked = tuple(dict.fromkeys((*seeds["exact"].ids, *_joined(lex_ids, vec_ids))))
     if context:
         # What its links lead to takes no place of a search.
@@ -92,7 +92,7 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
         assert len(result.rows) == bounds.rows, result
         assert found == ranked[:len(found) if context else bounds.rows], result
         assert len(found) >= bounds.rows // 2, result
-        assert "rows" in result.limits and result.status == "partial", result
+        assert "rows" in result.limits and result.status == "ok", result
         _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh_reads)
         if linked is not None:
             assert any(linked in candidate.ids for frontier in walk_frontiers
@@ -150,19 +150,14 @@ async def _ranked_seeds(engine, unit, model, query, bounds, seed_scope):
 def _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh_reads):
     # Derive the service limits in the order it encounters them.
     limits = {}
-    cause = None
     selected = {row.graph_id for row in result.rows}
     if any(key not in selected for key in ranked):
         limits["rows"] = None
     for seed in seeds.values():
-        cause = seed.cause or cause
-        if seed.outside_window:
-            limits["time_window"] = None
+        limits.update(dict.fromkeys(seed.reasons))
     for depth, frontier in enumerate(walk_frontiers):
         for neighbours in frontier.values():
-            cause = neighbours.cause or cause
-            if neighbours.outside_window:
-                limits["time_window"] = None
+            limits.update(dict.fromkeys(neighbours.reasons))
             if depth == bounds.depth:
                 if neighbours.ids:
                     limits["depth"] = None
@@ -174,7 +169,5 @@ def _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh
     for newer in fresh_reads:
         if any(item not in selected for item, _ in newer.links):
             limits["rows"] = None
-        cause = newer.cause or cause
-        if newer.outside_window:
-            limits["time_window"] = None
-    assert set(result.limits) == limits.keys() and result.cause == cause, (result, limits, cause)
+        limits.update(dict.fromkeys(newer.reasons))
+    assert set(result.limits) == limits.keys() and result.cause is None, (result, limits)

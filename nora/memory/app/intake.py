@@ -183,9 +183,12 @@ class ClaimOperations(RecordedOperations):
         viewer_access: ViewerAccess,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+        outside: bool = False,
     ) -> None:
         super().__init__(store=store, clock=clock, read_timeout=read_timeout)
         self._claims = claims
+        # For an MCP client: a claim it is not told of is no such claim.
+        self._outside = {"outside": True} if outside else {}
         self._viewer_access = viewer_access
 
     async def _access(self, actor: str) -> ViewerScopeSnapshot:
@@ -204,7 +207,7 @@ class ClaimOperations(RecordedOperations):
         return await asyncio.wait_for(
             self._claims.can_act(
                 kind=kind, actor=actor, unit=unit, claim_id=claim_id,
-                viewer_rooms=access.rooms,
+                viewer_rooms=access.rooms, **self._outside,
             ),
             timeout=self._read_timeout,
         )

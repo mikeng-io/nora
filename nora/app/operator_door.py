@@ -1,5 +1,6 @@
 """What the private door serves the operator at the host beside the measured `system`: the
-`management` reads and changes of the whole instance, and the lessons (docs/design/api/callers.md).
+`management` reads and changes of the whole instance, who is suspended, and the lessons
+(docs/design/api/callers.md).
 
 They are the same routes the public door gives people, over the same stores. Here the credential is
 the authority, so no statement is asked for and no fresh proof."""
@@ -10,7 +11,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from nora import memory, music
+from nora import memory, music, people
 from nora.app.connection_operations import connection_operations_route
 from nora.app.connections_api import Connections, connections_route, door_connections
 from nora.app.feature_api import feature_operations_route
@@ -33,6 +34,7 @@ from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.infra.sql.usage import SqlUsage
 from nora.memory import LessonCorrections, Lessons
+from nora.people import SuspendOperations
 from nora.web.v1 import CollectionRoute, OperationRoute
 
 if TYPE_CHECKING:
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
 
     from nora.access import IdentityAccess
     from nora.config import Config
+    from nora.people import ManagedServices
     from nora.policy import Policy
 
 _HOLDS = operator_holds(held=True)
@@ -61,10 +64,12 @@ class OperatorParts:
     #: The units that are on.
     units: Callable[[], Collection[str]] = frozenset
     corrections: LessonCorrections | None = None
+    suspensions: SuspendOperations | None = None
 
 
 def operator_parts(
     cfg: Config, engine: AsyncEngine, *, policy: Policy, access: IdentityAccess,
+    services: ManagedServices | None = None,
 ) -> OperatorParts:
     """Every part, over the running Nora's own database and record."""
     names = music.wire.person_names(access.person)
@@ -81,7 +86,8 @@ def operator_parts(
             cfg, policy, health, SqlSetupReads(engine), features=features, names=names),
         lessons=lessons, units=policy.named_units,
         corrections=memory.wire.lesson_corrections(
-            engine, policy, access, timezone=cfg.cognition.timezone))
+            engine, policy, access, timezone=cfg.cognition.timezone),
+        suspensions=None if services is None else SuspendOperations(services=services))
 
 
 def operator_routes(parts: OperatorParts) -> tuple[CollectionRoute[Any], ...]:
@@ -122,4 +128,6 @@ def operator_operations(parts: OperatorParts) -> tuple[OperationRoute, ...]:
             parts.prices, by_management=_HOLDS, fresh_proof=None))
     if parts.corrections is not None:
         routes.append(memory.correction_operations_route(parts.corrections))
+    if parts.suspensions is not None:
+        routes.append(people.suspend_operations_route(parts.suspensions))
     return tuple(routes)

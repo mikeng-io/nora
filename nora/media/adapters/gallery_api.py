@@ -12,6 +12,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    PEOPLE,
+    PEOPLE_AND_MCP,
     Caller,
     CallerKind,
     ContractName,
@@ -25,7 +27,7 @@ from nora.media.app.whole_gallery import ShownItem, ShownRoomMedium, WholeGaller
 from nora.media.domain import sent_media
 from nora.media.domain.gallery import decode_blob
 from nora.media.domain.sent_media import blob_key
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -47,6 +49,7 @@ MEDIA_DESCRIPTION = (
 )
 
 
+@open_to_mcp("unit", "room", "since", "until")
 class MediaListParams(BaseModel):
     """Typed query parameters for `GET /v1/files/media`: one unit, and what narrows it. A row
     is in the window when it was posted or sent from `since` on and before `until`."""
@@ -57,7 +60,7 @@ class MediaListParams(BaseModel):
     person: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
         None, description="Nora's own id of somebody named in the picture.")
     room: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
-        None, description="A room's id, as `GET /v1/management/rooms` gives it.")
+        None, description="A room's id, as the list of rooms gives it.")
     since: AwareDatetime | None = Field(None, description=(
         "The earliest time it was posted or sent; that time itself is included."))
     until: AwareDatetime | None = Field(None, description=(
@@ -77,6 +80,7 @@ class MediaListParams(BaseModel):
         return self
 
 
+@open_to_mcp("words")
 class MediaQueryParams(MediaListParams):
     """Typed search filter for `POST /v1/files/queries` (`collection='media'`): every word is in
     the `caption` or the `reading` that the item itself gives. A page looks through a bounded
@@ -103,6 +107,7 @@ class PostSource(BaseModel):
         None, description="Who posted it; null when they can no longer be named.")
 
 
+@open_to_mcp("key", "hash", "width", "height")
 class MediaCopy(BaseModel):
     """The small copy: a WebP still, upright, at most 640 pixels on its long side."""
 
@@ -123,6 +128,7 @@ class MediaFile(BaseModel):
     height: int | None = None
 
 
+@open_to_mcp("id", "kind", "shared_at", "width", "height", "source", "small", "seconds")
 class MediaItem(BaseModel):
     """One picture or video, as the signed-in person may see it."""
 
@@ -149,6 +155,7 @@ class MediaItem(BaseModel):
                     "left out of what was sent in a room: open it for them.")
 
 
+@open_to_mcp("reading")
 class MediaDetail(MediaItem):
     """A picture or video with its own bytes, its post's caption and what Nora says it shows."""
 
@@ -239,14 +246,34 @@ def _viewer(caller: Caller) -> str:
     return caller.person_id
 
 
+def _callers(reads: GalleryReads | WholeGallery) -> frozenset[CallerKind]:
+    return PEOPLE if reads.for_outside() is None else PEOPLE_AND_MCP
+
+
+def _readers(
+    reads: GalleryReads | WholeGallery,
+) -> Callable[[Caller], GalleryReads | WholeGallery]:
+    outside = reads.for_outside()
+
+    def _of(caller: Caller) -> GalleryReads | WholeGallery:
+        if not caller.outside:
+            return reads
+        if outside is None:
+            raise PermissionError("no picture here is opened to an MCP client")
+        return outside
+
+    return _of
+
+
 def media_route(reads: GalleryReads | WholeGallery) -> CollectionRoute[MediaItem]:
     """Declare the `files` contract's `media` collection and its query."""
+    readers = _readers(reads)
 
     async def _list(request: ReadRequest) -> Read[Page[MediaItem]]:
         params = request.params
         if not isinstance(params, MediaListParams):
             raise TypeError("list_media requires MediaListParams")
-        found = await reads.list_media(
+        found = await readers(request.caller).list_media(
             _viewer(request.caller), unit=params.unit, person=params.person, since=params.since,
             until=params.until, cursor=request.cursor, room=params.room,
             words=params.words if isinstance(params, MediaQueryParams) else "",
@@ -258,7 +285,8 @@ def media_route(reads: GalleryReads | WholeGallery) -> CollectionRoute[MediaItem
         if request.item_id is None:
             raise TypeError("get_media requires an item id")
         return mapped(
-            await reads.get_medium(_viewer(request.caller), request.item_id), _to_detail)
+            await readers(request.caller).get_medium(
+                _viewer(request.caller), request.item_id), _to_detail)
 
     return CollectionRoute(
         contract=ContractName.FILES,
@@ -268,7 +296,7 @@ def media_route(reads: GalleryReads | WholeGallery) -> CollectionRoute[MediaItem
         item_name="picture or video",
         item_type=MediaItem,
         detail_type=MediaDetail,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=_callers(reads),
         list_handler=_list,
         item_handler=_item,
         query_type=MediaListParams,
@@ -286,15 +314,17 @@ def is_media_blob_key(key: str) -> bool:
 
 def media_blob_route(reads: GalleryReads | WholeGallery) -> BlobRoute:
     """Declare the bytes of a picture or video and of its small copy."""
+    readers = _readers(reads)
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        return mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(
+        found = await readers(caller).get_blob(_viewer(caller), key)
+        return mapped(found, lambda opened: BlobPayload(
             media_type=opened.media_type, content=opened.blob))
 
     return BlobRoute(
         contract=ContractName.FILES,
         stable_name="media_blobs",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=_callers(reads),
         media_types=SERVED_TYPES,
         handler=_get,
     )

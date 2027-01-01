@@ -34,6 +34,15 @@ READ_ONLY = ("row_history", "alembic_version")
 ADDED_TO = {"audit_log_target": {"SELECT", "INSERT"}, "audit_log_count": {"SELECT", "INSERT"},
             "audit_log_usage": {"SELECT", "INSERT"}, "audit_log": {"SELECT"},
             "service_instance": {"SELECT"}}
+#: What the two doors ask for and the main process carries out; everybody may look. The public
+#: door adds to the last two by some columns only (test_setting_writers.py).
+ASKED_FOR = {
+    "main": {"managed_operation": {"INSERT", "UPDATE"}, "setting": {"INSERT", "UPDATE", "DELETE"},
+             "setting_request": {"INSERT", "UPDATE"}, "feature_change": {"INSERT"}},
+    "door": {"managed_operation": {"INSERT", "UPDATE"}, "setting": set(),
+             "setting_request": set(), "feature_change": set()},
+}
+NOTHING: dict[str, set[str]] = {table: set() for table in ASKED_FOR["main"]}
 
 
 @pytest.fixture
@@ -61,13 +70,13 @@ def test_a_process_works_with_every_row_but_the_history_and_the_custody(process,
              WHERE schemaname = 'public'"""):
         rights.setdefault(table, set()).update({right} if has else ())
     narrow = {table: rights.pop(table)
-              for table in (*WITHHELD, *READ_ONLY, *ADDED_TO, "managed_operation")}
+              for table in (*WITHHELD, *READ_ONLY, *ADDED_TO, *NOTHING)}
     assert len(rights) > 50
     assert {table for table, held in rights.items() if held != set(ROWS)} == set()
     assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}, {"SELECT"}]
     assert {table: narrow[table] for table in ADDED_TO} == ADDED_TO
-    assert narrow["managed_operation"] == (
-        {"SELECT", "INSERT", "UPDATE"} if process in ("main", "door") else {"SELECT"})
+    assert {table: narrow[table] for table in NOTHING} == {
+        table: {"SELECT"} | held for table, held in ASKED_FOR.get(process, NOTHING).items()}
     of_custody = {
         "main": {"connection": {"SELECT"}, "credential": {"SELECT", "DELETE"},
                  "credential_event": {"SELECT"}, "host_connection": set(ROWS)},

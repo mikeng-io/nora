@@ -119,6 +119,8 @@ class Contract:
                     self.tells_of_others |= not opened
                 if opened:
                     routes.append((path, route))
+        #: Whether any route is open to this caller.
+        self.opens_any = bool(routes)
         records = {str(route.get("x-nora-contract")): path for path, route in routes
                    if route.get("x-nora-kind") == "operation_record"}
         for path, route in routes:

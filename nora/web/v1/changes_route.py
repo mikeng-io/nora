@@ -43,6 +43,10 @@ class ChangesRoute:
     stable_name: str = "changes"
     path: str = CHANGES_PATH
 
+    def __post_init__(self) -> None:
+        if CallerKind.MCP in self.callers:
+            raise ValueError("live changes are never opened to an MCP client")
+
 
 def register_changes_route(
     app: web.Application, route: ChangesRoute | None, *, portal_origin: str | None,

@@ -92,13 +92,13 @@ async def load_selected(
         raise RetrievalUnavailableError(cause) from exc
 
 
-def _withheld_cause(rows: Iterable[GraphRow]) -> str | None:
-    return next((row.unavailable for row in rows if row.unavailable), None)
+def _withheld(rows: Iterable[GraphRow]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(row.unavailable for row in rows if row.unavailable))
 
 
 async def _selected_rows(
     read: SqlGraphRead, ids: tuple[str, ...],
-) -> tuple[dict[str, GraphRow], str | None]:
+) -> tuple[dict[str, GraphRow], tuple[str, ...]]:
     """The selected rows but those whose content is withheld, and what withholds one."""
     result = await read.open_rows(ids)
     if result.status == "unavailable" and result.cause not in _ROW_CAUSES:
@@ -106,10 +106,10 @@ async def _selected_rows(
     if {row.graph_id for row in result.values} != set(ids):
         raise RetrievalUnavailableError("revision_unavailable")
     base = {row.graph_id: row for row in result.values if row.unavailable is None}
-    withheld_cause = _withheld_cause(result.values)
+    withheld = _withheld(result.values)
     if not base:
-        raise RetrievalUnavailableError(withheld_cause or "row_version_unavailable")
-    return base, withheld_cause
+        raise RetrievalUnavailableError(", ".join(withheld) or "row_version_unavailable")
+    return base, withheld
 
 
 def _located(scope: RetrievalScope) -> Callable[[str], bool] | None:
@@ -127,7 +127,7 @@ async def _load_rows(
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
     located = _located(audience.scope)
-    base, withheld_cause = await _selected_rows(read, tuple(distances))
+    base, left_out = await _selected_rows(read, tuple(distances))
     linked, endpoints = await read_edges(read, tuple(base), (), load_fan_out=fan_out)
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
@@ -139,8 +139,7 @@ async def _load_rows(
     support = await _claim_enrichment(read, base)
     current_grades = await _current_grades(read, all_edges)
     references, reference_rows = await _reference_rows(read, base, links)
-    withheld_cause = withheld_cause or _withheld_cause(
-        (*endpoints.values(), *reference_rows.values()))
+    left_out += _withheld((*endpoints.values(), *reference_rows.values()))
     marks = await place_marks(read, base)
     scheduled = tuple(
         row.graph_id
@@ -156,7 +155,7 @@ async def _load_rows(
     documents = await _document_entries(read, base)
     speakers, call_marks = await _speakers(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
-    rows, came_of = [], await _came_of(read, base)
+    rows, came_of, newer = [], await _came_of(read, base), await _newer_items(read, base.values())
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
         graph_id, image = row.graph_id, row.image or {}
@@ -184,7 +183,7 @@ async def _load_rows(
             close_when["published_occurrences"] = (
                 None if publication_partial else published.get(graph_id, 0)
             )
-        count, count_cause = await _room_count(read, row)
+        count, count_cause = newer.get(graph_id, (None, None))
         ref = image.get("pointer_ref")
         if ref and image.get("pointer_kind") == "room":
             ref = audience.scope.room_keys.get(ref, ref)
@@ -234,7 +233,7 @@ async def _load_rows(
                 prediction=cast(str | None, image.get("prediction")),
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
-                edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
+                edge_cause=", ".join(dict.fromkeys((*left_out, *linked.reasons))) or None,
                 source_rooms=rooms_of(image), came_of=came_of.get(graph_id, ()),
                 made_from=_made_from(row, image),
             )
@@ -349,7 +348,7 @@ async def _occurrence_deliveries(
                 return {}
             keys = tuple(k for _, act, outcome in attempts for k in (act, outcome) if k)
             opened = await read.open_rows(keys)
-            if opened.status != "ok":
+            if not opened.whole:
                 return {}
     except sa.exc.SQLAlchemyError:
         # Keep the schedule readable when its delivery evidence is unavailable.
@@ -521,7 +520,8 @@ async def _linked_rows(
     rows: list[GraphRow] = []
     for batch in batched(keys, min(budget.anchors, budget.candidates, budget.rows)):
         result = await read.open_rows(batch)
-        if result.status != "ok" and not (references and result.cause in _ROW_CAUSES):
+        if result.stop or (result.cause and not (
+                references and result.cause in _ROW_CAUSES)):
             fallback = "reference_read_unavailable" if references else "grade_unavailable"
             raise RetrievalUnavailableError(result.cause or fallback)
         rows.extend(result.values)
@@ -638,22 +638,33 @@ def _lesson_tally(row: GraphRow | None) -> RetrievedLessonTally | None:
     )
 
 
-async def _room_count(read: SqlGraphRead, row: GraphRow) -> tuple[int | None, str | None]:
-    if row.image is None or row.kind != "claim" or row.image.get("part") != "situation":
-        return None, None
-    audience = read._audience
-    if audience is None or row.asserted_at is None:
-        return None, "items_since_unavailable"
-    room = cast(str | None, row.image.get("origin_room"))
-    cause = _staleness_cause(room, audience.scope, audience.dm_rooms)
-    if room is None or cause:
-        return None, cause
-    time = read._time
+async def _newer_items(
+    read: SqlGraphRead, rows: Iterable[GraphRow],
+) -> dict[str, tuple[int | None, str | None]]:
+    # For each situation how many items its room has since, or why that is not known. A room is
+    # read once for all of them.
+    audience, time = read._audience, read._time
+    counts: dict[str, tuple[int | None, str | None]] = {}
+    rooms: dict[str, list[tuple[str, datetime]]] = defaultdict(list)
+    for row in rows:
+        if row.image is None or row.kind != "claim" or row.image.get("part") != "situation":
+            continue
+        counts[row.graph_id] = None, "items_since_unavailable"
+        if audience is None or row.asserted_at is None:
+            continue
+        room = cast(str | None, row.image.get("origin_room"))
+        cause = _staleness_cause(room, audience.scope, audience.dm_rooms)
+        if room is None or cause:
+            counts[row.graph_id] = None, cause
+        else:
+            rooms[audience.scope.room_keys.get(room, room)].append((row.graph_id, row.asserted_at))
     until = time.event_ceiling or min(time.clock, time.system_at or time.clock)
-    counted = await read.room_item_count(room, row.asserted_at, until)
-    if counted.status != "ok":
-        return None, "items_since_unavailable"
-    return counted.values[0], None
+    for room, told in rooms.items():
+        counted = await read.newer_items(room, tuple(at for _, at in told), until)
+        for (graph_id, _), count in zip(told, counted.values, strict=False):
+            if count is not None:
+                counts[graph_id] = count, None
+    return counts
 
 
 def _owed(image: Mapping[str, object]) -> tuple[str | None, str | None]:
@@ -709,7 +720,7 @@ async def _item_identity(
         if not isinstance(native, int):
             return None
         refs = await read.message_keys((native,))
-        if refs.status != "ok":
+        if not refs.whole:
             raise RetrievalUnavailableError(refs.cause or "message_identity_unavailable")
         parents = tuple(row.graph_id for row in refs.values)
         field = "person_id"
@@ -731,6 +742,6 @@ async def _item_identity(
             return person.person_id if person else None
         return cast(str | None, value)
     result = await read.open_rows(parents)
-    if result.status != "ok":
+    if not result.whole:
         raise RetrievalUnavailableError(result.cause or "parent_identity_unavailable")
     return cast(str | None, (result.values[0].image or {}).get(field)) if result.values else None

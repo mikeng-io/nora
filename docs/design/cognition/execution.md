@@ -29,10 +29,10 @@ settles.
 | **condition matcher** | observe's compute for open intentions: closing them on their witnesses and making one due when its delivery trigger holds, with no model call |
 | **wake evaluator** | claiming stimuli and admitting a wake pass, with no model call |
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
-| **tag pipeline** | the engagement loop's called pass for one room |
+| **tag pipeline** | the engagement loop's called pass for one room, and its [quiet look](loop.md#passes) |
 | **fire path** | the proactive pass for a due intention and delivery of compute results, lost job notices and relays |
 | **live call** | the live pass, for as long as its [call](../voice/live-call.md#parts) is open; it takes no conversation slot, and its call requests are called passes, which do |
-| **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
+| **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass. A quiet look is its own kind of work with one worker: it is tried once, a call in its room ends it, and whether somebody spoke, edited or called since is asked before a line is written and again just before the platform is |
 | **job executors** | delegated work of each kind: service jobs, sub-agent jobs and computer tasks, including tool calls handed over to them ([acts](acts.md#delegated-work)) |
 | **verifier** | study's verify and report |
 | **judge** | study's grade, on a model independent of the writer |

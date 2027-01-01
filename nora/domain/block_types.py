@@ -48,8 +48,8 @@ _SHARED: dict[str, str] = {
     "rev": "the source revision, scoped to its own sequence",
     "coverage": "the reported scope and gaps, never upstream completeness",
     "object": "the scoped handle of the source object",
-    "cause": "why the graph read is unavailable or incomplete",
-    "limit": "which retrieval bounds curtailed the read",
+    "cause": "what could not be read",
+    "limit": "there is more than is shown, and which bound was reached",
 }
 
 

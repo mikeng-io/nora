@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import re
 from typing import Any
 
@@ -101,25 +100,6 @@ def _serve_page(
         out["next_offset"] = end
     if images and start == 0:
         out["images"] = images
-    return out
-
-
-def _without_map_coordinates(spec: dict[str, Any]) -> dict[str, Any]:
-    """`spec` with every Map's `lat`, `lng` and `route` removed."""
-    out = copy.deepcopy(spec)
-    stack = [out.get("root")]
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, dict):
-            continue
-        if node.get("type") == "Map":
-            props = node.get("props") or {}
-            props.pop("route", None)
-            for place in props.get("places") or []:
-                if isinstance(place, dict):
-                    place.pop("lat", None)
-                    place.pop("lng", None)
-        stack.extend(node.get("children") or [])
     return out
 
 

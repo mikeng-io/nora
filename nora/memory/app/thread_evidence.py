@@ -76,7 +76,7 @@ async def newest_pictures(
     if not asked:
         return {}
     held = await read.newest_media(asked, _TRIED)
-    if held.status != "ok":
+    if not held.whole:
         return None
     of: dict[str, list[tuple[int, MessageMedia]]] = {}
     for key, sent_ms, one in held.values:

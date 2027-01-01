@@ -27,7 +27,7 @@
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection; by itself it opens no engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | answer | where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read |  | [design/web/chat.md](design/web/chat.md) |
 | API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
@@ -176,6 +176,7 @@
 | federation | one standard for every interface of Nora's, served by many processes, with nothing in front of them |  | [design/api/README.md](design/api/README.md) |
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
+| finding | an answer that holds beyond one installation, on a page of its own with its evidence and its limits |  | [research/README.md](research/README.md) |
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | followed face | one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture |  | [design/voice/live-call.md](design/voice/live-call.md) |
@@ -333,6 +334,7 @@
 | public web read | a web search or page fetch whose result is untrusted public material with its source and age |  | [design/social/public-web.md](design/social/public-web.md) |
 | query engine | the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | quiet | what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| quiet look | one engagement pass in a room that went quiet after people spoke and nobody called Nora: she may say something to it, and mostly does not |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | read context | what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | read path | the way of every answer that shows what Nora holds: its readers, their clearance, a store that searches within it, and the guard |  | [design/system/read-path.md](design/system/read-path.md) |
@@ -428,6 +430,7 @@
 | store part | the one place that writes a graph row and its edges: identity, scope, edge check, revision, order of locks and what is told to the reflection loop; called by every writer inside its own transaction |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | story | everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known |  | [design/cognition/story.md](design/cognition/story.md) |
 | strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
+| study | work whose result is an answer nobody here has yet, recorded in its work issue with what would refute it |  | [research/README.md](research/README.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | summary | what a claim says holds now and what is still open, in one or two plain sentences |  | [design/cognition/claims.md](design/cognition/claims.md) |

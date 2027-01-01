@@ -221,7 +221,7 @@ async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenari
     ]
 
     assert tuple(row.graph_id for row in live.rows) == ("before", "at")
-    assert (live.status, live.limits) == ("partial", ("time_window",))
+    assert (live.status, live.limits) == ("ok", ("time_window",))
     assert tuple(row.graph_id for row in replay.rows) == ("before", "at")
     assert (replay.status, replay.limits) == ("ok", ())
     assert stays == [

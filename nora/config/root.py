@@ -270,7 +270,7 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     # Optional and defaulted — see `AgentConfig`; the default is today's identity.
     agent: AgentConfig = AgentConfig()
     content_checks: ContentChecksConfig = ContentChecksConfig()
-    platforms: PlatformsConfig
+    platforms: PlatformsConfig = Field(default_factory=PlatformsConfig)
     # Durable bridge work queue settings.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
     work_queue: WorkQueueConfig = WorkQueueConfig()

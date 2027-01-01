@@ -35,8 +35,10 @@ ROWS = {
 #: The tables that the door and a bridge may write in. In the others a bridge has no right at all.
 MAY = {
     "door": set(ROWS),
-    "telegram_bridge": {"setting_request", "memory_operation", "feature_change"},
+    "telegram_bridge": {"memory_operation"},
 }
+#: Those whose rows the door and a bridge may also change, so that the name alone is refused.
+CHANGED = {"managed_operation", "memory_operation"}
 
 
 @pytest.fixture
@@ -79,7 +81,7 @@ async def test_no_other_login_writes_or_changes_a_row_of_the_operator(
     assert "what the operator did" in said
     other = "'telegram-bridge'" if table == "credential_event" else "'alice'"
     await _do(engine, insert, id=hers, who=other.strip("'"))
-    if table == "credential_event":  # nobody changes this one, whoever it names
+    if table not in CHANGED:
         return
     named = f"{column} = '{OPERATOR_ACTOR}'"
     changes = [f"UPDATE {table} SET {column} = {other} WHERE {named}",  # noqa: S608

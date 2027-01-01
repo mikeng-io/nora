@@ -12,9 +12,9 @@ from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import (
     LEXICAL_SCOPE_ROWS,
+    REVISIONS_UNREAD,
     GraphReadResult,
     GraphRow,
-    GraphStop,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalUnavailableError
 
@@ -35,8 +35,8 @@ async def nearest_entities(
     ).order_by(s.embedding.cosine_distance(embedding), s.graph_id).limit(LEXICAL_SCOPE_ROWS)
     ids = tuple(await read._conn.scalars(query))
     rows, cut, _ = await confirm_seeds(read, ids, limit=places)
-    return GraphReadResult("partial" if cut else "ok", rows,
-                           GraphStop("revisions", "revision_hops") if cut else None)
+    return GraphReadResult(
+        "partial" if cut else "ok", rows, cause=REVISIONS_UNREAD if cut else None)
 
 
 async def versions_of(

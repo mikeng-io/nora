@@ -18,7 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory import record_pass_tool
+from nora.memory import record_pass_expression, record_pass_tool
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.obs.metrics import Metrics
@@ -348,3 +348,18 @@ async def test_a_part_names_the_plan_whose_turn_never_ended_or_was_given_up(scen
 
     assert await _owed(scenario, minutes=60) == [
         f"proactive {state}: scheduled, taken up {NOW.isoformat()}"]
+
+
+async def test_loose_words_of_a_due_plan_stay_what_it_expressed(scenario):
+    class EndsInProse(ScriptedRunner):
+        async def invoke(self, **call):
+            ended = await super().invoke(**call)
+            await record_pass_expression([{"role": "assistant", "content": [{"text": "Not now."}]}])
+            return ended
+
+    await seed_due(scenario)
+    worker, _, _ = setup(scenario, EndsInProse(()))
+    await worker.poll()
+    outputs = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
+    assert {row["output_kind"]: (row["content"], row["silence_reason"]) for row in outputs} == {
+        "expression": (["Not now."], None), "silence": (None, None)}

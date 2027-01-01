@@ -46,9 +46,10 @@ TWO_SHAPES: dict[str, tuple[str, str]] = dict.fromkeys(
 
 #: What several servers may each serve a share of, by contract; the whole holds all of it.
 _SHARED = frozenset({"operation", "operation_record", "query"})
+_OPENED = "x-nora-mcp"
 #: What says who serves or may ask, never what a route means.
-_ABOUT_CALLERS = frozenset(
-    {"x-nora-callers", "x-nora-kind-callers", "x-nora-servers", "security"})
+_ABOUT_CALLERS = frozenset({
+    "x-nora-callers", "x-nora-kind-callers", "x-nora-servers", "security", _OPENED})
 _REF = "#/components/schemas/"
 
 Json = dict[str, Any]
@@ -188,6 +189,10 @@ def _route(where: str, path: str, schemas: Json, held: Json, new: Json) -> Json:
     both.pop("x-nora-kind-callers", None)
     if apart := _kind_callers(held, new):
         both["x-nora-kind-callers"] = apart
+    if opened := [entry[_OPENED] for entry in (held, new) if _OPENED in entry]:
+        # Of an operation route the kinds that are open, and of any other that it is.
+        both[_OPENED] = opened[0] if opened[0] is True else [
+            *dict.fromkeys(kind for kinds in opened for kind in kinds)]
     if "security" in held or "security" in new:
         both["security"] = _together(held.get("security", []), new.get("security", []))
     return both

@@ -303,9 +303,9 @@ async def test_the_command_counts_changes_nothing_and_fails_where_a_place_is_mis
     await _arrival(store, "lost", ["a"], [False])
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     config = example_config_path.read_text()
-    assert 'data_dir = "~/workspace/nora/data"' in config
+    assert 'data_dir = "/app/data"' in config
     example_config_path.write_text(
-        config.replace('data_dir = "~/workspace/nora/data"', f'data_dir = "{tmp_path / "data"}"'))
+        config.replace('data_dir = "/app/data"', f'data_dir = "{tmp_path / "data"}"'))
     hers = FilesystemBlobStore(tmp_path / "data" / "media", cipher=BlobCipher(b"k" * 32))
     await hers.put(data=b"bridge/signal/attachments/hers")
     state = tmp_path / "state"

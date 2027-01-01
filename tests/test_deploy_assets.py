@@ -7,47 +7,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 
 
-def _unit() -> str:
-    return (DEPLOY / "nora.service").read_text()
-
-
-def test_the_unit_runs_as_the_nora_user():
-    assert "User=nora" in _unit()
-
-
-def test_the_unit_restarts_always():
-    assert "Restart=always" in _unit()
-    assert "RestartSec=10" in _unit()
-
-
-def test_the_unit_hardens_the_filesystem():
-    unit = _unit()
-    assert "ProtectSystem=strict" in unit
-    assert "ProtectHome=" in unit
-    assert "ReadWritePaths=" in unit
-    assert "NoNewPrivileges=true" in unit
-    assert "PrivateTmp=true" in unit
-
-
-def test_the_unit_loads_the_secret_from_an_environment_file():
-    unit = _unit()
-    assert "EnvironmentFile=" in unit
-    assert "OMNIROUTE_API_KEY=" not in unit     # the value is never in the unit
-
-
-def test_the_unit_restricts_egress_to_localhost():
-    unit = _unit()
-    assert "IPAddressDeny=any" in unit
-    assert "IPAddressAllow=localhost" in unit
-
-
-def test_the_install_script_creates_a_shell_less_system_user():
-    text = (DEPLOY / "install.sh").read_text()
-    assert "useradd" in text
-    assert "--system" in text
-    assert "/usr/sbin/nologin" in text or "/bin/false" in text
-
-
 def test_the_deploy_readme_documents_the_rollback():
     text = (DEPLOY / "README.md").read_text()
     assert "rollback" in text.lower()

@@ -66,6 +66,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1321,8 +1322,11 @@ AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
 AND NOT pg_catalog.pg_has_role(current_user, (
 AND NOT pg_catalog.pg_has_role(current_user, (
 AND NOT pg_catalog.pg_has_role(session_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(session_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(session_user, current_user, 'MEMBER') THEN
 AND NOT pg_catalog.pg_has_role(session_user, current_user, 'MEMBER') THEN
 AND OLD.status IS NOT NULL
+AND asked_at < clock_timestamp() - interval '30 seconds';
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_tie') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.build_lineage @> jsonb_build_array(jsonb_build_array('message', NULL, touch.room)))))
@@ -1441,6 +1445,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1450,6 +1455,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2244,6 +2250,7 @@ CREATE FUNCTION public.nora_deed_revoked(p_unit text, p_started text, p_intentio
 CREATE FUNCTION public.nora_document_anchor(dest text) RETURNS public.nora_act_outcome
 CREATE FUNCTION public.nora_document_image(p_unit text, p_id text) RETURNS jsonb
 CREATE FUNCTION public.nora_document_sync() RETURNS trigger
+CREATE FUNCTION public.nora_end_late_setting_request(p_person text, p_id uuid) RETURNS void
 CREATE FUNCTION public.nora_episode_search_build_switch() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync_build(p_build bigint) RETURNS void
@@ -3065,10 +3072,12 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3323,6 +3332,7 @@ IF p_kind IS NULL OR p_kind NOT IN ('give_credential', 'accept_account', 'leave_
 IF p_native_message IS NOT NULL THEN
 IF p_outcome = newest.outcome AND p_at - newest.until_ms <= 300000 THEN
 IF p_person = 'operator:host'
+IF p_person = 'operator:host'
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
 IF p_source = 'nora_act_outcome' THEN image := nora_document_image(p_unit, p_id); ELSIF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
 IF p_source IS DISTINCT FROM 'graph_exchange' THEN
@@ -3452,6 +3462,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql STRICT
@@ -3683,6 +3694,7 @@ PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'the main process alone asks for the operator'
+RAISE EXCEPTION 'the main process alone ends what the operator asked'
 RAISE EXCEPTION 'the main process alone records what became of a connection'
 RAISE EXCEPTION 'the main process alone writes what the operator did'
 RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
@@ -4027,7 +4039,9 @@ UPDATE audit_log l SET
 UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
+UPDATE setting_request SET state = 'undone'
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
@@ -4127,6 +4141,7 @@ WHERE o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = ANY(family.ids)
 WHERE oid = 'public.row_history'::regclass), 'MEMBER') THEN
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
 WHERE owner_kind = 'hide' AND owner_id = NEW.id::text;
+WHERE person_id = p_person AND id = p_id AND state = 'asked'
 WHERE place.id = s.place_id AND place.unit = s.unit
 WHERE r.key_kind = 'media_objects' AND r.key_value = p_sha
 WHERE r.sha256 = p_sha AND (p_unit IS NULL OR r.unit = p_unit))

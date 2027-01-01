@@ -36,10 +36,10 @@ test-all:
 	NORA_TEST_LARGE_RUN=1 uv run python -m scripts.pytest_gate --workers 0
 
 lint:
-	uv run ruff check nora/ evals/ tests/
+	uv run ruff check nora/ evals/ tests/ packages/
 
 typecheck:
-	uv run mypy nora/domain nora/config nora/clients nora/calls nora/music nora/app nora/infra nora/presence nora/engagement nora/language nora/ingest nora/analytics nora/doctrine nora/skills nora/instructions nora/web
+	uv run mypy nora/domain nora/config nora/clients nora/host_cli nora/calls nora/music nora/app nora/infra nora/presence nora/engagement nora/language nora/ingest nora/analytics nora/doctrine nora/skills nora/instructions nora/web packages/nora-cli/nora_cli
 
 imports:
 	uv run lint-imports

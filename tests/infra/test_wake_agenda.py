@@ -222,11 +222,11 @@ async def test_wake_opens_claimed_stimuli_when_secondary_refs_exceed_anchor_cap(
 
     seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
     assert seeds.cause is None
-    assert seeds.partial is not None
+    assert seeds.partial == ("anchor_secondary_bound",)
     assert tuple(s.graph_id for s in claimed_stimuli) == seeds.anchors.graph_ids[:10]
 
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
-    assert assembled.status == "partial"
+    assert assembled.status == "ok"
     assert assembled.agenda_stimuli == tuple(claimed_stimuli)
 
 
@@ -247,7 +247,7 @@ async def test_a_full_batch_with_more_links_than_one_read_holds_still_finds_its_
 
     seeds = await reader(scenario).build(
         declaration("wake"), WakeInput(tuple(stimuli)), SCOPE, now)
-    assert (seeds.cause, seeds.partial) == (None, None)
+    assert (seeds.cause, seeds.partial) == (None, ())
     assert "answers-the-last" in seeds.wake_anchors
 
     model = WakeModel([])
@@ -255,7 +255,7 @@ async def test_a_full_batch_with_more_links_than_one_read_holds_still_finds_its_
     assert isinstance(await runner(scenario, model).run(wake), WakeClosed)
 
 
-async def test_one_row_with_more_links_than_a_read_holds_leaves_the_pass_partial(scenario):
+async def test_one_row_with_more_links_than_a_read_holds_says_that_there_are_more(scenario):
     await pointers(scenario)
     await _stored_message(scenario, "cited-often", "Generated message.", at=AT)
     for index in range(257):
@@ -263,7 +263,7 @@ async def test_one_row_with_more_links_than_a_read_holds_leaves_the_pass_partial
         await write_edge(scenario, f"citing-{index:03d}", "cited-often", "cites")
     seeds = await reader(scenario).build(
         declaration("wake"), WakeInput((observation("cited-often"),)), SCOPE, await scenario.now())
-    assert (seeds.cause, seeds.partial) == (None, "anchor_links_bound")
+    assert (seeds.cause, seeds.partial) == (None, ("anchor_links_bound",))
 
 
 async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_is_shown_whole(
@@ -282,7 +282,7 @@ async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_i
         ))
     data = WakeInput(tuple(stimuli))
     seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
-    assert (seeds.cause, seeds.partial) == (None, None)
+    assert (seeds.cause, seeds.partial) == (None, ())
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
     assert assembled.agenda_stimuli == tuple(stimuli)
 

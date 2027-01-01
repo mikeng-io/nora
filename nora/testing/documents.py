@@ -34,7 +34,7 @@ from nora.domain.documents import (
     is_handle,
     normalize_query,
 )
-from nora.domain.lineage import RenderRoom, RoomFacts
+from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts
 
 
 def named_in(
@@ -65,10 +65,12 @@ class FakeDocumentReaders:
         self._rooms_of, self._kept, self._cleared = rooms_of, frozenset(kept), cleared
         self._shared = shared
 
-    async def oneself(self, person_id: str) -> DocumentReader:
+    async def oneself(self, person_id: str, *, outside: bool = False) -> DocumentReader:
         found = await self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
         if not isinstance(found, frozenset | set | tuple | list):
             raise DocumentsUnreadError
+        if outside:  # No private chat is told of to an MCP client.
+            found = {room for room in found if room[0] != PORTAL}
         return named_in(person_id, found, kept=self._kept - frozenset(found))
 
     async def in_room(

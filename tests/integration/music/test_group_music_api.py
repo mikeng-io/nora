@@ -9,7 +9,11 @@ from uuid import uuid4
 
 import pytest
 
-from tests.integration.music.conftest import UNIT, World, as_, op, track
+from nora.music.adapters.api import music_blob_route, music_operations_route, music_routes
+from nora.music.app.operations import MusicOperations
+from nora.music.app.reads import MusicReads
+from tests.integration.music.conftest import UNIT, World, _names, as_, op, track
+from tests.web.outside_door import outside
 
 OUTSIDER, NOWHERE = "ravi", "nowhere"
 
@@ -367,3 +371,38 @@ async def test_somebody_removed_while_a_picture_is_fetched_is_not_sent_it(
     world.source.picture = _picture  # type: ignore[method-assign]
     got = await client.get(f"/v1/music/blobs/{song['picture']}", headers=as_("mei"))
     assert (got.status, (await got.json())["outcome"]) == (404, "nothing_found")
+
+
+async def test_an_mcp_client_reads_and_orders_the_list_and_hears_of_no_device(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    songs = await _three(client)
+    device = str(uuid4())
+    assert (await _submit(client, "mei", op("play_on", subject=device)))["outcome"] == "complete"
+    assert device in str(await _list(client))
+    store = world.store()
+    reads = MusicReads(store=store, opens=world.opens, names=_names, source=world.source,
+                       blobs=world.blobs)
+    outsider = await outside(
+        aiohttp_client, "mei", routes=music_routes(reads), blobs=(music_blob_route(reads),),
+        operations=(music_operations_route(
+            MusicOperations(store=store, member_units=world.member_units), _names),),
+        kinds=("music.add", "music.play_on", "music.report", "music.stop_on"))
+
+    [listed] = await outsider.items(f"/v1/music/lists?unit={UNIT}")
+    assert device not in str(listed) and "player" not in listed
+    assert [entry["title"] for entry in listed["next"]] == [
+        entry["title"] for entry in _now(await _list(client))["next"]]
+    assert not {"picture", "loudness"} & {key for entry in listed["next"] for key in entry}
+    _, song = await outsider.get(f"/v1/music/songs/{songs[0]['id']}")
+    assert not {"picture", "loudness"} & set(song["payload"])
+    status, body = await outsider.submit("music", "add", unit=UNIT, subject=songs[3]["id"])
+    assert (status, body["outcome"]) == (200, "complete")
+    assert "player" not in body["payload"]["list"] and device not in str(body)
+    for kind, fields in (("play_on", {"subject": device}), ("stop_on", {"subject": device})):
+        assert await outsider.submit("music", kind, unit=UNIT, **fields) == (
+            404, {"error": "not_found"}), kind
+    assert await outsider.get(f"/v1/music/blobs/{'0' * 64}") == (404, {"error": "not_found"})
+    _, none = await outsider.get("/v1/music/lists?unit=other")
+    assert none["outcome"] == "nothing_found"

@@ -9,11 +9,12 @@ from typing import Any
 import pytest
 
 from nora.app.api import build_public_door, public_routes
-from nora.app.installation_api import installation_item
+from nora.app.installation_api import installation_item, installations_route
 from nora.config import CognitionConfig, PresenceConfig
 from nora.config.api import ApiConfig
 from nora.infra.push_keys import new_key_pair
 from tests.builders import override_config
+from tests.web.outside_door import outside
 from tests.web.test_management_reach_api import _h, _seeded
 
 PATH = "/v1/system/installations"
@@ -38,7 +39,7 @@ async def test_everyone_signed_in_reads_the_same_one_item_and_nobody_else_does(d
         told[person] = (await response.json())["payload"]
     assert told["spaceadmin"] == told["carol"]
     assert told["carol"]["items"] == [
-        {"id": "installation", "timezone": "Asia/Hong_Kong", "map_seconds": 30 * 86_400,
+        {"id": "installation", "timezone": "UTC", "map_seconds": 30 * 86_400,
          "notification_key": None, "uploads": None, "apps": [], "features": []}]
     assert told["carol"]["complete"] is True and told["carol"]["next_cursor"] is None
 
@@ -87,3 +88,14 @@ def test_it_names_each_app_with_its_page_and_not_how_it_is_registered(example_co
     assert [app.model_dump() for app in said.apps] == [
         {"name": "Example Game", "url": "https://game.example/enter"}]
     assert "/back" not in said.model_dump_json() and "example-game" not in said.model_dump_json()
+
+
+async def test_an_mcp_client_is_told_no_key_and_nothing_of_the_map(
+    aiohttp_client: Any, example_config: Any,
+) -> None:
+    item = installation_item(override_config(example_config, {
+        "presence": PresenceConfig(enabled=True, retention_days=30)})).model_copy(
+            update={"notification_key": "generated-key"})
+    client = await outside(aiohttp_client, "carol", routes=(installations_route(item),))
+    [told] = await client.items(PATH)
+    assert set(told) == {"id", "timezone", "uploads", "apps", "features"}

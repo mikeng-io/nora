@@ -75,11 +75,11 @@ class StoresWiring:
     mobility: Any
 
 
-def stores(engine) -> StoresWiring:
+def stores(engine, *, tz_name: str) -> StoresWiring:
     # The dashboard consumer reads the derived analytics tables through the
     # same pool as every other Nora store. A second engine would fork the pool
     # and violate the one-pool, one-lifecycle composition rule.
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=tz_name)
     return StoresWiring(mobility=mobility)
 
 

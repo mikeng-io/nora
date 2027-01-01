@@ -114,7 +114,7 @@ class EngagementGraph:
                 except Exception:
                     log.warning("Engagement anchors unavailable", exc_info=True)
                     scope = replace(scope, anchor_failure="message_anchor_read_failed")
-                    event = AnchorItem(None, ctx.message.body)
+                    event = AnchorItem(None, ctx.words or ctx.message.body)
                     if pass_name == _PROACTIVE:
                         data = ProactiveInput(None, event)
                     else:
@@ -150,7 +150,7 @@ class EngagementGraph:
         trigger_graph_id = ids.get(row_id) if row_id is not None else None
         await record_pass_started_by(trigger_graph_id)
         return CalledInput(
-            AnchorItem(trigger_graph_id, msg.body,
+            AnchorItem(trigger_graph_id, ctx.words or msg.body,
                        tuple(dict.fromkeys(people))),
             ids.get(quote_id) if quote_id is not None else None,
             _asked_row(ctx),

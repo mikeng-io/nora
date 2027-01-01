@@ -604,3 +604,10 @@ async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
         assert await ticked() == ("ended", "unknown")
     finally:
         await deps.background.cancel_all()
+
+
+async def test_the_location_reads_count_in_the_analytics_zone(cfg):
+    """The summaries are written in `[analytics] tz_name`, so the tools read them in it."""
+    deps = await build_dependencies(override_config(cfg, {"analytics.tz_name": "Europe/London"}))
+
+    assert deps.engagement._tool_registry._deps.location.mobility.tz_name == "Europe/London"

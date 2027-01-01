@@ -508,20 +508,20 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     assert "embedding_model" in scan["filter"] and current_model in scan["filter"], grown
     assert all(key == nearest or (key.startswith("fixture-guess:")
                and int(key.rsplit(":", 1)[1]) > old_limit) for key in grown["ids"]), grown
-    assert grown["status"] == "partial", grown
+    assert grown["status"] == "ok", grown
     assert grown["stop"] == {"operation": "vector", "bound": "candidates"}, grown
 
     service = wire.retrieval(db, access, lineage, FakeQueryEmbedder({term: vector}), current_model)
     result = await service.retrieve(
         READ, RetrievalAnchors(query=term), BOUNDS, now=REVIEW_PROBE_NOW,
     )
-    assert result.status == "partial", result
+    assert result.status == "ok" and "vector_candidates" in result.limits, result
     assert "old-model-text" in {row.graph_id for row in result.rows}, result
     async with store.open_audience(
         READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), GraphReadBudget(20, 128, 4, 20, 1, 12),
     ) as read:
         earlier = await read.lexical(earlier_term)
-    assert earlier.status == "partial" and earlier.stop is not None, earlier
+    assert earlier.status == "ok" and earlier.stop is not None, earlier
     assert (earlier.stop.operation, earlier.stop.bound) == ("lexical", "breadth"), earlier
     assert all(row.graph_id != "older-model-text" for row in earlier.values), earlier
     record_property("model_transition_retrieval", json.dumps({
@@ -657,4 +657,4 @@ async def test_vector_search_excludes_more_neighbours_than_initial_breadth(scena
         nearest = await read.vector([1.0, *([0.0] * 2047)], "fixture-model")
     returned = {row.graph_id for row in nearest.values}
     assert returned and returned.isdisjoint((*scope_denials, *room_denials, *hides)), nearest
-    assert "fixture-guess:1" in returned or nearest.status == "partial", nearest
+    assert "fixture-guess:1" in returned or nearest.stop is not None, nearest

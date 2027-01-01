@@ -368,7 +368,7 @@ def compose_agent_surface(
         room_commands=platforms.room_commands, rosters=platforms.rosters, runner=platforms.runner,
         slots=capabilities.slots, tag_trace_store=core.tag_trace_store, tier=platforms.tier,
         tool_call_log_store=core.tool_call_log_store, tool_registry=tool_registry,
-        engine=core.engine, sending=capabilities.sending,
+        engine=core.engine, sending=capabilities.sending, look_runner=platforms.look_runner,
     ).engagement
     return AgentSurfaceWiring(
         tool_registry=tool_registry, subagent_backend=subagent_backend, engagement=engagement,
@@ -575,7 +575,8 @@ def assemble_dependencies(
         otp=runtime_loops.otp, link_holder=capabilities.first_holder, slots=capabilities.slots,
         job_results=fire.job_results, live_passes=runtime_loops.live_passes,
         operator=operator_parts(
-            cfg, core.engine, policy=core.allowlist, access=core.access),
+            cfg, core.engine, policy=core.allowlist, access=core.access,
+            services=core.managed.services),
         custody=core.custody, owed_readings=capabilities.comprehension,
         drafts=draft_sender(
             cfg, relay=capabilities.relay, access=core.access, registry=platforms.registry,

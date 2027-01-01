@@ -53,7 +53,6 @@ from nora.memory.domain.conditions import (
     Predicate,
 )
 from nora.memory.domain.query_engine import (
-    ROW_UNAVAILABLE,
     GraphReadBudget,
     GraphReadTime,
     GraphRow,
@@ -311,7 +310,7 @@ class SqlIntentionBatch:
                 result = await read.open_rows(ids)
         except (AdmissionUnavailableError, RetrievalUnavailableError):
             return None
-        if result.status != "ok" and result.cause not in ROW_UNAVAILABLE:
+        if result.stop or (result.cause and not result.rows_withheld):
             return None
         return {
             row.graph_id: row for row in result.values

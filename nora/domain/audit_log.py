@@ -121,6 +121,8 @@ class Entry:
     target: str | None = None
     #: Or its id, of a thing of another area.
     object_id: UUID | None = None
+    #: The client sign-in it was done through.
+    through: str | None = None
     #: Who did it, where the actor is a person.
     person: str | None = None
     counts: Counts = _NOTHING
@@ -188,7 +190,7 @@ def begin(
     if keeper is None or place.private:
         return None
     entry = Entry(new_id(), kind, place, actor, cause, _parent(), pass_id,
-                  target=_declared(target), counts=counts)
+                  target=declared(target), counts=counts)
     keeper.add(entry)
     return Happening(entry, keeper)
 
@@ -209,7 +211,7 @@ def happened(
     target: str | None = None, counts: Counts = _NOTHING, usage: Usage | None = None,
     began: datetime | None = None, duration_ms: int | None = None,
     trace: tuple[str, str] | None = None, person: str | None = None,
-    object_id: UUID | None = None,
+    object_id: UUID | None = None, through: str | None = None,
 ) -> None:
     """Something happened and is over. It is part of what goes on around it, and in the same room
     unless `place` names another or another unit."""
@@ -222,7 +224,7 @@ def happened(
     trace_id, span_id = trace or (None, None)
     entry = Entry(
         new_id(began), kind, where, actor, parent=_parent(), trace_id=trace_id, span_id=span_id,
-        target=_declared(target), object_id=object_id, person=person,
+        target=declared(target), object_id=object_id, person=person, through=through,
         counts=counts, usage=usage)
     if where.private:
         if usage is None:
@@ -237,7 +239,8 @@ def happened(
         _error(error, status), at=ended, duration_ms=duration_ms)))
 
 
-def _declared(name: str | None) -> str | None:
+def declared(name: str | None) -> str | None:
+    """`name` where it has the form of one that is declared, and no sentence."""
     return name if name and _DECLARED_NAME.fullmatch(name) else None
 
 

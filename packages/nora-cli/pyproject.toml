@@ -1,0 +1,42 @@
+[project]
+name = "nora-cli"
+dynamic = ["version"]
+description = "Run Nora on your own computer with Docker, and call her API from the command line"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "tomlkit>=0.13",
+    "PyYAML>=6.0",
+    "cryptography>=50.0.2",
+]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.urls]
+Homepage = "https://heynora.bot"
+Source = "https://github.com/mikeng-io/nora"
+
+[project.scripts]
+nora = "nora_cli.main:main"
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+# `nora/` is not tracked here: setup.py links it to the repository's own. The sdist holds the files
+# those links lead to, so it builds anywhere.
+[tool.setuptools.dynamic]
+version = { attr = "nora.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["nora", "nora.*", "nora_cli"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"nora.host_cli" = ["templates/**"]

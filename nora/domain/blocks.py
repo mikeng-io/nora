@@ -108,7 +108,7 @@ class ContextBlock:
             pairs = tuple(pair for pair in pairs if pair[0] not in ("cause", "limit"))
         elif any(k == "status" for k, _ in self.attrs) and "status" not in dict(pairs):
             pairs += (("status", "unavailable means the read failed; empty means a successful read "
-                       "held none; partial means the read stopped at a limit and more may exist"),)
+                       "held none; partial means not all of it could be read"),)
         if not pairs:
             return ""
         return "; ".join(f"`{field}` is {what}" for field, what in pairs)

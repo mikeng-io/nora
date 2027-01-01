@@ -31,7 +31,7 @@ Related: `SECURITY.md` (reporting; experimental, best-effort, operator owns cred
 | **Own site accounts** | `nora/infra/social/`, `deploy/social-bridge/`, `deploy/session-probe/` | Nora → the social bridge → the signed-in browser of her X and LinkedIn accounts; the first folder also holds the social writer and the Instagram read and summons clients. On the host today, in a sandbox of its own by [the design](../design/social/accounts.md) (ADR 0052) |
 | **Data stores** | `nora/infra/sql/` (+ Alembic), `nora/memory/`, `nora/infra/blobs/`, `nora/infra/embedder.py`, `nora/documents/`, `nora/infra/external_files/` | Postgres (:5435 loopback), RustFS, embedder |
 | **Presence** | `nora/presence/`, `nora/analytics/`, `nora/infra/life360/`, `nora/infra/presence_refresh.py`, `nora/agent/whereis.py` | Life360 credentials → live GPS fixes → location history; `/refresh` on :9101 (loopback) |
-| **Deployment** | `docker-compose.yml`, `Dockerfile`, `deploy/` (komodo, postgres, install.sh), `.github/workflows/`, `scripts/`; the observability backend is outside this tree ([observability](../operations/observability.md#accepted-direction-self-hosted-signoz)) | Host, Docker networks, CI/release pipeline, secrets in host `secret.toml` and `.env` |
+| **Deployment** | `docker-compose.yml`, `Dockerfile`, `deploy/` (komodo, postgres), `.github/workflows/`, `scripts/`; the observability backend is outside this tree ([observability](../operations/observability.md#accepted-direction-self-hosted-signoz)) | Host, Docker networks, CI/release pipeline, secrets in host `secret.toml` and `.env` |
 
 
 ## Finding tags for scans

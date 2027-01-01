@@ -96,8 +96,9 @@ async def _stay(engine: AsyncEngine, label: str = "Lanternstay") -> str:
             started_ts=1_795_000_000_000, ended_ts=1_795_000_100_000,
             lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, place_id=place,
             build_id=build, build_lineage={}, graph_id=stay_id, unit=_UNIT,
-            identities=[_PERSON], occurred_at=sa.func.now(),
-            valid_from=sa.func.now(), valid_to=sa.func.now(),
+            identities=[_PERSON], occurred_at=sa.func.to_timestamp(1_795_000_000),
+            valid_from=sa.func.to_timestamp(1_795_000_000),
+            valid_to=sa.func.to_timestamp(1_795_000_100),
         ))
     return stay_id
 
@@ -275,7 +276,7 @@ async def test_a_stay_is_a_search_row_naming_who_where_and_when(engine) -> None:
         ).where(GRAPH_SEARCH.c.graph_id == stay_id))).one()
     assert row.table_name == "presence_stays"
     assert "Lanternstay" in row.text and _PERSON in row.text
-    assert "2026" in row.text or "1795" in row.text
+    assert "2026-11-18" in row.text
 
 
 async def test_episodes_are_queued_for_and_receive_vectors(engine, llama) -> None:

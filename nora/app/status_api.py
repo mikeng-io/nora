@@ -17,8 +17,9 @@ from pydantic import AwareDatetime, BaseModel, Field
 from nora.app.source_health import MESSAGES, MODEL, STEADY_READING_INTERVAL_MS
 from nora.domain.activity import POLL_SECONDS as ACTIVITY_POLL_SECONDS
 from nora.domain.api import (
+    PEOPLE,
+    PEOPLE_AND_MCP,
     Caller,
-    CallerKind,
     ContractName,
     InvalidCursorError,
     OperationOutcome,
@@ -42,7 +43,7 @@ from nora.domain.source_health import (
 )
 from nora.domain.values import now_utc
 from nora.platform.bridged import bridge_platforms
-from nora.web.v1 import CollectionRoute, SubCollectionRoute
+from nora.web.v1 import CollectionRoute, SubCollectionRoute, open_to_mcp
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -181,10 +182,16 @@ def _silence(pace_seconds: float) -> int:
     return max(_SHORTEST_SILENCE_MS, int(pace_seconds * 1000) * _READINGS_MISSED)
 
 
+def activity_sources(cfg: Config) -> tuple[str, ...]:
+    """Where what people do online is read: Discord wherever its platform is on, Steam where
+    `[online]` is."""
+    return tuple(name for name, read in (
+        ("discord", cfg.platforms.discord.enabled), ("steam", cfg.online.enabled)) if read)
+
+
 def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
     enabled = {name: platform for name, platform in cfg.platforms if platform.enabled}
-    on = enabled.keys()
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
     parts = []
     for name, platform in enabled.items():
@@ -209,10 +216,9 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
         parts.append(RecordedPart(
             "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence,
             everyone="state"))
-    # Discord is read wherever its platform is on, Steam where `[online]` is. Not for everyone: a
-    # fault shows only while somebody linked an account there, and so tells of them.
-    activity = [name for name, read in (("discord", "discord" in on), ("steam", cfg.online.enabled))
-                if read]
+    # Not for everyone: a fault shows only while somebody linked an account there, and so tells of
+    # them.
+    activity = activity_sources(cfg)
     if activity:
         silence = _silence(ACTIVITY_POLL_SECONDS)
         parts.append(RecordedPart(
@@ -221,6 +227,7 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     return tuple(sorted(parts, key=lambda part: part.id))
 
 
+@open_to_mcp("id", "state", "reason", "since")
 class RecordedHealthPart(BaseModel):
     """One part of Nora as she last recorded it. No account, person, room or error text. A caller
     who holds no management action is shown its `id` and `state`, of some parts `since`, and of
@@ -262,6 +269,10 @@ class InterruptionsQuery(BaseModel):
     since: AwareDatetime | None = None
 
 
+#: Where people are and what they do online: how those stand is of no use outside, and is of them.
+_OF_PEOPLE = frozenset({"positions", "activity"})
+
+
 def _ms(at: datetime) -> int:
     return (at - _EPOCH) // timedelta(milliseconds=1)
 
@@ -284,9 +295,9 @@ def recorded_health_route(
     *, health: RecordedHealth, by_management: ByManagement,
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[RecordedHealthPart]:
-    """Declare `system` `health` for people, with each part's `interruptions`. Every caller who
-    holds a management action anywhere gets the same answer, and everyone else the same lesser one
-    (docs/design/web/status.md#who-sees-what)."""
+    """Declare `system` `health`, with each part's `interruptions`: one answer for whoever holds a
+    management action and a lesser one for everyone else (docs/design/web/status.md#who-sees-what),
+    which any MCP client has too, without the parts that are about people."""
 
     def _shown(manages: bool) -> tuple[RecordedPart, ...]:
         return tuple(part for part in health.parts if manages or part.everyone != "nothing")
@@ -297,13 +308,19 @@ def recorded_health_route(
         state_only = () if manages else tuple(p.id for p in parts if p.everyone == "state")
         return await health.history.present(parts, now_ms=_ms(at), state_only=state_only)
 
+    def _told(request: ReadRequest, manages: bool) -> tuple[RecordedPart, ...]:
+        return tuple(part for part in _shown(manages)
+                     if not (request.caller.outside and part.id in _OF_PEOPLE))
+
     def _asked(request: ReadRequest, manages: bool) -> RecordedPart | None:
-        return next((part for part in _shown(manages) if part.id == request.item_id), None)
+        return next((part for part in _told(request, manages) if part.id == request.item_id), None)
 
     async def _released(
         request: ReadRequest, observed_at: datetime, read: Callable[[bool], Awaitable[Read[T]]],
     ) -> Read[T]:
         try:
+            if request.caller.outside:  # Whatever the person manages, it is told the less.
+                return await read(False)
             outcome, found = await by_management(request.caller, read)
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
             log.error("health read unavailable: %s", type(exc).__name__)
@@ -329,7 +346,7 @@ def recorded_health_route(
         observed_at = clock()
 
         async def _read(manages: bool) -> Read[Page[RecordedHealthPart]]:
-            parts = _shown(manages)
+            parts = _told(request, manages)
             found = await _present(parts, manages, observed_at)
             # A platform nobody has set up is no part of Status (connections.md «How one stands»).
             return _ok(observed_at, Page(items=tuple(
@@ -380,7 +397,7 @@ def recorded_health_route(
         contract=ContractName.SYSTEM, collection="health", stable_name="health",
         summary="List how each part of Nora that is switched on is doing.",
         item_name="part of Nora",
-        item_type=RecordedHealthPart, callers=frozenset({CallerKind.PERSON}),
+        item_type=RecordedHealthPart, callers=PEOPLE_AND_MCP,
         list_handler=_list, item_handler=_get,
         description="Each part of Nora that is switched on, from her own record, for everyone "
         "signed in; `interruptions` and every field only for whoever holds a management action "
@@ -388,6 +405,6 @@ def recorded_health_route(
         sub_collection=SubCollectionRoute(
             name="interruptions", stable_name="health_interruptions",
             item_type=InterruptionItem, list_handler=_interruptions,
-            query_type=InterruptionsQuery, covers=True,
+            query_type=InterruptionsQuery, covers=True, callers=PEOPLE,
         ),
     )

@@ -563,6 +563,8 @@ async def record_interrupted_pass_tools() -> None:
 async def record_pass_expression(raw: object) -> None:
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
+        if (context := active.authority.pass_context) is not None and context.look:
+            return  # sent to nobody, so it is why the look was silent, and nothing she said
         await active.envelope.record_expression(active.authority, raw)
 
 

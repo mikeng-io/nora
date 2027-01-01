@@ -151,6 +151,7 @@ class PlatformsModelsWiring:
     runner: Any
     skills: Any
     limits: Any
+    look_runner: Any
     proactive_runner: Any
     summons_runner: Any
 
@@ -186,7 +187,7 @@ async def compose_core(
         if platform in refs.registry.identities else frozenset(),
     )
     owner.own_record_store(rec.record_store)
-    mobility = location_area.wire.stores(engine=engine).mobility
+    mobility = location_area.wire.stores(engine=engine, tz_name=cfg.analytics.tz_name).mobility
     rt_stores = runtime_stores(
         engine, metrics, lambda work: refs.background.spawn(work), keep_usage=is_wall_clock,
     )
@@ -383,5 +384,6 @@ async def compose_platforms_and_models(
         extra_model_clients=m_lane.extra_model_clients, model_client_for=m_lane.model_client_for,
         route_model=m_lane.route_model, tier=m_lane.tier, browser=browser, lineage=lineage,
         runner=m_runner.runner, skills=m_runner.skills, limits=m_runners.limits,
+        look_runner=m_runners.look_runner,
         proactive_runner=m_runners.proactive_runner, summons_runner=m_runners.summons_runner,
     )

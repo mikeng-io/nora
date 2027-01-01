@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING
 import sqlalchemy as sa
 
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_ranges import about_items
+from nora.memory.adapters.query_engine_ranges import about_items, newer_than, newest_room_items
 from nora.memory.adapters.query_engine_rows import GraphReadError
-from nora.memory.domain.query_engine import GraphReadResult, GraphRow, GraphStop
+from nora.memory.domain.query_engine import NEWER_ITEMS, GraphReadResult, GraphRow, GraphStop
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -78,7 +78,39 @@ async def later_evidence(
         stop = GraphStop("range", "candidates")
     elif len(selected) > read._budget.rows:
         stop = GraphStop("range", "rows")
-    return GraphReadResult("partial" if stop else "ok", tuple(selected[:read._budget.rows]), stop)
+    return GraphReadResult("ok", tuple(selected[:read._budget.rows]), stop)
+
+
+async def newer_items(
+    read: "SqlGraphRead", room: str, since: tuple[datetime, ...], until: datetime,
+) -> GraphReadResult[int | None]:
+    """How many items of a room its readers may see after each of `since`, from one read of its
+    newest. One more than `NEWER_ITEMS` stands for all beyond; None where that cannot be told."""
+    if read._closed or read._audience is None or not since:
+        return GraphReadResult("unavailable", cause="reading_room_unavailable")
+    keys = read._audience.scope.room_keys
+    canonical = keys.get(room, room)
+    aliases = tuple(alias for alias, key in keys.items() if key == canonical)
+    if not aliases or not read.shows_origin(room):
+        return GraphReadResult("unavailable", cause="reading_room_unavailable")
+    until = min(until, read._time.event_ceiling or until)
+    most, totals = read._budget.candidates, tuple[int | None, ...]()
+    try:
+        async with asyncio.timeout_at(read._deadline), read._conn.begin_nested():
+            # Those that are kept back are not counted, so where there are some it looks further.
+            for cap in dict.fromkeys((min(NEWER_ITEMS + 1, most), most)):
+                items = await newest_room_items(
+                    read._conn, read.unit, aliases, min(since), until, cap + 1)
+                opened = await read._open(tuple(key for key, *_ in items[:cap]), "structure")
+                shown = {row.graph_id for row, _ in opened if not row.deleted_source}
+                totals = newer_than(items, shown, since, cap, NEWER_ITEMS + 1)
+                if None not in totals:
+                    return GraphReadResult("ok", totals)
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc))
+    except (sa.exc.SQLAlchemyError, TimeoutError):
+        return GraphReadResult("unavailable", cause="statement_failed")
+    return GraphReadResult("ok", totals, GraphStop("range", "candidates"))
 
 
 def _ranges(

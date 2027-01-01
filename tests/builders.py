@@ -118,6 +118,13 @@ def make_tracing_config(**kw: Any) -> TracingConfig:
     })
 
 
+#: The template ships every platform off; the suite's deployment has Signal connected.
+_SIGNAL_OFF = ("enabled = false                  "
+               "# off by default; needs a registered or linked Signal account")
+_SIGNAL_ON = ("enabled = true                   "
+              "# without SIGNAL_ACCOUNT its bridge waits, not set up")
+
+
 def copy_example_config(tmp_path: Path) -> Path:
     """Copy the committed template into `tmp_path` and return the copy's path.
 
@@ -130,7 +137,9 @@ def copy_example_config(tmp_path: Path) -> Path:
     is the deployment (the F11 drift gate, the R-24 budgets), pinned there.
     """
     cfg_path = tmp_path / "config.toml"
-    shutil.copy(REPO_ROOT / "config.example.toml", cfg_path)
+    template = (REPO_ROOT / "config.example.toml").read_text(encoding="utf-8")
+    assert template.count(_SIGNAL_OFF) == 1, "the template's Signal switch moved"
+    cfg_path.write_text(template.replace(_SIGNAL_OFF, _SIGNAL_ON), encoding="utf-8")
     shutil.copytree(REPO_ROOT / "nora" / "doctrine", tmp_path / "nora" / "doctrine",
                     dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.py"))
     return cfg_path

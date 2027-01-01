@@ -1,0 +1,1115 @@
+# Nora on a computer of your own, from the published images. How to use it: README.md beside this.
+#
+# `db` and `nora` always run. Everything else is behind a profile, named in COMPOSE_PROFILES of
+# `.env` or by `--profile`. It needs Docker Engine 24 and Compose 2.23.1; the `firecrawl` profile
+# needs Engine 28. State is in named volumes; your settings are mounted read-only.
+#
+# Not the model of the releases: that is docker-compose.yml at the root of the repository, whose
+# services, networks and volumes a Komodo host depends on. The project's name differs, so both can
+# be on one computer. tests/unit/test_public_compose.py keeps the two in step.
+name: nora-public
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+x-database: &database postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/nora
+
+# What every bridge is told alike. Without its own credential a bridge waits, healthy.
+x-bridge: &bridge
+  DATABASE_URL: *database
+  NORA_BRIDGE_INTAKE_URL: http://nora:9110
+  NORA_BRIDGE_CORRELATION_KEY: ${NORA_BRIDGE_CORRELATION_KEY:?set NORA_BRIDGE_CORRELATION_KEY in .env}
+  NORA_BRIDGE_CORRELATION_KEY_VERSION: ${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
+  NORA_BRIDGE_PROJECTION_DIR: /bridge-projection
+  TZ: ${TZ:-UTC}
+
+# A missing file is an error here; the short form would make an empty folder of that name.
+x-config: &config
+  type: bind
+  source: ${NORA_CONFIG_DIR:-../..}/config.toml
+  target: /app/config.toml
+  read_only: true
+  bind: {create_host_path: false}
+x-identity: &identity
+  type: bind
+  source: ${NORA_CONFIG_DIR:-../..}/identity.toml
+  target: /app/identity.toml
+  read_only: true
+  bind: {create_host_path: false}
+x-policy: &policy
+  type: bind
+  source: ${NORA_CONFIG_DIR:-../..}/policy.toml
+  target: /app/policy.toml
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  # ── Always on ──────────────────────────────────────────────────────────────────────────────────
+  db:
+    <<: *service
+    mem_limit: 4g
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    init: true
+    networks: [nora, ory, ory-issuer]
+    shm_size: 256m
+    command: ["postgres", "-cshared_buffers=${NORA_DB_SHARED_BUFFERS:-256MB}", "-cwork_mem=16MB"]
+    environment:
+      POSTGRES_USER: nora
+      POSTGRES_DB: nora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql  # the folder above the data, as this image wants it
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nora -d nora"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nora:
+    <<: *service
+    mem_limit: 3g
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    stop_grace_period: 75s  # she finishes what she has begun
+    networks: [nora, embedder, face-recogniser, firecrawl-front, ory, ory-issuer]
+    extra_hosts: ["host.docker.internal:host-gateway"]  # a model served on this computer
+    ports: ["127.0.0.1:${NORA_HEALTH_PORT:-9100}:9100"]
+    environment:
+      DATABASE_URL: *database
+      TZ: ${TZ:-UTC}  # what she takes "today" and "tonight" to be
+      # The key of your model's endpoint, by the name [llm] api_key_env has in config.example.toml.
+      OMNIROUTE_API_KEY: ${OMNIROUTE_API_KEY:-}
+      NORA_BRIDGE_TOKEN: ${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in .env}
+      # What each bridge knows her by, and what she knows each bridge by.
+      SIGNAL_BRIDGE_CREDENTIAL: ${SIGNAL_BRIDGE_CREDENTIAL:-}
+      SIGNAL_BRIDGE_INTAKE_RECOGNISER: ${SIGNAL_BRIDGE_INTAKE_RECOGNISER:-}
+      DISCORD_BRIDGE_CREDENTIAL: ${DISCORD_BRIDGE_CREDENTIAL:-}
+      DISCORD_BRIDGE_INTAKE_RECOGNISER: ${DISCORD_BRIDGE_INTAKE_RECOGNISER:-}
+      WHATSAPP_BRIDGE_CREDENTIAL: ${WHATSAPP_BRIDGE_CREDENTIAL:-}
+      WHATSAPP_BRIDGE_INTAKE_RECOGNISER: ${WHATSAPP_BRIDGE_INTAKE_RECOGNISER:-}
+      INSTAGRAM_BRIDGE_CREDENTIAL: ${INSTAGRAM_BRIDGE_CREDENTIAL:-}
+      INSTAGRAM_BRIDGE_INTAKE_RECOGNISER: ${INSTAGRAM_BRIDGE_INTAKE_RECOGNISER:-}
+      TELEGRAM_BRIDGE_CREDENTIAL: ${TELEGRAM_BRIDGE_CREDENTIAL:-}
+      TELEGRAM_BRIDGE_INTAKE_RECOGNISER: ${TELEGRAM_BRIDGE_INTAKE_RECOGNISER:-}
+      NORA_SERVICE_TELEGRAM_BRIDGE: ${NORA_SERVICE_TELEGRAM_BRIDGE:-}
+      NORA_SERVICE_VOICE_WAKE: ${NORA_SERVICE_VOICE_WAKE:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
+      RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
+      # Each belongs to a feature that config.toml switches on, and is unavailable without its key.
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
+      NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
+      NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
+      NORA_OPERATOR_TOKEN: ${NORA_OPERATOR_TOKEN:-}
+      NORA_COMPUTER_TOKEN: ${NORA_COMPUTER_TOKEN:-}
+      NORA_NOTIFICATIONS_KEY: ${NORA_NOTIFICATIONS_KEY:-}
+      NORA_COMMUNITY_PROVISIONING_TOKEN: ${NORA_COMMUNITY_PROVISIONING_TOKEN:-}
+      HKGOV_MAPS_TOKEN: ${HKGOV_MAPS_TOKEN:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      XAI_OAUTH_REFRESH_TOKEN: ${XAI_OAUTH_REFRESH_TOKEN:-}
+      OPENAI_CODEX_REFRESH_TOKEN: ${OPENAI_CODEX_REFRESH_TOKEN:-}
+      OPENAI_IMAGE_API_KEY: ${OPENAI_IMAGE_API_KEY:-}
+      MINIMAX_CN_API_KEY: ${MINIMAX_CN_API_KEY:-}
+      GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON: ${GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${GOOGLE_OAUTH_REFRESH_TOKEN:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
+    volumes:
+      # One volume at two places. The image has /app/data as her own user's and has no /app/state,
+      # so a volume of its own there would be root's, and she could not write her sign-ins to it.
+      - nora-data:/app/data
+      - nora-data:/app/state
+      - *config
+      - *identity
+      - *policy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9100/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      db: {condition: service_healthy}
+      # After the bridges that run, since she first asks each who she is there.
+      signal-bridge: {condition: service_healthy, required: false}
+      discord-bridge: {condition: service_healthy, required: false}
+      whatsapp-bridge: {condition: service_healthy, required: false}
+      instagram-bridge: {condition: service_healthy, required: false}
+      telegram-bridge: {condition: service_healthy, required: false}
+
+  # ── Platforms: discord, telegram, whatsapp, signal, instagram ──────────────────────────────────
+  # Tells each bridge which rooms are allowed, out of policy.toml. It comes with any platform.
+  bridge-projection:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge-projection:${NORA_TAG:-latest}
+    profiles: [discord, telegram, whatsapp, signal, instagram]
+    networks: [nora]
+    command: ["--config", "/app/config.toml", "--all", "--projection-dir", "/bridge-projection", "--health-port", "8091"]
+    environment:
+      NORA_BRIDGE_PROJECTION_DIR: /bridge-projection
+      SIGNAL_BRIDGE_PROJECTION_CREDENTIAL: ${SIGNAL_BRIDGE_PROJECTION_CREDENTIAL:-}
+      SIGNAL_BRIDGE_ACCOUNT_KEY: ${SIGNAL_BRIDGE_ACCOUNT_KEY:-default}
+      DISCORD_BRIDGE_PROJECTION_CREDENTIAL: ${DISCORD_BRIDGE_PROJECTION_CREDENTIAL:-}
+      DISCORD_BRIDGE_ACCOUNT_KEY: ${DISCORD_BRIDGE_ACCOUNT_KEY:-default}
+      WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL: ${WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL:-}
+      WHATSAPP_BRIDGE_ACCOUNT_KEY: ${WHATSAPP_BRIDGE_ACCOUNT_KEY:-default}
+      INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL: ${INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
+      INSTAGRAM_BRIDGE_ACCOUNT_KEY: ${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-default}
+      TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL: ${TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
+      TELEGRAM_BRIDGE_ACCOUNT_KEY: ${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}
+      # Only with [identity] backend = "managed": a login that can read who may do what, no more.
+      NORA_ACCESS_DATABASE_URL: ${NORA_ACCESS_READER_DB_PASSWORD:+postgresql+asyncpg://nora_access_reader:${NORA_ACCESS_READER_DB_PASSWORD}@db:5432/nora}
+    volumes:
+      - bridge-projection:/bridge-projection
+      - *config
+      - *identity
+      - *policy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  discord-bridge:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}discord-bridge:${NORA_TAG:-latest}
+    profiles: [discord]
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["--config", "/app/config.toml"]
+    environment:
+      <<: *bridge
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      NORA_BRIDGE_PORT: 18093
+      NORA_BRIDGE_ATTACH_DIR: /data/bridge/attachments
+      # Only with the `voice` profile.
+      NORA_BRIDGE_CONTROLLER_RECOGNISER: ${VOICE_OWNER_RECOGNISER:-}
+      VOICE_CONTROLLER_CREDENTIAL: ${VOICE_CONTROLLER_CREDENTIAL:-}
+      NORA_BRIDGE_INTAKE_CREDENTIAL: ${DISCORD_BRIDGE_INTAKE_CREDENTIAL:-}
+      NORA_BRIDGE_RECOGNISER: ${DISCORD_BRIDGE_RECOGNISER:-}
+      NORA_BRIDGE_PROJECTION_RECOGNISER: ${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}
+      NORA_BRIDGE_OPERATOR_RECOGNISER: ${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}
+      NORA_BRIDGE_ACCOUNT_KEY: ${DISCORD_BRIDGE_ACCOUNT_KEY:-}
+      NORA_BRIDGE_JOURNAL: /data/bridge/journal/discord.jsonl
+    volumes:
+      - discord-bridge:/data/bridge
+      - *config
+      - bridge-projection:/bridge-projection:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18093/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      db: {condition: service_healthy}
+
+  telegram-bridge:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}telegram-bridge:${NORA_TAG:-latest}
+    profiles: [telegram]
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      <<: *bridge
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      NORA_BRIDGE_PORT: 18094
+      # Both set, it asks Nora for a token that somebody gave her while she ran.
+      NORA_BRIDGE_CONNECTION_URL: ${TELEGRAM_BRIDGE_CONNECTION_URL:-}
+      NORA_BRIDGE_CONNECTION_CREDENTIAL: ${TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL:-}
+      NORA_TRACING_ENABLED: ${NORA_TRACING_ENABLED:-}
+      NORA_TRACING_ENDPOINT: ${NORA_TRACING_ENDPOINT:-}
+      NORA_TRACING_EXPORTER: ${NORA_TRACING_EXPORTER:-otlp_http}
+      NORA_TRACING_HEADERS_ENV: ${NORA_TRACING_HEADERS_ENV:-}
+      LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
+      NORA_BRIDGE_INTAKE_CREDENTIAL: ${TELEGRAM_BRIDGE_INTAKE_CREDENTIAL:-}
+      NORA_BRIDGE_RECOGNISER: ${TELEGRAM_BRIDGE_RECOGNISER:-}
+      NORA_BRIDGE_PROJECTION_RECOGNISER: ${TELEGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
+      NORA_BRIDGE_OPERATOR_RECOGNISER: ${TELEGRAM_BRIDGE_OPERATOR_RECOGNISER:-}
+      NORA_BRIDGE_ACCOUNT_KEY: ${TELEGRAM_BRIDGE_ACCOUNT_KEY:-}
+      NORA_BRIDGE_JOURNAL: /data/bridge/journal/telegram.jsonl
+    volumes:
+      - telegram-bridge:/data/bridge
+      - bridge-projection:/bridge-projection:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18094/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      db: {condition: service_healthy}
+
+  whatsapp-bridge:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}whatsapp-bridge:${NORA_TAG:-latest}
+    profiles: [whatsapp]
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      <<: *bridge
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_SERVICE_NAME: whatsapp-bridge
+      NORA_BRIDGE_INTAKE_CREDENTIAL: ${WHATSAPP_BRIDGE_INTAKE_CREDENTIAL:-}
+      NORA_BRIDGE_RECOGNISER: ${WHATSAPP_BRIDGE_RECOGNISER:-}
+      NORA_BRIDGE_PROJECTION_RECOGNISER: ${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}
+      NORA_BRIDGE_OPERATOR_RECOGNISER: ${WHATSAPP_BRIDGE_OPERATOR_RECOGNISER:-}
+      NORA_BRIDGE_ACCOUNT_KEY: ${WHATSAPP_BRIDGE_ACCOUNT_KEY:-}
+      NORA_BRIDGE_JOURNAL: /data/bridge/journal/whatsapp.jsonl
+    volumes:
+      - whatsapp-session:/app/session  # the pairing itself: whoever has it is Nora on WhatsApp
+      - whatsapp-bridge:/data/bridge
+      - bridge-projection:/bridge-projection:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      db: {condition: service_healthy}
+      whatsapp-storage: {condition: service_completed_successfully}
+
+  # This image makes no folder for its two volumes, so they come up as root's. This hands them to
+  # the bridge's own user, and ends.
+  whatsapp-storage:
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}whatsapp-bridge:${NORA_TAG:-latest}
+    profiles: [whatsapp]
+    network_mode: none
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    entrypoint: ["chown", "1000:1000", "/app/session", "/data/bridge"]
+    volumes:
+      - whatsapp-session:/app/session
+      - whatsapp-bridge:/data/bridge
+
+  signal-bridge:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}signal-bridge:${NORA_TAG:-latest}
+    platform: linux/amd64  # the only kind there is
+    profiles: [signal]
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      <<: *bridge
+      SIGNAL_ACCOUNT: ${SIGNAL_ACCOUNT:-}
+      XDG_DATA_HOME: /data
+      NORA_BRIDGE_PORT: 18090
+      NORA_BRIDGE_ATTACH_DIR: /data/bridge/attachments
+      NORA_TRACING_ENABLED: ${NORA_TRACING_ENABLED:-}
+      NORA_TRACING_ENDPOINT: ${NORA_TRACING_ENDPOINT:-}
+      NORA_TRACING_EXPORTER: ${NORA_TRACING_EXPORTER:-otlp_http}
+      NORA_TRACING_HEADERS_ENV: ${NORA_TRACING_HEADERS_ENV:-}
+      LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
+      NORA_BRIDGE_INTAKE_CREDENTIAL: ${SIGNAL_BRIDGE_INTAKE_CREDENTIAL:-}
+      NORA_BRIDGE_RECOGNISER: ${SIGNAL_BRIDGE_RECOGNISER:-}
+      NORA_BRIDGE_PROJECTION_RECOGNISER: ${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}
+      NORA_BRIDGE_OPERATOR_RECOGNISER: ${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}
+      NORA_BRIDGE_ACCOUNT_KEY: ${SIGNAL_BRIDGE_ACCOUNT_KEY:-}
+      NORA_BRIDGE_JOURNAL: /data/bridge/journal/signal.jsonl
+    volumes:
+      - signal-account:/data/signal-cli  # the linked device's keys
+      - signal-bridge:/data/bridge
+      - bridge-projection:/bridge-projection:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18090/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      db: {condition: service_healthy}
+
+  instagram-bridge:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}instagram-bridge:${NORA_TAG:-latest}
+    profiles: [instagram]
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      <<: *bridge
+      IG_SESSION_DIR: /session
+      NORA_BRIDGE_TOKEN: ${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in .env}
+      NORA_BRIDGE_API_TOKEN: ${NORA_BRIDGE_TOKEN}
+      INSTAGRAM_COMMENT_WRITES: ${INSTAGRAM_COMMENT_WRITES:-off}
+      INSTAGRAM_COMMENT_DAILY_CAP: ${INSTAGRAM_COMMENT_DAILY_CAP:-10}
+      INSTAGRAM_COMMENT_MIN_INTERVAL: ${INSTAGRAM_COMMENT_MIN_INTERVAL:-90s}
+      INSTAGRAM_STORY_DOC_ID: ${INSTAGRAM_STORY_DOC_ID:-}
+      INSTAGRAM_TIMELINE_DOC_ID: ${INSTAGRAM_TIMELINE_DOC_ID:-}
+      INSTAGRAM_LIKE_DOC_ID: ${INSTAGRAM_LIKE_DOC_ID:-}
+      INSTAGRAM_UNLIKE_DOC_ID: ${INSTAGRAM_UNLIKE_DOC_ID:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_SERVICE_NAME: instagram-bridge
+      NORA_BRIDGE_INTAKE_CREDENTIAL: ${INSTAGRAM_BRIDGE_INTAKE_CREDENTIAL:-}
+      NORA_BRIDGE_RECOGNISER: ${INSTAGRAM_BRIDGE_RECOGNISER:-}
+      NORA_BRIDGE_PROJECTION_RECOGNISER: ${INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
+      NORA_BRIDGE_OPERATOR_RECOGNISER: ${INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER:-}
+      NORA_BRIDGE_ACCOUNT_KEY: ${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-}
+      NORA_BRIDGE_JOURNAL: /data/bridge/journal/instagram.jsonl
+    volumes:
+      - instagram-session:/session  # the signed-in account
+      - instagram-bridge:/data/bridge
+      - bridge-projection:/bridge-projection:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      db: {condition: service_healthy}
+      instagram-storage: {condition: service_completed_successfully}
+
+  # This image makes no folder for its two volumes, so they come up as root's. This hands them to
+  # the bridge's own user, and ends.
+  instagram-storage:
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}instagram-bridge:${NORA_TAG:-latest}
+    profiles: [instagram]
+    network_mode: none
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    entrypoint: ["chown", "1000:1000", "/session", "/data/bridge"]
+    volumes:
+      - instagram-session:/session
+      - instagram-bridge:/data/bridge
+
+  # ── portal: the web app, its API, and sign-in ──────────────────────────────────────────────────
+  public-door:
+    <<: *service
+    mem_limit: 2g
+    pids_limit: 512
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    profiles: [portal]
+    networks: [nora, face-recogniser, portal, ory, ory-issuer]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.public_door_process"]
+    command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]
+    environment:
+      DATABASE_URL: *database
+      TZ: ${TZ:-UTC}
+      RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
+      RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
+      MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
+      NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
+      AUTH_TELEGRAM_ID: ${AUTH_TELEGRAM_ID:-}
+      AUTH_TELEGRAM_SECRET: ${AUTH_TELEGRAM_SECRET:-}
+      NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
+    volumes: [*config, *identity, *policy]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9111/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      db: {condition: service_healthy}
+      kratos: {condition: service_healthy}
+
+  # Reads what strangers send, so it is on `portal` alone, which has no way out.
+  portal:
+    <<: *service
+    mem_limit: 512m
+    pids_limit: 512
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}portal:${NORA_TAG:-latest}
+    profiles: [portal]
+    networks: [portal]
+    environment:
+      NORA_PUBLIC_DOOR: public-door:9111
+      NORA_ISSUER_ROUTES: /etc/caddy/issuer.caddy
+    user: "65532:65532"
+    read_only: true
+    tmpfs: ["/data:uid=65532,gid=65532,mode=0700,size=1m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # Publishes the web app's port, since nothing on `portal` can.
+  portal-relay:
+    <<: *service
+    mem_limit: 384m
+    pids_limit: 512
+    image: &socat alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+    profiles: [portal]
+    networks: [portal, portal-front]
+    ports: ["127.0.0.1:${NORA_PORTAL_PORT:-3401}:8080"]
+    command:
+      - TCP-LISTEN:8080,fork,reuseaddr,backlog=256,max-children=400,rcvbuf=65536,sndbuf=65536
+      - TCP:portal:8080,rcvbuf=65536,sndbuf=65536
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Forwards Hydra's public port and no other: whoever reaches its admin port can answer for anybody.
+  portal-issuer:
+    <<: *service
+    mem_limit: 128m
+    pids_limit: 160
+    image: *socat
+    profiles: [portal]
+    networks: [portal, ory-issuer]
+    command:
+      - TCP-LISTEN:4444,fork,reuseaddr,backlog=64,max-children=100,rcvbuf=65536,sndbuf=65536
+      - TCP:hydra:4444,rcvbuf=65536,sndbuf=65536
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Makes Kratos's database and login, and what the bridges' access list reads with. Runs each time.
+  ory-provision:
+    image: &postgres pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    profiles: [portal]
+    networks: [ory]
+    environment: &provision
+      PGHOST: db
+      PGUSER: nora
+      PGDATABASE: nora
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGSSLMODE: disable
+      PGCONNECT_TIMEOUT: "5"
+      ORY_KRATOS_DB_PASSWORD: ${ORY_KRATOS_DB_PASSWORD:-}
+      NORA_ACCESS_READER_DB_PASSWORD: ${NORA_ACCESS_READER_DB_PASSWORD:-}
+    configs: [{source: ory-provision, target: /etc/ory/provision.sh}]
+    entrypoint: ["/bin/sh", "/etc/ory/provision.sh"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  kratos-migrate:
+    image: &kratos oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+    profiles: [portal]
+    networks: [ory]
+    environment:
+      DSN: &kratos-dsn postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable
+    entrypoint: ["kratos", "migrate", "sql", "-e", "--yes"]
+    depends_on:
+      ory-provision: {condition: service_completed_successfully}
+
+  kratos:
+    <<: *service
+    mem_limit: 512m
+    image: *kratos
+    profiles: [portal]
+    networks: [ory]
+    environment:
+      DSN: *kratos-dsn
+      SECRETS_DEFAULT: ${ORY_KRATOS_SECRET_DEFAULT:-}
+      SECRETS_COOKIE: ${ORY_KRATOS_SECRET_COOKIE:-}
+      SECRETS_PAGINATION: ${ORY_KRATOS_SECRET_PAGINATION:-}
+      SECRETS_CIPHER: ${ORY_KRATOS_SECRET_CIPHER:-}
+      # A passkey belongs to one address, so choose it for good.
+      SELFSERVICE_METHODS_PASSKEY_ENABLED: "true"
+      SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_DISPLAY_NAME: Nora
+      SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_ID: ${NORA_PORTAL_HOST:-nora.example}
+      SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_ORIGINS: '["https://${NORA_PORTAL_HOST:-nora.example}"]'
+    configs:
+      - {source: ory-kratos, target: /etc/kratos/kratos.yaml}
+      - {source: ory-identity-schema, target: /etc/kratos/identity.schema.json}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -z "$$SECRETS_DEFAULT" ] || [ -z "$$SECRETS_COOKIE" ] ||
+           [ -z "$$SECRETS_PAGINATION" ] || [ "$${#SECRETS_CIPHER}" -ne 32 ]; then
+          echo 'Kratos requires default, cookie, pagination and 32-character cipher secrets' >&2
+          exit 1
+        fi
+        exec kratos serve -c /etc/kratos/kratos.yaml
+    healthcheck: &ory-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/admin/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      kratos-migrate: {condition: service_completed_successfully}
+
+  hydra-provision:
+    image: *postgres
+    profiles: [portal]
+    networks: [ory-issuer]
+    environment:
+      <<: *provision
+      ORY_HYDRA_DB_PASSWORD: ${ORY_HYDRA_DB_PASSWORD:-}
+    configs: [{source: hydra-provision, target: /etc/ory/provision.sh}]
+    entrypoint: ["/bin/sh", "/etc/ory/provision.sh"]
+    depends_on:
+      ory-provision: {condition: service_completed_successfully}
+
+  hydra-migrate:
+    image: &hydra oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    profiles: [portal]
+    networks: [ory-issuer]
+    environment:
+      DSN: &hydra-dsn postgres://hydra:${ORY_HYDRA_DB_PASSWORD:-}@db:5432/hydra?sslmode=disable
+    entrypoint: ["hydra", "migrate", "sql", "up", "-e", "--yes"]
+    depends_on:
+      hydra-provision: {condition: service_completed_successfully}
+
+  hydra:
+    <<: *service
+    mem_limit: 512m
+    image: *hydra
+    profiles: [portal]
+    networks: [ory-issuer]
+    environment:
+      DSN: *hydra-dsn
+      SECRETS_SYSTEM: ${ORY_HYDRA_SECRET_SYSTEM:-}
+      SECRETS_COOKIE: ${ORY_HYDRA_SECRET_COOKIE:-}
+      OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT: ${ORY_HYDRA_PAIRWISE_SALT:-}
+      URLS_SELF_ISSUER: https://${NORA_PORTAL_HOST:-nora.example}
+      URLS_LOGIN: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/login
+      URLS_CONSENT: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/consent
+      URLS_ERROR: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/error
+    configs: [{source: ory-hydra, target: /etc/hydra/hydra.yaml}]
+    command: ["serve", "all", "-c", "/etc/hydra/hydra.yaml"]
+    healthcheck:
+      <<: *ory-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4445/health/ready"]
+    depends_on:
+      hydra-migrate: {condition: service_completed_successfully}
+
+  # ── rustfs: where her files are kept, S3's way ─────────────────────────────────────────────────
+  rustfs:
+    <<: *service
+    image: rustfs/rustfs:1.0.0-rc.1
+    profiles: [rustfs]
+    networks: [nora]
+    # RustFS has keys of its own that everybody knows, and would use them in place of an empty one.
+    environment:
+      RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:?set RUSTFS_ROOT_USER in .env}
+      RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:?set RUSTFS_ROOT_PASSWORD in .env}
+    volumes: ["rustfs-data:/data"]
+    healthcheck:
+      # Any answer will do: it answers 403 to whoever does not sign, its own health address too.
+      test: ["CMD-SHELL", "curl -sS -o /dev/null http://127.0.0.1:9000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  # ── voice: she hears and speaks in Discord's voice channels, so add `discord` ──────────────────
+  stt:
+    <<: *service
+    mem_limit: 8g
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}stt:${NORA_TAG:-latest}
+    platform: linux/amd64  # the only kind there is
+    profiles: [voice]
+    networks: [nora]
+    environment: {TZ: "${TZ:-UTC}"}
+    volumes:
+      - stt-modelscope-cache:/home/stt/.cache/modelscope
+      - stt-huggingface-cache:/home/stt/.cache/huggingface
+      - *config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 900s  # the first start downloads the models, about 3 GB
+      retries: 3
+
+  voice-sidecar:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice-sidecar:${NORA_TAG:-latest}
+    platform: linux/amd64  # the only kind there is
+    profiles: [voice]
+    networks: [nora]
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      NORA_BRIDGE_TOKEN: ${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in .env}
+      VOICE_CONTROLLER_RECOGNISER: ${VOICE_CONTROLLER_RECOGNISER:-}
+      VOICE_CONTROLLER_OPERATOR_RECOGNISER: ${VOICE_CONTROLLER_OPERATOR_RECOGNISER:-}
+      VOICE_OWNER_URL: http://discord-bridge:18093
+      VOICE_OWNER_CREDENTIAL: ${VOICE_OWNER_CREDENTIAL:-}
+      PUMP_HOST: voice-wake
+      PUMP_PORT: "4599"
+      HOST: 0.0.0.0
+      STATE_DIR: /var/lib/audio-controller
+      TZ: ${TZ:-UTC}
+    volumes:
+      - audio-controller-state:/var/lib/audio-controller
+      - *config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:4600/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  voice-wake:
+    <<: *service
+    mem_limit: 2g
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice-wake:${NORA_TAG:-latest}
+    platform: linux/amd64  # the only kind there is
+    profiles: [voice]
+    networks: [nora]
+    environment:
+      NORA_BRIDGE_TOKEN: ${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in .env}
+      NORA_INTAKE_URL: http://nora:9110
+      VOICE_WAKE_CREDENTIAL: ${VOICE_WAKE_CREDENTIAL:-}
+      TZ: ${TZ:-UTC}
+    volumes: [*config]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:4601/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # ── presence: where people who share a Life360 circle with her are ─────────────────────────────
+  presence:
+    <<: *service
+    mem_limit: 512m
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    profiles: [presence]
+    entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]
+    command: ["--config", "config.toml"]
+    networks: [nora, ory]
+    environment:
+      DATABASE_URL: *database
+      TZ: ${TZ:-UTC}
+      LIFE360_CLIENT_CREDENTIAL: ${LIFE360_CLIENT_CREDENTIAL:-}
+      LIFE360_USERNAME: ${LIFE360_USERNAME:-}
+      LIFE360_PASSWORD: ${LIFE360_PASSWORD:-}
+      LIFE360_AUTH_TOKEN: ${LIFE360_AUTH_TOKEN:-}
+      NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
+    volumes: [*config, *identity, *policy]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9101/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      db: {condition: service_healthy}
+
+  # ── analytics: daily sums of what was said and where people were ───────────────────────────────
+  analytics:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    profiles: [analytics]
+    entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.analytics"]
+    command: ["--config", "config.toml"]
+    networks: [nora, ory]
+    environment:
+      DATABASE_URL: *database
+      TZ: ${TZ:-UTC}
+    volumes: [*config, *identity, *policy]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9103/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      db: {condition: service_healthy}
+
+  # ── embedder: finds memories by meaning, from two model files that you download ────────────────
+  embedder:
+    <<: *service
+    image: ghcr.io/ggml-org/llama.cpp:server-b11541@sha256:bf3da52e92c083472b3d1c9f9da081f423ab9def95a87ec4bba51940382d75fd
+    profiles: [embedder]
+    networks: [embedder]
+    environment:
+      LLAMA_MEDIA_MARKER: <__media__>  # unset, it is another at each start
+    command: ["--embedding", "--pooling", "last", "-m", "/models/Qwen3-VL-Embedding-2B.Q4_K_M.gguf", "--mmproj", "/models/Qwen3-VL-Embedding-2B.mmproj-f16.gguf", "-c", "2048", "-b", "2048", "-ub", "2048", "-t", "4", "-ngl", "0", "--parallel", "1", "--log-jsonl", "--log-verbosity", "2", "--host", "0.0.0.0", "--port", "8080"]
+    mem_limit: 5500m
+    volumes:
+      - type: bind
+        source: ${EMBEDDER_MODELS_DIR:-../../models/embedder}
+        target: /models
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+  # ── face-recogniser: finds and measures faces in a picture, and keeps nothing ──────────────────
+  face-recogniser:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}face-recogniser:${NORA_TAG:-latest}
+    platform: linux/amd64  # the only kind there is
+    profiles: [face-recogniser]
+    networks: [face-recogniser]
+    environment: {FACE_CONCURRENCY: "2", FACE_THREADS: "1", FACE_TIMEOUT_SECONDS: "10"}
+    mem_limit: 1g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  # ── firecrawl: reads web pages for her with a browser of its own. Needs Docker Engine 28 ───────
+  # A page's own script runs in it, so it is treated as hostile: its network has no way out but
+  # `http-egress`, which refuses private addresses, and she reaches it through the relay alone.
+  http-egress:
+    <<: *service
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}http-egress:${NORA_TAG:-latest}
+    profiles: [firecrawl]
+    networks: [firecrawl, firecrawl-out]
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+
+  firecrawl-relay:
+    <<: *service
+    image: *socat
+    profiles: [firecrawl]
+    networks: [firecrawl, firecrawl-front]
+    command: ["TCP-LISTEN:3002,fork,reuseaddr", "TCP:firecrawl-api:3002"]
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 64m
+
+  firecrawl-api:
+    <<: *service
+    image: ghcr.io/firecrawl/firecrawl@sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e
+    profiles: [firecrawl]
+    networks: [firecrawl]
+    command: ["node", "dist/src/main.js", "api"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3002"
+      ENV: local
+      USE_DB_AUTHENTICATION: "false"
+      REDIS_URL: redis://firecrawl-redis:6379
+      REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://firecrawl-playwright:3000/scrape
+      PROXY_SERVER: http://http-egress:4750
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 1024
+    mem_limit: 4g
+    depends_on: [firecrawl-redis, firecrawl-playwright, http-egress]
+
+  firecrawl-playwright:
+    <<: *service
+    image: ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
+    profiles: [firecrawl]
+    networks: [firecrawl]
+    command: ["node", "dist/api.js"]
+    environment:
+      PORT: "3000"
+      PROXY_SERVER: http://http-egress:4750
+      # Its own check of addresses needs public names, which this network has none of: `http-egress`
+      # is what refuses private ones.
+      ALLOW_LOCAL_WEBHOOKS: "true"
+      BLOCK_MEDIA: "true"
+      MAX_CONCURRENT_PAGES: "4"
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: 2g
+
+  firecrawl-redis:
+    <<: *service
+    image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+    profiles: [firecrawl]
+    networks: [firecrawl]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    user: redis
+    read_only: true
+    tmpfs: ["/data"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+
+networks:
+  nora:
+  # Kratos, and those who may ask it about anybody.
+  ory: {internal: true}
+  # Hydra's admin port likewise, so neither is on the other's.
+  ory-issuer: {internal: true}
+  portal: {internal: true}
+  portal-front:
+  embedder: {internal: true}
+  face-recogniser: {internal: true}
+  firecrawl-front: {internal: true}
+  firecrawl-out:
+  # `isolated` also takes this computer's own address off the network. It is Docker Engine 28's,
+  # which is why this profile needs it and no other does.
+  firecrawl:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+volumes:
+  db-data:
+  nora-data:
+  bridge-projection:
+  discord-bridge:
+  telegram-bridge:
+  whatsapp-session:
+  whatsapp-bridge:
+  signal-account:
+  signal-bridge:
+  instagram-session:
+  instagram-bridge:
+  rustfs-data:
+  stt-modelscope-cache:
+  stt-huggingface-cache:
+  audio-controller-state:
+
+# The same files as in the root docker-compose.yml, word for word.
+configs:
+  ory-provision:
+    content: |
+      # No shell tracing: psql's password prompts consume the cleartext locally.
+      set -eu
+      psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+      SELECT 'CREATE ROLE kratos'
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kratos')
+      \gexec
+      ALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+      SELECT 'CREATE DATABASE kratos OWNER kratos'
+       WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'kratos')
+      \gexec
+      BEGIN;
+      ALTER DATABASE kratos OWNER TO kratos;
+      -- Before everybody loses it: each login that has it keeps it, but for those of another
+      -- agent of this server (scripts/instance): each has its mark, or the name of a database that has.
+      -- An earlier release may have left the login `keto`.
+      SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
+        FROM pg_roles
+       WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
+         AND has_database_privilege(oid, 'nora', 'CONNECT')
+         AND coalesce(shobj_description(oid, 'pg_authid'), '') NOT LIKE 'nora instance %'
+         AND NOT EXISTS (SELECT 1 FROM pg_database added
+                          WHERE shobj_description(added.oid, 'pg_database') LIKE 'nora instance %'
+                            AND starts_with(rolname || '_', added.datname || '_'))
+      \gexec
+      REVOKE CONNECT ON DATABASE nora, kratos FROM PUBLIC;
+      REVOKE CONNECT ON DATABASE nora FROM kratos;
+      COMMIT;
+      SQL
+
+      # The bridges' access list reads who holds which account and may do what, and nothing else,
+      # as this role.
+      if [ -n "$$NORA_ACCESS_READER_DB_PASSWORD" ]; then
+        psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+      SELECT 'CREATE ROLE nora_access_reader'
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nora_access_reader')
+      \gexec
+      ALTER ROLE nora_access_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+      GRANT CONNECT ON DATABASE nora TO nora_access_reader;
+      SELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)
+        FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',
+                          'managed_account', 'managed_identifier',
+                          'access_statement', 'first_account_door']) AS readable(name)
+       WHERE to_regclass('public.' || name) IS NOT NULL
+      \gexec
+      SQL
+      fi
+
+      set_password() {
+        # A successful SCRAM login proves the existing verifier already matches.
+        # \password encrypts on the client before issuing ALTER ROLE.
+        if PGPASSWORD="$$2" psql -X -w -q \
+          "user=$$1 dbname=$${3:-$$1} require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+          return
+        fi
+        printf '%s\n%s\n' "$$2" "$$2" | psql -X -w -v ON_ERROR_STOP=1 \
+          -c "SET password_encryption = 'scram-sha-256'" -c "\password $$1"
+      }
+      set_password kratos "$$ORY_KRATOS_DB_PASSWORD"
+      if [ -n "$$NORA_ACCESS_READER_DB_PASSWORD" ]; then
+        set_password nora_access_reader "$$NORA_ACCESS_READER_DB_PASSWORD" nora
+      fi
+  ory-kratos:
+    content: |
+      serve:
+        public:
+          host: 0.0.0.0
+          port: 4433
+          base_url: http://kratos:4433
+        admin:
+          host: 0.0.0.0
+          port: 4434
+          base_url: http://kratos:4434
+      log:
+        # At info the address of every request is written, one line or more for each check.
+        level: warning
+        format: json
+        leak_sensitive_values: false
+      identity:
+        default_schema_id: nora_identity
+        schemas:
+          - id: nora_identity
+            url: file:///etc/kratos/identity.schema.json
+      # How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong
+      # to one site, so the wrapper turns them on with `[api.public] portal_origin`.
+      session:
+        lifespan: 720h
+        whoami:
+          required_aal: aal1
+      feature_flags:
+        use_continue_with_transitions: true
+      selfservice:
+        default_browser_return_url: http://kratos:4433/
+        allowed_return_urls:
+          - http://kratos:4433/
+        methods:
+          password: {enabled: false}
+          link:
+            enabled: false
+          totp:
+            enabled: true
+            config:
+              issuer: Nora
+          code:
+            enabled: true
+            passwordless_enabled: true
+            config:
+              lifespan: 5m
+        flows:
+          settings:
+            required_aal: aal1
+          registration:
+            enabled: false
+          verification:
+            enabled: false
+          recovery:
+            enabled: true
+            use: code
+            ui_url: http://kratos:4433/recovery
+  ory-identity-schema:
+    content: |
+      {
+        "$$id": "https://schema.nora.local/managed-identity/identity.schema.json",
+        "$$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "Nora identity",
+        "type": "object",
+        "properties": {
+          "traits": {
+            "type": "object",
+            "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: who holds an account and who may do what are in Nora's own record, not in mutable traits.",
+            "properties": {
+              "display_name": {
+                "type": "string",
+                "description": "The person's display name. Descriptive, never matchable. It also names a passkey or a second factor on the device that holds it.",
+                "ory.sh/kratos": {
+                  "credentials": {
+                    "passkey": {"display_name": true},
+                    "totp": {"account_name": true}
+                  }
+                }
+              },
+              "social": {
+                "type": "boolean",
+                "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's own record — and an absent or malformed value reads as unavailable, never inferred enabled."
+              },
+              "labels": {
+                "type": "object",
+                "description": "Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+  hydra-provision:
+    content: |
+      # No shell tracing: psql's password prompts consume the cleartext locally.
+      set -eu
+      psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+      SELECT 'CREATE ROLE hydra'
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hydra')
+      \gexec
+      ALTER ROLE hydra LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+      SELECT 'CREATE DATABASE hydra OWNER hydra'
+       WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'hydra')
+      \gexec
+      BEGIN;
+      ALTER DATABASE hydra OWNER TO hydra;
+      REVOKE CONNECT ON DATABASE hydra FROM PUBLIC;
+      -- Ory's own provisioning has closed the other databases to everybody else.
+      REVOKE CONNECT ON DATABASE nora FROM hydra;
+      COMMIT;
+      SQL
+
+      # A successful SCRAM login proves the existing verifier already matches.
+      # \password encrypts on the client before issuing ALTER ROLE.
+      if PGPASSWORD="$$ORY_HYDRA_DB_PASSWORD" psql -X -w -q \
+        "user=hydra dbname=hydra require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+        exit
+      fi
+      printf '%s\n%s\n' "$$ORY_HYDRA_DB_PASSWORD" "$$ORY_HYDRA_DB_PASSWORD" |
+        psql -X -w -v ON_ERROR_STOP=1 \
+          -c "SET password_encryption = 'scram-sha-256'" -c "\password hydra"
+  ory-hydra:
+    content: |
+      serve:
+        public:
+          host: 0.0.0.0
+          port: 4444
+        admin:
+          host: 0.0.0.0
+          port: 4445
+        cookies:
+          same_site_mode: Lax
+      log:
+        # At info the address of every request is written, and what it asks with it.
+        level: warn
+        format: json
+        leak_sensitive_values: false
+      # Pages of the portal, on whose origin the issuer is.
+      urls:
+        login: /sign-in/issuer/login
+        consent: /sign-in/issuer/consent
+        error: /sign-in/issuer/error
+      # An app is told a number made for it instead of the person's id. Nobody registers a client
+      # but the operator: dynamic registration stays off, which is Hydra's default.
+      oidc:
+        subject_identifiers:
+          supported_types:
+            - public
+            - pairwise
+      # An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.
+      oauth2:
+        pkce:
+          enforced_for_public_clients: true
+      sqa:
+        opt_out: true

@@ -78,6 +78,19 @@ def ways_in(session_cookie: str | None) -> tuple[WayIn, ...]:
     )
 
 
+#: What the document of an MCP client says of the whole door.
+ABOUT_OUTSIDE = (
+    "What an MCP client may read of Nora for the person who allowed it, and the changes its grant "
+    "names. What is answered leaves Nora, so it is less than that person sees themselves.")
+
+
+def way_in_outside() -> tuple[WayIn, ...]:
+    """How an MCP client proves whom it acts for: by the token of its grant alone."""
+    return (WayIn("client_sign_in", CallerKind.MCP, {
+        "type": "http", "scheme": "bearer",
+        "description": "The access token of the grant a person gave this client."}),)
+
+
 def _about(ways: Sequence[WayIn]) -> str:
     """Who this door is for, for whoever reads the document without its schemes."""
     if any(way.name == SESSION_SCHEME for way in ways):

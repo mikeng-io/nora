@@ -137,13 +137,13 @@ class MemberPosts:
                 shown = [row.graph_id for row in opened.values if not row.deleted_source]
                 sighted = (await read.sighted(tuple(shown))
                            if naming and self._standings is not None and shown else None)
-        if opened.status != "ok":
+        if not opened.whole:
             raise Unsettled
         posts, complete = {post: PostPeople(None, ()) for post in shown}, not naming
         if naming:
             try:
                 async with asyncio.timeout(self._timeout):
-                    if sighted is not None and sighted.status != "ok":
+                    if sighted is not None and not sighted.whole:
                         raise Unsettled
                     posts, complete = await self._people(
                         unit, {post: by[post] for post in shown},

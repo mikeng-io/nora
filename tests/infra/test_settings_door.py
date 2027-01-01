@@ -1,5 +1,6 @@
 """Settings at the public door, over PostgreSQL and with the loop of a running Nora beside it: who
-reads and changes them, what is refused, and what is told of a change."""
+reads and changes them, what is refused, and what is told of a change. The door and the loop each
+have the login that an install gives them."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import functools
 import json
 import tomllib
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,6 +48,7 @@ from nora.presence import composition
 from nora.testing.statement_record import FakeStatementRecord
 from tests.builders import override_config
 from tests.infra.test_settings_store import GENERATED, _write
+from tests.process_logins import own_logins
 from tests.web.test_management_reach_api import ADMINS, World, _allow, _h, _seeded
 
 OPERATIONS = "/v1/management/operations"
@@ -66,6 +68,7 @@ class Door:
     world: World
     may: dict[str, bool] = field(default_factory=lambda: {"fresh": True, "still": True})
     nora: asyncio.Task[None] | None = None
+    logins: tuple[Any, ...] = ()
 
     def start_nora(self) -> None:
         self.nora = asyncio.create_task(self.loop.run())
@@ -75,6 +78,11 @@ class Door:
             self.nora.cancel()
             await asyncio.gather(self.nora, return_exceptions=True)
             self.nora = None
+
+    async def close(self) -> None:
+        await self.stop_nora()
+        for engine in (*self.logins, self.engine):
+            await engine.dispose()
 
     async def get(self, path: str, person: str = "unitadmin") -> dict[str, Any]:
         body: dict[str, Any] = await (await self.client.get(path, headers=_h(person))).json()
@@ -115,7 +123,7 @@ def _add_what_is_private(path: Path) -> None:
 
 
 async def _open(
-    source: str, url: str, aiohttp_client: Any, tmp_path: Path, path: Path,
+    source: str, url: str, logins: dict[str, str], aiohttp_client: Any, tmp_path: Path, path: Path,
 ) -> Door:
     """The door, with two people who may manage settings beside what else they manage."""
     _write(path, GENERATED)
@@ -143,9 +151,11 @@ async def _open(
         return None if made.may["fresh"] else MissingProof(
             FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY,))
 
-    made.loop = SettingsLoop(engine, path, live, by_management=_still,
+    of_door, of_main = (create_sql_engine(logins[name]) for name in ("door", "main"))
+    made.logins = (of_door, of_main)
+    made.loop = SettingsLoop(of_main, path, live, by_management=_still,
                              sleep=lambda _: asyncio.sleep(0.02))
-    reads = DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine),
+    reads = DoorSettings(cfg, SqlSettingReads(of_door), SqlSettingRequests(of_door),
                          person_names(world.bindings.person))
     made.client = await aiohttp_client(build_public_door(
         routes=settings_routes(reads, by_management=theirs, by_changes=functools.partial(
@@ -166,18 +176,23 @@ def config_path(example_config_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
 
 
 @pytest.fixture
+def logins(clean_pg_url: str) -> Iterator[dict[str, str]]:
+    with own_logins(clean_pg_url) as made:
+        yield made
+
+
+@pytest.fixture
 async def door(
-    clean_pg_url: str, aiohttp_client: Any, tmp_path: Path, config_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    clean_pg_url: str, logins: dict[str, str], aiohttp_client: Any, tmp_path: Path,
+    config_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Door]:
     monkeypatch.setenv("DATABASE_URL", clean_pg_url)
-    made = await _open("database", clean_pg_url, aiohttp_client, tmp_path, config_path)
+    made = await _open("database", clean_pg_url, logins, aiohttp_client, tmp_path, config_path)
     made.start_nora()
     try:
         yield made
     finally:
-        await made.stop_nora()
-        await made.engine.dispose()
+        await made.close()
 
 
 async def test_every_setting_is_told_from_its_declaration_and_nothing_private_is(door):
@@ -572,9 +587,9 @@ async def test_only_the_version_of_each_layer_of_her_doctrine_is_told(door):
 
 
 async def test_where_the_file_holds_them_they_are_read_and_nothing_is_changed(
-    clean_pg_url, aiohttp_client, tmp_path, config_path,
+    clean_pg_url, logins, aiohttp_client, tmp_path, config_path,
 ):
-    door = await _open("file", clean_pg_url, aiohttp_client, tmp_path, config_path)
+    door = await _open("file", clean_pg_url, logins, aiohttp_client, tmp_path, config_path)
     before = await door.held()
     items = await door.items()
     assert {item["id"]: item["value"] for item in items} == GENERATED
@@ -585,7 +600,7 @@ async def test_where_the_file_holds_them_they_are_read_and_nothing_is_changed(
         assert (said["outcome"], said["payload"]["reason"]) == ("rejected", "at_host")
     assert await door.held() == before
     assert not door.live.changes  # so no Nora on such a host carries anything out
-    await door.engine.dispose()
+    await door.close()
 
 
 async def test_a_route_that_is_still_in_the_file_is_told_as_the_hosts_until_it_is_stored(door):

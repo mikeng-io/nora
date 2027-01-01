@@ -149,6 +149,11 @@ platforms are connected, paired cleanly with Cognitive Graph retrieval:
   together, are told wherever everybody is known and in the unit, a private chat included, and
   nowhere while a guest is there; whose it is need not be there. The pass-floor context is
   stricter: it names only who is in the reading room, for it says what those present are doing.
+- **A person reads it on a page too**, as `activity` of [`presence`](../api/contracts.md#who-owns-what),
+  now or in a window of the past: what their private chat with Nora may tell, one unit at a time, asked again
+  before it is released. A page is stricter in one thing: it does not tell apart who hides
+  something, who has no linked account and whom nobody could read. Each is left out, and the answer
+  says that it is not complete, or is unavailable where nothing could be told of anybody asked about.
 - **Explicit coverage on timeline queries.** `activity_query` reports per-source
   coverage across the queried interval so an uncollected window or collector
   outage reads as `partial` or `unavailable`, never as "did nothing".

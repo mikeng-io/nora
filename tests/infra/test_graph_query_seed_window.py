@@ -12,7 +12,12 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_S
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
 from nora.memory.adapters.query_engine_matches import exact_matches
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
+from nora.memory.domain.query_engine import (
+    REVISIONS_UNREAD,
+    GraphReadBudget,
+    GraphReadTime,
+    SeedWindow,
+)
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.infra.test_item_registration import _registration
@@ -100,7 +105,7 @@ async def test_vector_window_precedes_count_and_global_shortlist(
         result = await _read(scenario, "vector")
     assert result.ids[0:1] == ("inside",), result
     assert set(result.ids) <= {"inside", "inside-b", "inside-c", "inside-d"}
-    assert result.outside_window
+    assert "time_window" in result.reasons
     assert any("ann_vector_candidates" in sql for sql, _ in statements) == approximate
 
 
@@ -140,7 +145,7 @@ async def test_lexical_explicit_end_is_applied_before_the_newest_sample(scenario
     await _items(scenario, ("later-a", "later-b", "later-c", "later-d"), LATER)
     result = await _read(scenario, "lexical")
     assert result.ids == ("inside",), result
-    assert result.outside_window and result.cause is None
+    assert result.reasons == ("time_window",)
 
 
 @pytest.mark.parametrize(("operation", "qualifies"), [
@@ -154,7 +159,7 @@ async def test_seed_witness_matches_term_or_embedding_model(scenario, operation,
     await _items(scenario, ("after-ceiling",), AFTER_CEILING, embedding=NEAR)
     result = await _read(scenario, operation)
     assert result.ids == ("inside",)
-    assert result.outside_window is qualifies
+    assert ("time_window" in result.reasons) is qualifies
     async with _engine(scenario).open_audience(READ, frozenset(), TIME, BUDGET) as read:
         if operation == "lexical":
             seed = await read.lexical(QUERY)
@@ -171,7 +176,7 @@ async def test_overflow_without_a_lexical_witness_sets_the_window_limit(scenario
         READ, RetrievalAnchors(query=QUERY), BOUNDS, now=AT,
     )
     assert [row.graph_id for row in result.rows] == ["inside"]
-    assert result.status == "partial" and "time_window" in result.limits, result
+    assert result.status == "ok" and "time_window" in result.limits, result
     async with _engine(scenario).open_audience(READ, frozenset(), TIME, BUDGET) as read:
         seed = await read.lexical(QUERY)
     assert seed.outside_seed_window == "unproved", seed
@@ -194,7 +199,7 @@ async def test_forgotten_denied_and_inactive_rows_do_not_witness_older_lexical_m
             exchange.unit == UNIT, exchange.graph_id == "inside", exchange.state == "live",
         ))
     assert members == ["inside-message"]
-    assert result.ids == ("inside",) and not result.outside_window, result
+    assert result.ids == ("inside",) and "time_window" not in result.reasons, result
 
 
 async def test_seed_does_not_inherit_score_from_out_of_window_predecessor(scenario):
@@ -231,3 +236,19 @@ async def test_unscoped_seed_requires_raw_stream_to_fit_window_budget(
     result = await search()
     assert result.status == "unavailable" and not result.values
     assert "all_rooms" in result.cause
+
+
+async def test_a_search_of_the_newest_alone_still_tells_of_the_row_it_could_not_follow(
+    scenario, monkeypatch,
+):
+    monkeypatch.setattr("nora.memory.adapters.query_engine_search.LEXICAL_SCOPE_ROWS", 3)
+    await _items(scenario, ("inside", "beside"), RECENT)
+    await scenario.claim("first", asserted_at=RECENT, content={"text": QUERY})
+    for before, after in (("first", "second"), ("second", "third")):
+        await scenario.graph.revise(CLAIM, claim_values(
+            after, replaces=before, asserted_at=RECENT, content={"text": QUERY}))
+    budget = GraphReadBudget(20, 128, 1, 20, 20, 12)
+    async with _engine(scenario).open_audience(READ, frozenset(), TIME, budget) as read:
+        found = await read.lexical(QUERY)
+    assert found.reasons == ("lexical_breadth", REVISIONS_UNREAD), found
+    assert found.status == "partial"

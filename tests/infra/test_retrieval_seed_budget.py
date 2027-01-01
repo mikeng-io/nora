@@ -48,10 +48,10 @@ async def read_seed_budget_case(scenario, bounds=BOUNDS, anchors=ANCHORS):
     return await reader.retrieve(READ, anchors, bounds, now=AT)
 
 
-async def test_seeds_exhausting_the_row_budget_disclose_a_partial_walk(scenario):
+async def test_seeds_exhausting_the_row_budget_say_that_there_is_more(scenario):
     await seed_budget_case(scenario)
     result = await read_seed_budget_case(scenario)
-    assert result.status == "partial" and "rows" in result.limits, result
+    assert (result.status, result.cause) == ("ok", None) and "rows" in result.limits, result
     assert len(result.rows) == BOUNDS.rows
     assert "walk-only-claim" not in {row.graph_id for row in result.rows}
     spacious = await read_seed_budget_case(scenario, replace(BOUNDS, rows=50))

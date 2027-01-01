@@ -33,7 +33,7 @@ class SqlRecordedSocialItems:
             read = await graph.open_rows((graph_id,))
         if read.cause == "revoked_content":
             return None
-        if read.status != "ok":
+        if not read.whole:
             raise RetrievalUnavailableError(read.cause or "recorded_item_unavailable")
         for row in read.values:
             image = row.image or {}

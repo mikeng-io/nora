@@ -40,6 +40,8 @@ from nora.memory import (
 )
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.tools.offers import _make_offer_create
+from nora.memory.app.offers import Unsettled, _served
+from nora.memory.domain.query_engine import REVISIONS_UNREAD, GraphReadResult, GraphStop
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
@@ -49,6 +51,7 @@ from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_pass_leftovers import RegistrationScope, RuntimeRevisions, SqlItemRegistration
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
+from tests.web.outside_door import outside
 from tests.web.test_intake_operations_v1 import _person
 
 OPERATIONS = "/v1/intake/operations"
@@ -71,6 +74,7 @@ class Offers:
         #: The door while picks are taken, and while `[cards]` is off.
         self.client: Any = None
         self.off: Any = None
+        self.routes: Any = ()
 
     def clock(self) -> datetime:
         return self.now
@@ -175,10 +179,13 @@ async def offers(world: Any, aiohttp_client: Any) -> AsyncIterator[Offers]:
             graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask, screen=_screen(),
             holders=SqlOfferHolders(offers.engine), room_label=_label, clock=offers.clock,
             taken=taken, may_speak=functools.partial(may_speak, offers), read_timeout=60)
+        routes = (offers_route(reads), threads_route(
+            graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+            screen=_screen(), clock=offers.clock, offers=reads, read_timeout=60))
+        if taken:
+            offers.routes = routes
         return build_public_door(
-            routes=(offers_route(reads), threads_route(
-                graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
-                screen=_screen(), clock=offers.clock, offers=reads, read_timeout=60)),
+            routes=routes,
             operations=(pick_operations_route(
                 picks=offers.picks, access=offers, taken=taken, clock=offers.clock,
                 see=lambda viewer, offer: reads.get_offer(viewer, offer_id=offer)),),
@@ -398,3 +405,37 @@ async def test_the_tool_makes_no_offer_it_could_not_settle(offers, asked):
 async def test_the_tool_does_nothing_while_cards_are_off(offers):
     assert (await offers.put([A], on=False))["status"] == "unavailable"
     assert await offers.listed() == []
+
+
+async def test_an_mcp_client_reads_the_offers_of_shared_rooms_and_picks_nothing(
+    offers: Offers, aiohttp_client: Any,
+) -> None:
+    await offers.put([A, B])
+    [shown] = await offers.listed()
+    offer = shown["id"]
+    client = await outside(aiohttp_client, A, routes=offers.routes, kinds=("intake.pick",))
+    [told] = await client.items(f"/v1/graph/offers?unit={UNIT}")
+    assert told == {key: value for key, value in shown.items() if key != "can_pick"}
+    [thread] = await client.items(f"/v1/graph/threads?unit={UNIT}")
+    assert thread["offer"]["id"] == offer and "can_pick" not in thread["offer"]
+    assert (await client.submit("intake", "pick", subject=offer, option="1"))[0] == 404
+
+    # The matter comes to rest on where somebody was: the offer goes with it.
+    async with offers.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(
+            INTENTION.c.id == shown["intention"]).values(exposure="location"))
+    assert await client.items(f"/v1/graph/offers?unit={UNIT}") == []
+    assert (await client.get(f"/v1/graph/offers/{offer}"))[1]["outcome"] == "nothing_found"
+
+
+async def test_links_that_were_not_all_read_settle_nothing_however_many_there_are():
+    class Read:
+        async def edge_batch(self, *_asked):
+            return GraphReadResult(
+                "partial", (), GraphStop("edges", "edges"), REVISIONS_UNREAD), {}
+
+        async def current(self, _ids):
+            return GraphReadResult("ok")
+
+    with pytest.raises(Unsettled):
+        await _served(Read(), ("step",))

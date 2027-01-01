@@ -17,6 +17,7 @@ from nora.domain.clearance import Clearance, for_nobody, for_oneself, for_room
 from nora.domain.documents import (
     DocumentAuthority,
     DocumentReader,
+    DocumentReaders,
     DocumentSummary,
     DocumentsUnreadError,
     RoomKey,
@@ -115,19 +116,21 @@ class ClearedReaders:
             await self._refresh()
         return self._people
 
-    async def oneself(self, person_id: str) -> DocumentReader:
+    async def oneself(self, person_id: str, *, outside: bool = False) -> DocumentReader:
         lineage = (await self._readers()).lineage
         chat = lineage.portal_room(person_id)
         units = sorted({room.unit for room in lineage.rooms} | (
             {chat.unit} if chat is not None else set()))
         if lineage.unlisted_units():
             raise DocumentsUnreadError
-        held = [await self._in_unit(person_id, unit) for unit in units]
+        held = [await self._in_unit(person_id, unit, outside=outside) for unit in units]
         if lineage.unlisted_units():  # A listing may have run out meanwhile.
             raise DocumentsUnreadError
         return _together(held)
 
-    async def _in_unit(self, person_id: str, unit: str) -> DocumentReader:
+    async def _in_unit(
+        self, person_id: str, unit: str, *, outside: bool = False,
+    ) -> DocumentReader:
         target, cleared = await self._people.clearance_of(person_id, unit)
         person = cleared.oneself
         if person is None:  # Suspended, or nobody Nora knows.
@@ -155,6 +158,11 @@ class ClearedReaders:
             if not room.unread:
                 places |= dict.fromkeys(room.keys, room.clearance(person, own))
                 kept |= frozenset() if named else room.keys
+        if outside:
+            private = {key for room, _ in rooms if is_private(room.facts) for key in room.keys} | {
+                (platform, address) for platform, address in map(split_room, own | mine)}
+            places, might = ({key: held.for_outside(own | mine) for key, held in found.items()
+                              if key not in private} for found in (places, might))
         return DocumentReader(
             places, frozenset(kept), self._ids(person_id, person, target), might)
 
@@ -277,6 +285,28 @@ class ClearedReaders:
         return frozenset[RoomKey]().union(*(
             room.keys for room, answer in zip(rooms, answers, strict=True)
             if answer.verdict is Verdict.ALLOWED))
+
+
+class OutsideReaders:
+    """`DocumentReaders` for an MCP client of a person: nothing of a private chat, or made from
+    what may not leave Nora."""
+
+    def __init__(self, readers: DocumentReaders) -> None:
+        self._readers = readers
+
+    async def oneself(self, person_id: str, *, outside: bool = True) -> DocumentReader:
+        return await self._readers.oneself(person_id, outside=True)
+
+    async def in_room(
+        self, platform: str, conversation_id: str, asker: str | DocumentAuthority | None,
+    ) -> DocumentReader:
+        return DocumentReader()  # It is in no room.
+
+    async def cleared(
+        self, platform: str, conversation_id: str, asker: str | DocumentAuthority,
+        summary: DocumentSummary | None, sources: Any,
+    ) -> bool:
+        return await self._readers.cleared(platform, conversation_id, asker, summary, sources)
 
 
 def _together(readers: Iterable[DocumentReader]) -> DocumentReader:

@@ -97,11 +97,12 @@ def test_a_kind_is_said_to_be_only_for_whom_some_server_takes_it_from() -> None:
     for order in itertools.permutations(doors):
         paths = put_together({name: doors[name] for name in order})["paths"]
         intake = paths["/v1/intake/operations"]["post"]
-        assert intake["x-nora-callers"] == ["operator", "person", "service"]
+        assert intake["x-nora-callers"] == ["mcp", "operator", "person", "service"]
         callers = intake["x-nora-kind-callers"]
         assert set(callers) == set(intake["x-nora-operation-kinds"])
         assert (callers["message"], callers["event"], callers["correction"]) == (
             ["person"], ["service"], ["operator"])
+        assert callers["stop"] == ["mcp", "person"]
         managed = paths["/v1/management/operations"]["post"]["x-nora-kind-callers"]
         assert (managed["set_setting"], managed["grant"]) == (["operator", "person"], ["person"])
     # Where every kind is for the same callers, the route alone says it.
@@ -169,7 +170,7 @@ def test_two_bridges_join_both_doors_in_any_order() -> None:
 
         health = whole["paths"]["/v1/system/health"]["get"]
         assert set(health["x-nora-servers"]) == set(parts)
-        assert health["x-nora-callers"] == ["operator", "person", "service"]
+        assert health["x-nora-callers"] == ["mcp", "operator", "person", "service"]
         assert whole["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] == {
             "second": ["vote"]}
         assert sorted(str(form) for form in health["responses"]["200"]["content"][

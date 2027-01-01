@@ -1,7 +1,11 @@
 from nora.people import wire as wire
+from nora.people.adapters.activity_api import activity_route as activity_route
 from nora.people.adapters.admitted_senders import ManagedSenders as ManagedSenders
 from nora.people.adapters.app_sign_in_api import app_sign_in_steps as app_sign_in_steps
 from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
+from nora.people.adapters.identity_operations_api import (
+    suspend_operations_route as suspend_operations_route,
+)
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )
@@ -63,6 +67,7 @@ from nora.people.adapters.sign_in_api import (
     unavailable_sign_in_steps as unavailable_sign_in_steps,
 )
 from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
+from nora.people.app.activity_reads import ActivityReads as ActivityReads
 from nora.people.app.app_sign_in import AppSignIn as AppSignIn
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
@@ -74,6 +79,7 @@ from nora.people.app.change_audiences import ManagedChangeAudience as ManagedCha
 from nora.people.app.change_audiences import OwnChangeAudience as OwnChangeAudience
 from nora.people.app.change_audiences import PeopleChangeAudience as PeopleChangeAudience
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
+from nora.people.app.client_sign_in import client_used as client_used
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
 from nora.people.app.fresh_proof import (
@@ -90,6 +96,8 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.host_proofs import HostProofs as HostProofs
+from nora.people.app.identity_operations import RegisterOperations as RegisterOperations
+from nora.people.app.identity_operations import SuspendOperations as SuspendOperations
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
 from nora.people.app.link_notices import LinkNotices as LinkNotices
 from nora.people.app.managed import ManagedServices as ManagedServices
@@ -99,6 +107,7 @@ from nora.people.app.management_reach import Reach as Reach
 from nora.people.app.management_reach import looks_after_instance as looks_after_instance
 from nora.people.app.management_reach import looks_after_primary as looks_after_primary
 from nora.people.app.management_reach import read_by_management as read_by_management
+from nora.people.app.management_reads import viewed_rooms as viewed_rooms
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
 from nora.people.app.one_question import one_question as one_question

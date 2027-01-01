@@ -202,7 +202,7 @@ async def _read_legacy_requests():
             async with old.open_retrieval(READ, frozenset(), None, narrow, NOW) as read:
                 await read.resolve_exact_seeds(("measure-head",))
                 result = await read.fresh_items({"measure-head": 0})
-            return result.outside_window and not result.links
+            return "time_window" in result.reasons and not result.links
 
         async def load():
             async with old.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as read:

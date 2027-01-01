@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
-    CallerKind,
+    PEOPLE,
+    PEOPLE_AND_MCP,
     ContractName,
     NamedRoom,
     OperationAnswer,
@@ -41,6 +42,7 @@ from nora.web.v1 import (
     OperationRoute,
     PersonRef,
     RoomRef,
+    open_to_mcp,
 )
 
 T = TypeVar("T")
@@ -128,6 +130,7 @@ class RemovePlaceOperation(_Op):
     revision: int
 
 
+@open_to_mcp("id", "kind", "subject", "outcome", "reason", "revision", "recorded_at")
 class PlaceOperationItem(BaseModel):
     """How an operation on a place ended. `subject` is the place, the new one after a save, and
     `revision` the place's own as it stands, for a caller who may change it."""
@@ -210,7 +213,7 @@ def places_route(
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="places", stable_name="places",
         summary="List the saved places the caller may see.",
-        item_type=PlaceItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=PlaceItem, callers=PEOPLE, list_handler=_list,
         item_handler=_get, paged=True,
         description=(
             "The places people saved for the units the caller belongs to, and the provider's of "
@@ -239,7 +242,8 @@ def place_operations_route(operations: PlaceOperations) -> OperationRoute:
 
     return OperationRoute(
         contract=ContractName.INTAKE, stable_name="place_operations",
-        callers=frozenset({CallerKind.PERSON}),
-        kinds=tuple(OperationKindSpec(kind, model) for kind, model in _KINDS),
+        callers=PEOPLE,
+        kinds=tuple(OperationKindSpec(kind, model, callers=PEOPLE_AND_MCP)
+                    for kind, model in _KINDS),
         result_type=PlaceOperationItem, submit_handler=_submit, get_handler=_get,
     )

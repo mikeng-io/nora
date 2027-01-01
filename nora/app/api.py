@@ -10,25 +10,23 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.agent.egress import mask_coordinates
 from nora.agent.own_pages import OwnClearances
 from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
-from nora.app.connection_operations import connection_operations_route
-from nora.app.connections_api import Connections, manages_credentials
-from nora.app.feature_api import feature_operations_route
+from nora.app.connections_api import Connections
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
-from nora.app.management_routes import management_routes, who_connects
+from nora.app.instance_operations import instance_operations
+from nora.app.management_routes import management_routes
 from nora.app.operator_door import OperatorParts, operator_operations, operator_routes
 from nora.app.own_credential_api import own_credentials_route
-from nora.app.prices_api import DoorPrices, price_operations_route
+from nora.app.prices_api import DoorPrices
 from nora.app.queues_api import queues_route
-from nora.app.relink_api import relink_operations_route
-from nora.app.set_up_steps_api import SetUpSteps, may_do, step_operations_route
-from nora.app.settings_api import DoorSettings, manages_settings
-from nora.app.settings_operations_api import setting_operations_route
+from nora.app.set_up_steps_api import SetUpSteps
+from nora.app.settings_api import DoorSettings
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
 from nora.app.usage_api import UsageReads
@@ -56,13 +54,14 @@ from nora.conversation import (
     notified_device_operations_route,
     notified_devices_route,
     pick_operations_route,
+    reader_rooms_route,
 )
 from nora.documents import (
     DocumentChangeAudience,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.api import SESSION_COOKIE_NAME, ByCaller, Caller, CallerKind
 from nora.domain.authentication import App, ClientClass
 from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
@@ -91,6 +90,7 @@ from nora.memory import (
     LearnedSkillReads,
     MemoryOperations,
     OfferReads,
+    OutsideGraph,
     SubjectClaimsRead,
     ThreadStopping,
     claims_route,
@@ -108,6 +108,7 @@ from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
+    ActivityReads,
     AppSignIn,
     AuthorityService,
     CodeSignIn,
@@ -119,6 +120,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegisterOperations,
     RegistryOperations,
     RegistryReads,
     ReplacedSessions,
@@ -128,25 +130,26 @@ from nora.people import (
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    activity_route,
     app_sign_in_steps,
+    client_used,
     identify_bearer,
     identify_operator,
     identify_person_token,
     links_route,
-    looks_after_primary,
     management_operations_route,
     named_viewable_rooms,
     one_question,
     proof_steps,
     proofs_route,
     provider_sign_in_steps,
-    read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
     set_up_steps,
     sign_in_routes,
     sign_in_steps,
     unavailable_sign_in_steps,
+    viewed_rooms,
     viewer_scopes,
 )
 from nora.web.v1 import (
@@ -163,7 +166,7 @@ from nora.web.v1 import (
     build_service_door,
 )
 from nora.web.v1.changes import Clock
-from nora.web.v1.operations import FreshProofCheck
+from nora.web.v1.operations import opened_to_mcp
 from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.api")
@@ -207,11 +210,11 @@ def build_private_door(
 def grantable_kinds(operations: Sequence[OperationRoute]) -> dict[ClientClass, frozenset[str]]:
     """The kinds a person may grant to each class of client: those that name its caller and need no
     fresh proof, which no client can give. So an MCP client is granted none that is not opened."""
-    callers = {ClientClass.COMMAND_LINE: CallerKind.PERSON, ClientClass.MCP: CallerKind.MCP}
     return {client: frozenset(
-        f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds
-        if caller in (spec.callers or route.callers) and not spec.fresh_proof)
-        for client, caller in callers.items()}
+        f"{route.contract.value}.{spec.kind}" for route in found for spec in route.kinds
+        if CallerKind.PERSON in (spec.callers or route.callers) and not spec.fresh_proof)
+        for client, found in ((ClientClass.COMMAND_LINE, operations),
+                              (ClientClass.MCP, opened_to_mcp(operations)))}
 
 
 def build_public_door(
@@ -300,7 +303,7 @@ def build_public_door(
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
         changes=changes, identities=identities, reports=reports, replaced=replaced.end,
-        line=line,
+        line=line, mask=mask_coordinates, record_use=client_used,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -401,6 +404,7 @@ def public_routes(
     settings: DoorSettings | None = None, usage: UsageReads | None = None,
     prices: DoorPrices | None = None, connections: Connections | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
+    activity: ActivityReads | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -430,6 +434,7 @@ def public_routes(
             past_days=past_days, store=presence, bindings=bindings, clearances=own_clearances,
             current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
+    routes += (activity_route(activity),) if activity is not None else ()
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError(
@@ -468,6 +473,10 @@ def public_routes(
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features, settings=settings,
         usage=usage, prices=prices, connections=connections, steps=steps, registry=registry)
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(reader_rooms_route(functools.partial(
+            viewed_rooms, bindings=bindings, topology=topology, authority=authority,
+            room_label=room_label)))
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
@@ -544,61 +553,22 @@ def _member_graph_routes(
                                           place_ids=place_ids, offers=offers),
                         holdings_route)]
     if herself is not None:
-        routes += herself_routes(herself, LearnedSkillReads(
-            graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+        routes += herself_routes(herself, ByCaller(*(LearnedSkillReads(
+            graph=held, bindings=bindings, viewer_access=access, screen=screen).shown
+            for held in (graph, OutsideGraph(graph)))))
     if offers is not None:
         routes.append(offers_route(offers))
-    return routes
-
-
-def _instance_operations(
-    relinks: SqlRelinks | None, features: SqlFeatures | None, settings: DoorSettings | None,
-    prices: DoorPrices | None, connections: Connections | None, steps: SetUpSteps | None,
-    topology: TopologySource, authority: AuthorityService, fresh_proof: FreshProofCheck,
-) -> list[OperationRoute]:
-    """What only whoever looks after the primary unit, or manages settings or credentials, may."""
-    theirs = functools.partial(read_by_management, topology=topology, authority=authority,
-                               manages=looks_after_primary)
-    of_settings = functools.partial(read_by_management, topology=topology, authority=authority,
-                                    manages=manages_settings)
-    of_credentials = functools.partial(read_by_management, topology=topology, authority=authority,
-                                       manages=manages_credentials)
-    routes = []
-    if relinks is not None:
-        routes.append(relink_operations_route(
-            relinks, fresh_proof=fresh_proof, by_management=of_credentials))
-    if features is not None:
-        routes.append(feature_operations_route(
-            features, fresh_proof=fresh_proof, by_management=theirs))
-    if connections is not None:
-        routes.append(connection_operations_route(
-            connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
-    if settings is not None:
-        routes.append(setting_operations_route(
-            settings.requests, at_host=settings.at_host, fresh_proof=fresh_proof,
-            by_management=of_settings))
-    if prices is not None:
-        routes.append(price_operations_route(
-            prices, fresh_proof=fresh_proof, by_management=of_settings))
-    if steps is not None:
-        routes.append(step_operations_route(
-            steps.record, fresh_proof=fresh_proof, by_management=lambda step: functools.partial(
-                read_by_management, topology=topology, authority=authority,
-                manages=may_do(step))))
     return routes
 
 
 def public_operations(
     *,
     documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
-    topology: TopologySource | None = None,
-    authority: AuthorityService | None = None,
-    memory_operations: MemoryOperations | None = None,
-    claims: ClaimActing | None = None,
+    topology: TopologySource | None = None, authority: AuthorityService | None = None,
+    memory_operations: MemoryOperations | None = None, claims: ClaimActing | None = None,
     thread_stops: ThreadStopping | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
-    bindings: BindingStore | None = None,
-    sessions: SessionAuthority | None = None,
+    bindings: BindingStore | None = None, sessions: SessionAuthority | None = None,
     statements: StatementRecord | None = None,
     fresh_proof_seconds: float | None = None,
     codes: bool = True,
@@ -614,9 +584,10 @@ def public_operations(
     notifications: DeviceNotifications | None = None,
     links: PortalLinks | None = None,
     grants: GrantOperations | None = None, registry: RegistryOperations | None = None,
-    social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
-    places: DoorPlaces | None = None, connections: Connections | None = None,
-    issuer: Issuer | None = None, sent_files: SentFiles | None = None,
+    registrations: RegisterOperations | None = None, proofs: OwnProofs | None = None,
+    social: SocialChoiceOperations | None = None, connections: Connections | None = None,
+    places: DoorPlaces | None = None, sent_files: SentFiles | None = None,
+    issuer: Issuer | None = None,
     drafts: Drafts | None = None, cards_on: bool = False, steps: SetUpSteps | None = None,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
@@ -638,12 +609,13 @@ def public_operations(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
-            registry=registry, social=social, proofs=proofs, issuer=issuer,
+            registry=registry, registrations=registrations, social=social, proofs=proofs,
+            issuer=issuer,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
         if topology is not None and authority is not None:
-            routes += _instance_operations(
+            routes += instance_operations(
                 relinks, features, settings, prices, connections, steps, topology, authority,
                 fresh)
     elif notifications is not None:

@@ -2,32 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, get_args
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.sent import SentKind
+from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
-from nora.memory.domain.retrieval import ReadingRoom
 
 if TYPE_CHECKING:
     from nora.memory.domain.holdings import Window
+    from nora.memory.domain.retrieval import ReadingRoom
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
+#: Partial and unavailable name their `cause`. A bound that was reached is a `stop`, beside any.
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
-ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
-                    "breadth"]
+ReadBound = Literal["anchors", "candidates", "edges", "rows", "breadth"]
 #: `shape` is what a row is, when and whose, without its words: a member's range asks for it.
 ReadProjection = Literal["structure", "shape", "content"]
 OutsideSeedWindow = Literal["none", "witness", "unproved"]
 
 EXACT_VECTOR_SCOPE_ROWS = 9100
 LEXICAL_SCOPE_ROWS = 13_000
+#: Up to how many newer items of its room a situation says a number: as many as one whole talk
+#: holds. The number tells how stale it may be, and past a talk one more changes nothing in that.
+NEWER_ITEMS = MAX_EXCHANGE_MESSAGES
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +101,37 @@ class GraphStop:
         return f"{self.operation}_{'limit' if self.operation == self.bound else self.bound}"
 
 
+#: Why a read can end where there is more than fits: what it gives is right as far as it goes. Any
+#: other reason is something that should have been looked at and was not, or was not to the end.
+LIMITS = frozenset({
+    "rows", "depth", "fan_out", "time_window",
+    # A block's own places, and what a pass is told to start from.
+    "claims_rows", "profile_evidence_limit", "standing_limit",
+    "anchor_secondary_bound", "anchor_links_bound", "review_target_bound",
+    *(GraphStop(operation, bound).cause for operation in get_args(ReadOperation)
+      for bound in get_args(ReadBound)),
+})
+
+
+def told_apart(reasons: Iterable[str | None]) -> tuple[tuple[str, ...], str | None]:
+    """Of the reasons why a read ended: its limits, and all that was not read."""
+    given = dict.fromkeys(one for told in reasons if told for one in told.split(", "))
+    return (tuple(one for one in given if one in LIMITS),
+            ", ".join(one for one in given if one not in LIMITS) or None)
+
+
+def ending_note(limits: Iterable[str], cause: str | None) -> str:
+    """How a read ended, in the same words wherever the model reads one."""
+    more, unread = ", ".join(limits), cause and f"Not all of this could be read ({cause})."
+    return " ".join(filter(None, (more and f"There is more than is shown ({more}).", unread)))
+
+
 _Row = TypeVar("_Row")
+_Other = TypeVar("_Other")
 
 
+#: A row was left out because past the revisions a read may follow nobody knows which one stands.
+REVISIONS_UNREAD = "revisions_revision_hops"
 #: A row was left out because nobody could look which acquaintance is whom.
 LINKS_UNREAD = "acquaintance_links_unread"
 
@@ -111,15 +143,29 @@ ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked", LINKS_UNR
 class GraphReadResult(Generic[_Row]):
     status: ReadStatus
     values: tuple[_Row, ...] = ()
+    #: A bound that was reached: there is more than fits.
     stop: GraphStop | None = None
+    #: What was not read. It says nothing of `stop`, nor `stop` of it: both are told.
     cause: str | None = None
     outside_seed_window: OutsideSeedWindow = "none"
 
     def __post_init__(self) -> None:
-        if (self.status == "partial") != (self.stop is not None):
-            raise ValueError("a partial graph read names its stopping bound")
-        if (self.status == "unavailable") != (self.cause is not None):
-            raise ValueError("an unavailable graph read names its cause")
+        if (self.status == "ok") != (self.cause is None):
+            raise ValueError("a graph read that is not ok names its cause, and only that one")
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why these are not all, as `told_apart` takes them."""
+        return tuple(filter(None, (self.stop.cause if self.stop else None, self.cause)))
+
+    @property
+    def whole(self) -> bool:
+        """These are all: nothing was left unread and no bound was reached."""
+        return not self.reasons
+
+    def carrying(self, values: tuple[_Other, ...]) -> GraphReadResult[_Other]:
+        """What was made of these rows, which ended as they did."""
+        return GraphReadResult(self.status, values, self.stop, self.cause)
 
     @property
     def rows_withheld(self) -> bool:
@@ -239,9 +285,9 @@ class GraphReadSession(Protocol):
 
     async def later_items(self, claim: str, until: datetime) -> GraphReadResult[GraphRow]: ...
 
-    async def room_item_count(
-        self, room: str, since: datetime, until: datetime,
-    ) -> GraphReadResult[int]: ...
+    async def newer_items(
+        self, room: str, since: tuple[datetime, ...], until: datetime,
+    ) -> GraphReadResult[int | None]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,5 +421,6 @@ class GraphQueryEngine(Protocol):
     ) -> AbstractAsyncContextManager[GraphReadSession]: ...
 
     def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberGraphRead]: ...
