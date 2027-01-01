@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.136](https://github.com/mikeng-io/nora/compare/v8.0.135...v8.0.136) (2027-01-01)
+
+
+### Features
+
+* **deploy:** give the four bridge services one bridge image ([47e91dc](https://github.com/mikeng-io/nora/commit/47e91dc7d0efb9c97f3fb4dd52243583098fa1fc))
+* **deploy:** let the host wrapper accept the role group images ([b36cb9e](https://github.com/mikeng-io/nora/commit/b36cb9e668a94d19f81ebd5a712f31d1d85530a4))
+
 ## [8.0.135](https://github.com/mikeng-io/nora/compare/v8.0.134...v8.0.135) (2027-01-01)
 
 
