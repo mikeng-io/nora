@@ -10,7 +10,10 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
+
+from tests.unit.test_role_grouped_images import grouped
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEPENDENT = {
@@ -120,8 +123,9 @@ def _apply(tmp_path: Path, monkeypatch, manifest: dict,
     wrapper.apply_release(['docker', 'compose'], manifest, runtime, 'nora')
 
 
+@pytest.mark.parametrize('package', ['nora', 'core'])
 def test_app_only_release_preserves_bridge_and_publisher_containers(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, package):
     """Two manifests differing in the app image alone leave every bridge and the projection
     publisher on the same container ids and start times."""
     bundle = load('release_bundle')
@@ -130,6 +134,8 @@ def test_app_only_release_preserves_bridge_and_publisher_containers(
         yaml.safe_load((ROOT / 'docker-compose.yml').read_text()),
         images(bundle), 'v9.9.9', 'a' * 40)
     assert set(manifest_v1['services']) >= INDEPENDENT
+    if package == 'core':  # the same release with each service on its role group's image
+        manifest_v1['services'] = grouped(manifest_v1['services'])
 
     runtime = tmp_path / 'runtime'
     runtime.mkdir()
@@ -152,7 +158,7 @@ def test_app_only_release_preserves_bridge_and_publisher_containers(
     manifest_v2 = copy.deepcopy(manifest_v1)
     manifest_v2['version'] = 'v9.9.10'
     manifest_v2['commit'] = 'b' * 40
-    app_image = 'ghcr.io/mikeng-io/nora-nora@sha256:' + 'b' * 64
+    app_image = f'ghcr.io/mikeng-io/nora-{package}@sha256:' + 'b' * 64
     manifest_v2['services'] = {
         **manifest_v1['services'],
         **dict.fromkeys(('nora', 'presence', 'analytics'), app_image),
