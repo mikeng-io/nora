@@ -28,14 +28,14 @@ function phone(dir) {
 
 const how = async (linking, id = ID) => { const { state, code } = await linking.ask(id); return { state, code }; };
 
-function bridge({ me = OURS, signedOut = true } = {}) {
+function bridge({ me = OURS, signedOut = true, unused = false } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'link-'));
-  writeFileSync(path.join(root, 'creds.json'), JSON.stringify(me ? { me: { id: me } } : {}));
+  if (!unused) writeFileSync(path.join(root, 'creds.json'), JSON.stringify(me ? { me: { id: me } } : {}));
   writeFileSync(path.join(root, 'lid-mapping-1.json'), '"2"');
   const sockets = [], logs = [], state = { now: 1_000, restarts: 0 };
   const linking = new Linking({
     root, dir: root, digits: jidUserDigits, draw: (qr) => [qr], log: (line) => logs.push(line),
-    signedOut: () => signedOut, now: () => state.now, restart: () => { state.restarts += 1; },
+    signedOut: () => signedOut, unused: () => unused, now: () => state.now, restart: () => { state.restarts += 1; },
     open: async (dir) => { const socket = phone(dir); sockets.push(socket); return { socket, saved: async () => {} }; },
   });
   return { root, linking, sockets, logs, state, made: () => readdirSync(root).filter((n) => n.startsWith('linked-')) };
@@ -159,6 +159,53 @@ test('nothing begins while the link works, or where nobody knows which number it
     const { linking, sockets, made } = bridge(given);
     assert.deepEqual([await how(linking), sockets.length, made()], [{ state, code: null }, 0, []]);
   }
+});
+
+/** What a bridge that never had an account is asked for the first. */
+const begins = async (linking, id = ID) => (await linking.ask(id, { first: true })).state;
+
+test('where no account ever was, the first phone is linked and its session is opened next', async () => {
+  const { root, linking, sockets, made, state } = bridge({ unused: true });
+  assert.equal(await begins(linking), 'starting');
+  sockets[0].shows('first');
+  assert.deepEqual(await linking.ask(ID, { first: true }), { state: 'showing', code: ['first'], at: 1_000 });
+  sockets[0].scans(OURS);
+  assert.deepEqual([sockets[0].linked, await begins(linking)], [true, 'joining']);
+  sockets[0].closes();
+  await settled();
+  assert.deepEqual(sessionAt(root), { dir: path.join(root, made()[0]), fresh: true });
+  assert.equal(existsSync(path.join(root, 'creds.json')), false, 'nothing is written beside it');
+  assert.equal(state.restarts, 0, 'not before its answer can be read');
+  confirmSession(root);
+  assert.deepEqual([linking.peek(ID).state, sessionAt(root).fresh], ['joining', false]);
+});
+
+test('without the word that it is the first, nothing begins where no account ever was', async () => {
+  const { linking, sockets, made } = bridge({ unused: true });
+  assert.deepEqual([await how(linking), sockets.length, made()], [{ state: 'no_number', code: null }, 0, []]);
+});
+
+test('the word that it is the first takes the place of no account that is or was there', async () => {
+  const works = bridge({ signedOut: false });
+  assert.equal(await begins(works.linking), 'working');
+  const unknown = bridge({ me: null });
+  assert.equal(await begins(unknown.linking), 'no_number');
+  assert.deepEqual([...works.sockets, ...unknown.sockets, ...works.made(), ...unknown.made()], []);
+  const lost = bridge({ unused: true });
+  writeFileSync(path.join(lost.root, 'link.json'), JSON.stringify({ current: 'linked-1' }));
+  assert.equal(await begins(lost.linking), 'no_number', 'one was linked, and its session is gone');
+  const signedOut = bridge();
+  assert.equal(await begins(signedOut.linking), 'starting');
+  signedOut.sockets[0].scans('85290000002:3@s.whatsapp.net');
+  assert.deepEqual([signedOut.linking.peek(ID).state, signedOut.sockets[0].linked, signedOut.made()], ['other_number', false, []]);
+});
+
+test('a first phone is refused where another was linked at the host meanwhile', async () => {
+  const { root, linking, sockets, made } = bridge({ unused: true });
+  await begins(linking);
+  writeFileSync(path.join(root, 'creds.json'), JSON.stringify({ me: { id: OURS } }));
+  sockets[0].scans('85290000002:3@s.whatsapp.net');
+  assert.deepEqual([linking.peek(ID).state, sockets[0].linked, made()], ['other_number', false, []]);
 });
 
 test('new codes come while somebody looks, and end with whoever stopped looking or was followed', async () => {

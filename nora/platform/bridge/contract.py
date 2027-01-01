@@ -340,6 +340,9 @@ class Relink(_Operation):
     going and brings each new code; soon after the last time it ends."""
 
     kind: Literal["relink"]
+    first: bool = Field(
+        default=False, description="Nora has no account on record there, so that any may be "
+        "linked. It counts only while the bridge never had one either.")
 
 
 class Operate(_Operation):

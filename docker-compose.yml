@@ -136,9 +136,9 @@ services:
   # whatsapp-bridge:18081 on the `nora` network.
   #
   # FIRST RUN needs pairing, the one step signal-cli doesn't have: WhatsApp
-  # has no headless registration. The QR carries a session secret, so pairing is a
-  # one-off `docker run --log-driver none` (docs/operations/runbook.md, WhatsApp),
-  # then normal `docker compose up -d` boots with the saved session.
+  # has no headless registration. It waits, healthy, until its account is linked in
+  # the control panel. By hand it is a one-off `docker run --log-driver none`, as the
+  # QR carries a session secret (docs/operations/runbook.md, WhatsApp).
   # See docs/design/platform/whatsapp.md
   whatsapp-bridge:
     build:

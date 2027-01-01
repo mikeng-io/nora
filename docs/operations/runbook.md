@@ -342,10 +342,16 @@ relevant when `[platforms.whatsapp] enabled = true`.
 [manage credentials](../design/identity/access.md#the-access-model) opens *Control panel → Connections* and presses *Connect again*
 ([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
 `state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
-restarts once with it. The first pairing, or an account whose earlier number the
-bridge does not know, is done on the host as below.
+restarts once with it. An account whose earlier number the bridge does not know is
+linked on the host as below.
 
-**Pairing (first run, or by hand):** the QR carries a
+**The first account in the web app:** somebody who holds every management action on the
+instance opens the same page, presses *Show the code* and scans it with the phone of
+Nora's account ([how it works](../design/platform/whatsapp.md#the-first-account)). The
+bridge needs its intake credential and account key for it, as without them it does not
+start with a session.
+
+**Pairing by hand:** the QR carries a
 session secret, so the pairing container runs with its log driver off (a
 Compose one-off would send the QR to the container log, and from there to any
 log collector). Run from the runtime root; the `whatsapp-bridge` service must

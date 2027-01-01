@@ -45,8 +45,8 @@ async function door(t, { maxBytes, tracer = null } = {}) {
     self: { accounts: ['+85290000101'], name: 'Sample' },
     store: new ActionStore(pg, { platform: 'whatsapp', accountKey: 'acct-1' }),
     files: new AttachmentStore(path.join(kept, 'files'), maxBytes ? { maxBytes } : {}),
-    linkings: new Map(),
-    links: { peek: (id) => world.linkings.get(id) ?? null, ask: async (id) => world.linkings.get(id) },
+    linkings: new Map(), begun: [],
+    links: { peek: (id) => world.linkings.get(id) ?? null, ask: async (id, how) => { world.begun.push(how); return world.linkings.get(id); } },
     callers: new Callers(registeredIn({ NORA_BRIDGE_RECOGNISER: recogniser(NORA),
       NORA_BRIDGE_PROJECTION_RECOGNISER: recogniser(PROJECTION),
       NORA_BRIDGE_OPERATOR_RECOGNISER: recogniser(OPERATOR) })),
@@ -452,6 +452,10 @@ test('linking is told in the words of the contract', async (t) => {
     assert.deepEqual([payload.outcome, payload.reason, payload.linking], [outcome, reason, linking]);
     assert.deepEqual((await world.record('l1')).payload, payload);
   }
+  // Only the word itself says that it is the first.
+  assert.ok(world.begun.length > 0 && world.begun.every(({ first }) => first === false));
+  await world.ask('POST', '/v1/platform/operations', { id: 'l1', kind: 'relink', first: true });
+  assert.deepEqual(world.begun.at(-1), { first: true });
   world.linkings.set('l1', { state: 'uncertain', code: null, at });
   assert.equal((await world.ask('POST', '/v1/platform/operations', { id: 'l1', kind: 'relink' })).outcome, 'uncertain');
   assert.doesNotMatch(world.logs.join(), /##/);

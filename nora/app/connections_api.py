@@ -16,12 +16,13 @@ from pydantic import BaseModel, Field
 from nora.app.known_services import known_services
 from nora.app.operator_caller import PEOPLE_ALONE, asker, who_did
 from nora.app.setup_api import PersonNames, SetupReads, as_started
-from nora.app.status_api import RecordedHealth, read_of_held
+from nora.app.status_api import RecordedHealth, read_of_held, refused_to_manage
 from nora.domain.access_contract import Action
 from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    OperationOutcome,
     Page,
     Read,
     ReadRequest,
@@ -76,6 +77,21 @@ def held_of(reach: Reach, given: frozenset[Action]) -> Held | None:
     if not manages_credentials(reach):
         return None
     return "everything" if manages_everything(reach, given) else "credentials"
+
+
+async def asked_of(
+    caller: Caller, who: WhoConnects,
+) -> tuple[OperationOutcome | None, bool]:
+    """Why `caller` may ask for nothing, or None, and whether they hold every action."""
+    told: list[Held | None] = []
+
+    async def _note(caller: Caller, read: Callable[[bool], Awaitable[Any]]) -> Any:
+        async def _with(held: Held | None) -> Any:
+            told.append(held)
+            return await read(held is not None)
+        return await who(caller, _with)
+
+    return await refused_to_manage(caller, _note), told == ["everything"]
 
 
 class CredentialInUse(BaseModel):
@@ -186,8 +202,7 @@ class Connections:
             found.append(OutsideConnection(
                 id=service.id, kind=service.use, name=service.name, way=service.way,
                 asks=list(service.asks), account=fact.account_name,
-                bound=service.names_account and (
-                    fact.at_host or fact.account_key is not None),
+                bound=service.names_account and fact.had_account,
                 being_tried=fact.attempt is not None,
                 state=state, since=since, reason=reason,
                 health_part=service.part if service.part in recorded else None,
@@ -196,7 +211,7 @@ class Connections:
                 credential=_credential(fact, people),
                 offers=[*offers_of(
                     service, fact, everything=everything, seals=self.reads.seals),
-                    *_again(service, state)],
+                    *_by_phone(service, state, fact, everything=everything)],
                 trying=None if (attempt := open_attempt_for(
                     service, fact, person=person, everything=everything)) is None else attempt.id,
                 revision=revision_of(fact)))
@@ -306,9 +321,12 @@ def offers_of(
     return offers
 
 
-def _again(service: KnownService, state: Standing) -> list[Offer]:
-    """To link the phone that was there before, whose code goes by an operation of its own."""
-    return ["relink"] if service.relinks and state == "needs_you" else []
+def _by_phone(
+    service: KnownService, state: Standing, fact: ConnectionFacts, *, everything: bool,
+) -> list[Offer]:
+    """To link the phone that was there before, or a first one. Its code has its own operation."""
+    first = everything and state == "not_set_up" and not fact.had_account
+    return ["relink"] if service.relinks and (state == "needs_you" or first) else []
 
 
 def connections_route(

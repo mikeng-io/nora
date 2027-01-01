@@ -1,4 +1,5 @@
-// Linking the account again while the bridge runs (docs/design/platform/whatsapp.md «Linking again»).
+// Linking the account while the bridge runs, again or for the first time
+// (docs/design/platform/whatsapp.md «Linking again»).
 // Nothing here writes to the old session. `link.json` says which directory the bridge opens.
 import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync,
@@ -76,17 +77,19 @@ function toldLater(root, { next, state }) {
  * the rows of its picture. The code is in memory alone and in the answer to whoever asks.
  */
 export class Linking {
-  #root; #dir; #signedOut; #open; #draw; #digits; #log; #restart; #now; #try = null;
+  #root; #dir; #signedOut; #unused; #open; #draw; #digits; #log; #restart; #now; #try = null;
 
-  constructor({ root, dir, signedOut, open, draw, digits, log, restart, now = Date.now }) {
-    this.#root = root; this.#dir = dir; this.#signedOut = signedOut; this.#open = open;
+  /** `signedOut()`: no account works here now. `unused()`: none was here since the start either. */
+  constructor({ root, dir, signedOut, unused, open, draw, digits, log, restart, now = Date.now }) {
+    this.#root = root; this.#dir = dir; this.#signedOut = signedOut; this.#unused = unused; this.#open = open;
     this.#draw = draw; this.#digits = digits; this.#log = log; this.#restart = restart;
     this.#now = now;
     setInterval(() => this.sweep(), 5_000).unref();
   }
 
-  /** What became of the attempt `id`, which begins with the first question about it. */
-  async ask(id) {
+  /** What became of the attempt `id`, which begins with the first question about it. `first`: Nora
+   * says that she never had an account, so where none is here either any phone may be linked. */
+  async ask(id, { first = false } = {}) {
     const known = this.peek(id);
     if (known) {
       if (this.#try?.id === id) this.#try.asked = this.#now();
@@ -96,8 +99,8 @@ export class Linking {
     // A phone took the code of the one before: that session is made and opened now, and stays.
     if (!this.#signedOut() || this.#try?.state === 'joining') return { state: 'working', code: null, at };
     const number = numberOf(this.#dir, this.#digits);
-    // Without it nobody could tell whether another account was linked.
-    if (!number) return { state: 'no_number', code: null, at };
+    // Without it nobody could tell whether another account was linked, unless there never was one.
+    if (!number && !(first && this.#neverLinked())) return { state: 'no_number', code: null, at };
     this.stop();
     // Written down before anything begins, so that no restart makes a second one of it.
     keep(this.#root, { ...record(this.#root), id, at, state: 'begun' });
@@ -140,6 +143,11 @@ export class Linking {
     if (this.#try) this.#end(this.#try, 'closed');
   }
 
+  /** Whether no session was ever here, by this process, the disk and what is written down. */
+  #neverLinked() {
+    return this.#unused() && !existsSync(path.join(this.#dir, 'creds.json')) && !record(this.#root).current;
+  }
+
   async #connect(attempt) {
     let made;
     try {
@@ -153,8 +161,11 @@ export class Linking {
     socket.ev.on('creds.update', (creds) => {
       if (attempt.socket !== socket || !creds?.me?.id || attempt.taken) return;
       // The library says whose phone it was before it answers it, and only that answer completes
-      // the link. Hung up now, the account of another number is never linked.
-      if (this.#digits(creds.me.id) !== attempt.number) {
+      // the link. Hung up now, the account of another number is never linked. A first one has no
+      // number to match, unless one was linked at the host meanwhile.
+      const whose = this.#digits(creds.me.id) || null;
+      attempt.number ??= numberOf(this.#dir, this.#digits) ?? whose;
+      if (!whose || whose !== attempt.number) {
         this.#log('linking again: another account, refused');
         return this.#end(attempt, 'other_number');
       }

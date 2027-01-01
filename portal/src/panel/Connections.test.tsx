@@ -636,6 +636,24 @@ test("a code stays to its end though she is let in meanwhile, and how WhatsApp s
   await sees(() => expect([box.querySelector(".again"), asked.length > before]).toEqual([null, true]));
 });
 
+test("a fresh WhatsApp is connected by whoever may choose her first account there, and then stands as one that is being tried", async () => {
+  let linked = false;
+  const fresh: Outside = { ...plain, id: "whatsapp", name: "WhatsApp", way: "scan", state: "not_set_up", offers: ["relink"] };
+  const items = () => [linked ? { ...fresh, ...HELD, account: "… 5530", state: "connecting" as const, offers: [] } : fresh], real = (url: URL) => serves([], items())(url);
+  await open("connections", { real });
+  expect(main().querySelector("tbody")!.textContent).toContain("Connect");
+  await gone();
+  await one("whatsapp", { real, until: ".again" });
+  const { sampleState } = await import("../api/sample/state"), says = main().querySelector(".cp-give")!.textContent;
+  Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends: "linked" } });
+  expect([says, !!button(box, "Connect again")]).toEqual([expect.stringMatching(/^Connect WhatsApp.*Choose this account with care/), false]);
+  await press(button(box, "Show the code"));
+  await sees(() => expect(box.querySelector(".again .qr")).not.toBeNull());
+  linked = true;
+  sampleState.relink!.looks = 12;
+  await sees(() => expect([main().querySelector(".cp-top .st")!.textContent, box.querySelector(".again"), main().querySelector(".cp-give")]).toEqual(["Not checked, connecting", null, null]));
+});
+
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
   await one("whatsapp", { real, until: ".again" });
   const { sampleState } = await import("../api/sample/state");

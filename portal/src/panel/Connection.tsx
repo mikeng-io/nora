@@ -61,7 +61,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), /* The last one that ended here. The list may tell of it for a moment longer. */ [past, setPast] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
-  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && offers.includes("relink") && !gives;
+  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && offers.includes("relink") && !gives, first = again && state === "not_set_up";
   const why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, others) : whyOut(way));
   const ended = (how: Connecting | null) => { if (how) did.current = true; setPast(trying); setSaid(how); setOwn(null); setSeen(null); setGiving(!!how && how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
@@ -77,7 +77,8 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
-      {!trying && !gives && <LinkAgain out={again} />}
+      {first && <div className="cp-give"><h2>{p("con.give", { name })}</h2><p>{p("con.scanNote", { name })}</p><p className="note"><span>{p("con.first")}</span></p></div>}
+      {!trying && !gives && <LinkAgain out={again} first={first ? p("con.scanGo") : undefined} />}
       {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
       {!offers.length && !trying && !behind && !apart && !again && <p className="soft">{p(others ? "ways.others" : held && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
       {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}

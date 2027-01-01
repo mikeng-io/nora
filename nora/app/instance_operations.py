@@ -6,7 +6,7 @@ from __future__ import annotations
 import functools
 
 from nora.app.connection_operations import connection_operations_route
-from nora.app.connections_api import Connections, manages_credentials
+from nora.app.connections_api import Connections
 from nora.app.feature_api import feature_operations_route
 from nora.app.management_routes import who_connects
 from nora.app.prices_api import DoorPrices, price_operations_route
@@ -32,18 +32,18 @@ def instance_operations(
                                manages=looks_after_primary)
     of_settings = functools.partial(read_by_management, topology=topology, authority=authority,
                                     manages=manages_settings)
-    of_credentials = functools.partial(read_by_management, topology=topology, authority=authority,
-                                       manages=manages_credentials)
+    connects = who_connects(topology, authority)
     routes = []
-    if relinks is not None:
+    if relinks is not None and connections is not None:
         routes.append(relink_operations_route(
-            relinks, fresh_proof=fresh_proof, by_management=of_credentials))
+            relinks, fresh_proof=fresh_proof, who=connects,
+            facts=connections.reads.connection_facts))
     if features is not None:
         routes.append(feature_operations_route(
             features, fresh_proof=fresh_proof, by_management=theirs))
     if connections is not None:
         routes.append(connection_operations_route(
-            connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
+            connections, who=connects, fresh_proof=fresh_proof))
     if settings is not None:
         routes.append(setting_operations_route(
             settings.requests, at_host=settings.at_host, fresh_proof=fresh_proof,

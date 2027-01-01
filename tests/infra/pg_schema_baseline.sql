@@ -2222,6 +2222,8 @@ CONSTRAINT decision_log_verdict_is_known_check CHECK ((verdict = ANY (ARRAY['spo
 CONSTRAINT decision_log_writer_is_known_check CHECK ((writer = ANY (ARRAY['participation'::text, 'proactive_decide'::text, 'proactive_act'::text, 'tag'::text])))
 CONSTRAINT deploy_revision_manifest_status_check CHECK ((manifest_status = ANY (ARRAY['ok'::text, 'absent'::text, 'unreadable'::text])))
 CONSTRAINT doctrine_revision_corpus_check CHECK ((corpus = ANY (ARRAY['doctrine'::text, 'dreamer'::text])))
+CONSTRAINT host_connection_account_check CHECK ((btrim(account_key) <> ''::text)),
+CONSTRAINT host_connection_here_check CHECK ((here OR (account_key IS NOT NULL))),
 CONSTRAINT host_connection_service_check CHECK ((btrim(service) <> ''::text))
 CONSTRAINT messages_conversation_type_check CHECK ((conversation_type = ANY (ARRAY['group'::text, 'dm'::text])))
 CONSTRAINT revision_blob_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
@@ -4210,6 +4212,7 @@ account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text,
+account_key text,
 account_name text,
 account_name text,
 account_proof jsonb,
@@ -4835,6 +4838,7 @@ files jsonb NOT NULL,
 finished_at timestamp with time zone,
 finished_at timestamp with time zone,
 first := to_json(place)::text;
+first boolean DEFAULT false NOT NULL,
 first text;
 first_id bigint NOT NULL,
 first_seen timestamp with time zone DEFAULT now() NOT NULL,
@@ -4920,6 +4924,7 @@ held.platform,
 held.value
 held_until timestamp with time zone NOT NULL
 held_until timestamp with time zone NOT NULL
+here boolean DEFAULT true NOT NULL,
 hidden_at bigint,
 high bigint := p_at + 300000;
 history_setting := current_setting('nora.row_history', true);
@@ -5292,6 +5297,7 @@ lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb,
 lineage_room text,
+linked_at timestamp with time zone,
 listed_at timestamp with time zone NOT NULL
 listed_at timestamp with time zone,
 lng double precision NOT NULL,

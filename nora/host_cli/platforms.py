@@ -25,6 +25,8 @@ def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
                 else "its bot's token")
         return (f"{platform}: put {what} in {instance.env_file} as {name}, "
                 f"and run: nora up{instance.named}")
+    if platform == "whatsapp" and PORTAL in profiles_of(env):
+        return "whatsapp: link her phone in the web app, under Connections in the control panel"
     if platform == "whatsapp":
         project = env.get("COMPOSE_PROJECT_NAME")
         # Out of Docker's logs: the code is as good as a password.

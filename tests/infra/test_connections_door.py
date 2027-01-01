@@ -17,7 +17,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door, public_operations, public_routes
-from nora.app.connecting import Connecting, kept_at_host
+from nora.app.connecting import Connecting, kept_at_host, linked_by_phone
 from nora.app.connections_api import (
     Connections,
     _standing,
@@ -317,6 +317,10 @@ async def test_the_door_as_it_is_built_opens_to_manage_credentials_and_to_nothin
     for person in (*ADMINS, "members", "viewer", "bob"):
         assert await _told(person) == ("nothing_found", "denied", "denied"), person
     await world.add(_allow("viewer", Action.MANAGE_CREDENTIALS, INSTANCE))
+    # Her first account on WhatsApp is not theirs to choose, and one that was there is.
+    read, *asked = await _told("viewer")
+    assert read == "ok" and asked[0] != "denied" and asked[1] == "denied"
+    await ConnectionDesk(door.engine).say_at_host({"whatsapp": None})
     read, *asked = await _told("viewer")
     assert read == "ok" and "denied" not in asked
 
@@ -352,6 +356,41 @@ async def test_only_a_whatsapp_that_is_signed_out_is_offered_to_be_linked_again(
             SOURCE_HEALTH.c.source == "whatsapp", SOURCE_HEALTH.c.outcome == "signed_out"))
     await door.write("whatsapp", "up", *range(9, -1, -1))
     assert (await told())["whatsapp"] == ("connected", [])
+
+
+async def test_a_whatsapp_that_never_was_linked_is_offered_to_who_may_choose_its_account(
+    door: Door, example_config: Any,
+) -> None:
+    cfg = override_config(example_config, {"platforms.whatsapp.enabled": True})
+    services = known_services(cfg)
+    registry = SimpleNamespace(
+        states={"signal": "not_set_up", "whatsapp": "not_set_up"}, identities={})
+    main = Connecting(
+        ConnectionDesk(door.engine), services,
+        lambda _used: kept_at_host(services, {}, registry),
+        linked=lambda: linked_by_phone(services, registry))
+    connections = replace(
+        door.connections, services=lambda _: services,
+        health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(door.engine)))
+
+    async def told(everything: bool = True, chat: str = "whatsapp") -> tuple[Any, ...]:
+        await main.once()
+        [item] = [item for item in await connections.items(NOW, person=None, everything=everything)
+                  if item.id == chat]
+        return item.state, item.bound, item.account, item.offers
+
+    assert await told() == ("not_set_up", False, None, ["relink"])
+    assert await told(everything=False) == ("not_set_up", False, None, [])
+    assert await told(chat="signal") == ("not_set_up", False, None, [])
+
+    registry.states["whatsapp"] = "live"
+    registry.identities["whatsapp"] = PlatformIdentity(
+        "whatsapp", "+85290000001", aliases=frozenset({"+85290000001"}))
+    assert (await told())[1:] == (True, "… 0001", [])
+    registry.states["whatsapp"] = "degraded"  # it is signed out, and nobody says which it was
+    assert (await told())[1:] == (True, "… 0001", [])
+    registry.states["whatsapp"] = "not_set_up"  # its session is gone from the disk
+    assert await told() == ("not_set_up", True, "… 0001", [])
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(

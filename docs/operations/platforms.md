@@ -240,7 +240,7 @@ If voice is configured, disconnect [Discord voice](#discord-voice) first. Set `[
 
 - A **dedicated** WhatsApp account (never a personal one; see [WhatsApp design](../design/platform/whatsapp.md)).
 - `./state/whatsapp` (mode `700`) for the linked session and `./state/bridge/whatsapp` for the capture journal.
-- Do the first pairing or a manual re-pair by following [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge) exactly (it disables container logging for the QR secret, backs up an existing session, and removes stale `link.json`). For re-linking an existing account from the web app, see [WhatsApp design](../design/platform/whatsapp.md#linking-again).
+- Link the first account in the web app once Nora runs ([how](../design/platform/whatsapp.md#the-first-account)), or do a pairing by hand by following [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge) exactly (it disables container logging for the QR secret, backs up an existing session, and removes stale `link.json`). For re-linking an existing account from the web app, see [WhatsApp design](../design/platform/whatsapp.md#linking-again).
 
 ### Credentials
 
@@ -270,7 +270,7 @@ credential_env = "WHATSAPP_BRIDGE_CREDENTIAL"
 
 ### Start
 
-After pairing per [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge), apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `whatsapp-bridge` listens on private port `18081` and publishes no host port.
+Before the first account is linked in the web app, or after pairing by hand per [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge), apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `whatsapp-bridge` listens on private port `18081` and publishes no host port.
 
 ### How to see it works
 

@@ -637,8 +637,14 @@ function sendWithTimeout(jid, payload, opts = {}) {
 const links = PAIR_MODE ? null : new Linking({
   root: SESSION_ROOT, dir: SESSION_DIR, digits: jidUserDigits, draw: qrRows, log,
   signedOut: () => !paired,
+  unused: () => !paired && !loggedOut,
   // Nothing listens to what this socket receives: it only links.
   open: async (dir) => {
+    if (!intakeCfg || !ACCOUNT_KEY) {
+      // With a session and without these the bridge refuses to start, so it would never come back.
+      log('linking needs NORA_BRIDGE_INTAKE_URL, NORA_BRIDGE_INTAKE_CREDENTIAL and NORA_BRIDGE_ACCOUNT_KEY', 'ERROR');
+      throw new Error('not configured');
+    }
     const { state, saveCreds } = await useMultiFileAuthState(dir);
     const version = await webVersion();
     let kept = Promise.resolve();
@@ -708,7 +714,7 @@ if (!PAIR_MODE) {
   server.listen(PORT, '0.0.0.0', () => {
     log(`listening on 0.0.0.0:${PORT} (session: ${SESSION_DIR})`);
     if (!paired) {
-      log('NOT PAIRED — no creds.json in session dir. HTTP surface is up; pair with: node bridge.js --pair');
+      log('NOT PAIRED — no creds.json in session dir. HTTP surface is up; link it in the control panel, or with: node bridge.js --pair');
     }
   });
 }
@@ -732,6 +738,6 @@ if (PAIR_MODE) {
 } else if (paired) {
   scheduleReconnect.scheduleReconnect();
 }
-// Unpaired normal boot: serve HTTP, say `not_set_up` and wait for the
-// operator to run the pairing flow; do not open a socket that would only
+// Unpaired normal boot: serve HTTP, say `not_set_up` and wait for somebody
+// to link it; do not open a socket that would only
 // emit QRs nobody is watching.

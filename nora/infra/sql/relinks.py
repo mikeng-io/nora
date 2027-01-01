@@ -1,5 +1,6 @@
-"""Asking for a platform account to be linked again: the public door records who asks and the key
-of their browser, running Nora carries it out and answers in the same row.
+"""Asking for a platform account to be linked, again or for the first time: the public door
+records who asks and the key of their browser, running Nora carries it out and answers in the same
+row.
 
 The code to scan is here only sealed to that key, while it is shown, and is cleared with it."""
 
@@ -36,6 +37,8 @@ ACCOUNT_RELINK = sa.Table(
     sa.Column("key", sa.Text, nullable=False),
     sa.Column("state", sa.Text, nullable=False, server_default="asked"),
     sa.Column("sealed", sa.Text),
+    # Whether whoever asked may choose the first account. Nora asks again whether there is none.
+    sa.Column("first", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("clock_timestamp()")),
     sa.Column("seen_at", sa.DateTime(timezone=True), nullable=False,
@@ -57,10 +60,12 @@ class Relink:
     key: str
     sealed: str | None
     asked_at: datetime
+    #: It may bring her first account there, as far as whoever asked goes.
+    first: bool = False
 
 
 _C = ACCOUNT_RELINK.c
-_READ = (_C.id, _C.state, _C.key, _C.sealed, _C.asked_at)
+_READ = (_C.id, _C.state, _C.key, _C.sealed, _C.asked_at, _C.first)
 
 
 class SqlRelinks:
@@ -69,23 +74,30 @@ class SqlRelinks:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def ask_relink(self, id_: uuid.UUID, *, person_id: str, key: str) -> Relink | None:
+    async def ask_relink(
+        self, id_: uuid.UUID, *, person_id: str, key: str, first: bool,
+    ) -> Relink | None:
         """Record it once and end every other; None where the id is somebody else's."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(ACCOUNT_RELINK).where(
                 _C.id != id_, _C.state.in_(OPEN_STATES)).values(state="closed", sealed=None))
             await conn.execute(pg_insert(ACCOUNT_RELINK).values(
-                id=id_, person_id=person_id, platform="whatsapp", key=key,
+                id=id_, person_id=person_id, platform="whatsapp", key=key, first=first,
             ).on_conflict_do_nothing(index_elements=[_C.id]))
             row = (await conn.execute(sa.select(*_READ).where(
                 _C.id == id_, _C.person_id == person_id))).one_or_none()
         return None if row is None else Relink(*row)
 
-    async def watch_relink(self, id_: uuid.UUID, *, person_id: str) -> Relink | None:
-        """How it is, for the one who asked; being looked at is what keeps it going."""
+    async def watch_relink(
+        self, id_: uuid.UUID, *, person_id: str, everything: bool,
+    ) -> Relink | None:
+        """How it is, for the one who asked; being looked at is what keeps it going. One of a first
+        account is only there for who holds `everything` still."""
+        theirs = sa.true() if everything else ~_C.first
         async with self._engine.begin() as conn:
             row = (await conn.execute(
-                sa.update(ACCOUNT_RELINK).where(_C.id == id_, _C.person_id == person_id)
+                sa.update(ACCOUNT_RELINK).where(
+                    _C.id == id_, _C.person_id == person_id, theirs)
                 .values(seen_at=sa.func.clock_timestamp()).returning(*_READ))).one_or_none()
         return None if row is None else Relink(*row)
 

@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from types import MappingProxyType
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -93,6 +94,11 @@ class ConnectionFacts:
     given: Given | None = None
     attempt: Attempt | None = None
 
+    @property
+    def had_account(self) -> bool:
+        """Whether an account is or was there, which only that one takes the place of."""
+        return self.at_host or self.account_key is not None
+
 
 #: Who asked, as the person they are now.
 _BY = sa.func.coalesce(sa.select(MANAGED_ALIAS.c.person_id).where(
@@ -149,8 +155,7 @@ class SqlConnections(_Asked):
             rows = (await conn.execute(sa.select(
                 CONNECTION, _O.created_at.label("changed_at"),
             ).join(MANAGED_OPERATION, _O.operation_id == _N.operation_id))).all()
-            hosts = {row.service: row.account_name
-                     for row in await conn.execute(sa.select(HOST_CONNECTION))}
+            hosts = (await conn.execute(sa.select(HOST_CONNECTION))).all()
             given = await _in_use(conn)
             open_ = {a.service: a for a in map(_attempt, await conn.execute(
                 sa.select(*_READ).where(_open(), _O.kind == GIVE).order_by(_O.created_at.desc())))}
@@ -158,10 +163,14 @@ class SqlConnections(_Asked):
             row.account_key, row.account_name, row.wanted == "paused", row.operation_id,
             row.changed_at, given=given.get(row.service), attempt=open_.get(row.service),
         ) for row in rows}
-        for service, name in hosts.items():
-            kept = found.get(service, ConnectionFacts())
-            found[service] = ConnectionFacts(
-                kept.account_key, name, revision=kept.revision, at_host=True)
+        for host in hosts:
+            kept = found.get(host.service, ConnectionFacts())
+            key = kept.account_key or host.account_key
+            found[host.service] = ConnectionFacts(
+                key, host.account_name, revision=kept.revision, changed_at=host.linked_at,
+                at_host=True,
+            ) if host.here else replace(
+                kept, account_key=key, account_name=kept.account_name or host.account_name)
         return found
 
     async def ask_connection(
@@ -237,15 +246,39 @@ class ConnectionDesk(_Asked):
         super().__init__(engine)
         self._custody = custody
 
-    async def say_at_host(self, kept: Mapping[str, str | None]) -> None:
-        """Which services the host's files hold a credential for, with the account's name."""
+    async def say_at_host(
+        self, kept: Mapping[str, str | None],
+        linked: Mapping[str, OutsideAccount] = MappingProxyType({}),
+    ) -> None:
+        """Which services the host's files hold a credential for, with the account's name. Of those
+        `linked` by a phone the account stays known once it is not there any more."""
         async with self._engine.begin() as conn:
-            await conn.execute(sa.delete(HOST_CONNECTION).where(_H.service.not_in(list(kept))))
+            gone = _H.service.not_in(list(kept))
+            await conn.execute(sa.delete(HOST_CONNECTION).where(gone, _H.account_key.is_(None)))
+            await conn.execute(sa.update(HOST_CONNECTION).where(gone, _H.here).values(here=False))
             for service, name in kept.items():
+                if service in linked:
+                    await _say_linked(conn, service, linked[service])
+                    continue
+                # While it is signed out nobody says which it is, and then it is the one it was.
                 add = pg_insert(HOST_CONNECTION).values(service=service, account_name=name)
+                known = _H.account_key.is_not(None)
+                now = sa.case((known, _H.account_name), else_=name)
                 await conn.execute(add.on_conflict_do_update(
-                    index_elements=[_H.service], set_={"account_name": name},
-                    where=_H.account_name.is_distinct_from(name)))
+                    index_elements=[_H.service], set_={"here": True, "account_name": now},
+                    where=sa.or_(~_H.here, _H.account_name.is_distinct_from(now))))
+
+    async def say_linked(self, service: str, account: OutsideAccount) -> None:
+        """Which account a phone has linked, as the platform says."""
+        async with self._engine.begin() as conn:
+            await _say_linked(conn, service, account)
+
+    async def has_account(self, service: str) -> bool:
+        """Whether one is or was there, so that none is linked as the first."""
+        async with self._engine.connect() as conn:
+            return bool(await conn.scalar(sa.select(sa.or_(
+                sa.exists().where(_H.service == service),
+                sa.exists().where(_N.service == service, _N.account_key.is_not(None))))))
 
     async def open_attempts(self) -> list[Attempt]:
         """What was asked and not carried out, the oldest first."""
@@ -380,6 +413,18 @@ class ConnectionDesk(_Asked):
                 service, name, version=attempt.id, by=_MAIN,
                 turned_away=reason == "turned_away", within=conn)
         await _end(conn, attempt, "rejected", reason)
+
+
+async def _say_linked(conn: AsyncConnection, service: str, account: OutsideAccount) -> None:
+    add = pg_insert(HOST_CONNECTION).values(
+        service=service, account_key=account.key, account_name=account.name,
+        linked_at=sa.func.now())
+    other = _H.account_key.is_distinct_from(account.key)
+    await conn.execute(add.on_conflict_do_update(
+        index_elements=[_H.service], set_={
+            "here": True, "account_key": account.key, "account_name": account.name,
+            "linked_at": sa.case((other, sa.func.now()), else_=_H.linked_at)},
+        where=sa.or_(other, ~_H.here, _H.account_name.is_distinct_from(account.name))))
 
 
 def _active(service: str, name: str | None = None) -> sa.Select[Any]:
