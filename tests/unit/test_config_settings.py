@@ -43,6 +43,8 @@ def test_every_declaration_takes_its_type_and_default_from_the_config_model():
     assert {name: (one.kind, one.default) for name, one in SETTINGS.items()} == {
         "llm.provider": ("text", ""), "llm.model": ("text", None),
         "llm.reasoning_effort": ("text", "low"),
+        **{f"model_routes.{purpose}.{part}": ("text", "") for part in ("provider", "model")
+           for purpose in ("lesson_check", "judge", "dreamer", "vision")},
         "cognition.timezone": ("text", "Asia/Hong_Kong"),
         "cognition.quiet_seconds": ("number", 1800.0),
         "heartbeat.enabled": ("flag", False), "search.enabled": ("flag", False),
@@ -252,7 +254,7 @@ def test_each_rule_told_in_our_words_is_one_that_the_code_still_has():
     root = Path(config_settings.__file__).parents[1]
     source = "".join(path.read_text("utf-8") for path in (
         *(p for p in sorted((root / "config").glob("*.py")) if p.name != "settings_words.py"),
-        root / "agent/bedrock_models.py",
+        root / "agent/bedrock_models.py", root / "app/composition_lesson_check.py",
     ))
     for _, told in RULES:
         assert set(told) == set(get_args(Language)) and all(told.values())

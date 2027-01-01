@@ -22,6 +22,7 @@ from nora.app.startup import StartupError
 from nora.config import ConfigError, RouteConfig, load
 from nora.config.custody import CustodyConfig
 from nora.config.models import ModelRoute, ProviderConfig
+from nora.config.provider_catalog import CATALOG
 from nora.config.search import SearchConfig
 from nora.domain.connections import NoOutsideKeyError
 from nora.domain.credentials import SecretValue
@@ -101,6 +102,8 @@ def _cfg(example_config: Any, url: str, tmp_path: Path, **more: Any) -> Any:
         **more})
 
 
+#: What the release knows by itself, beside those of the file.
+KNOWN = [f"models.{name}" for name in CATALOG]
 SERVICES = ("models.big", "models.small", "tavily", "exa", "google_maps")
 
 
@@ -111,7 +114,7 @@ async def test_a_key_is_tried_by_a_real_call_and_a_wrong_one_is_turned_away(
 ) -> None:
     there, url = service
     cfg = _cfg(example_config, url, tmp_path)
-    assert {s.id for s in known_services(cfg) if s.connects} == set(SERVICES)
+    assert {s.id for s in known_services(cfg) if s.connects} == {*SERVICES, *KNOWN}
     trial = trials(cfg)[which]
     with caplog.at_level(logging.DEBUG):
         assert ((await trial(SecretValue(GOOD))).end, (await trial(SecretValue(BAD))).end) == (
@@ -156,7 +159,7 @@ async def test_a_provider_nothing_is_sent_to_yet_is_listed_and_its_key_is_tried(
     there, url = service
     there.lists_freely = lists_freely
     cfg = _cfg(example_config, url, tmp_path, model_routes={})
-    [big, small] = [s for s in known_services(cfg) if s.use == "models"]
+    big, small, *_ = [s for s in known_services(cfg) if s.use == "models"]
     assert (big.id, big.enabled, big.connects) == ("models.big", True, True)
     assert (small.id, small.enabled, small.connects) == ("models.small", False, True)
 
@@ -196,7 +199,7 @@ def test_while_no_provider_is_chosen_nothing_without_a_name_is_listed(
     cfg = override_config(cfg, {"llm": cfg.llm.model_copy(update={
         "provider": "", "model": "", "base_url": ""})})
     assert [s.id for s in known_services(cfg) if s.use == "models"] == [
-        "models.big", "models.small"]
+        "models.big", "models.small", *KNOWN]
 
 
 async def test_a_service_nobody_answers_at_is_no_answer(

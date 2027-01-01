@@ -6,7 +6,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import ConfigDict, Field, ValidationInfo, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from nora.agent import no_model as nowhere
 from nora.config.api import ApiConfig, CardsConfig, check_cards, check_notices
@@ -35,6 +43,7 @@ from nora.config.models import (
     ProviderConfig,
     check_models_together,
     check_named_media_providers,
+    with_judge,
 )
 from nora.config.obs import (
     AnalyticsConfig,
@@ -54,6 +63,7 @@ from nora.config.plugins import (
     check_geocoder,
     lift_plugin_aliases,
 )
+from nora.config.provider_catalog import offered, with_catalog
 from nora.config.runtime import (
     AgentConfig,
     ComputeConfig,
@@ -88,6 +98,37 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
 
+    _offered: dict[str, ProviderConfig] = PrivateAttr(default_factory=dict)
+    #: What the file says of the settings that hold from there until they are stored.
+    _still_in_file: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _catalogue(cls, data: Any, handler: ModelWrapValidatorHandler[Config]) -> Config:
+        if not isinstance(data, Mapping):
+            return handler(data)
+        # By the file's own tables: the main provider's address takes the place of `[llm]`'s later.
+        known = offered(data)
+        made = handler(with_catalog(data, known))
+        made._offered = known
+        return made
+
+    @field_validator("model_routes")
+    @classmethod
+    def _the_judge_checks_lessons(cls, routes: dict[str, ModelRoute]) -> dict[str, ModelRoute]:
+        return with_judge(routes)
+
+    @property
+    def known_providers(self) -> dict[str, ProviderConfig]:
+        """Every provider that can be chosen: those of `providers`, which her jobs or the file
+        name, and then the rest of what the release offers here."""
+        return {**self.providers, **{
+            name: preset for name, preset in self._offered.items() if name not in self.providers}}
+
+    @property
+    def still_in_file(self) -> Mapping[str, Any]:
+        return self._still_in_file
+
     @property
     def active_plugins(self) -> tuple[Any, ...]:
         """The enabled plugins with their settings, read from this copy's `[plugins]`."""
@@ -107,11 +148,17 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         values = self.credentials
         return [values[name] for name in names if values.get(name)]
 
+    def model_name(self, purpose: str, model: str = "") -> str:
+        """The model a job is done by. `model` is its own, for where its route names none."""
+        route = self.model_routes.get(purpose, ModelRoute())
+        at_main = (route.provider or self.llm.provider) == self.llm.provider
+        return route.model or (model if at_main else "") or self.llm.model
+
     def endpoint(self, purpose: str, model: str = "") -> tuple[str, OutsideKey, str]:
         route = self.model_routes.get(purpose, ModelRoute())
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
-        selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
+        selected = self.model_name(purpose, model)
         if not self.llm.model and not (route.provider and selected):
             return nowhere.ADDRESS, nowhere.KEY, selected
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
@@ -121,7 +168,7 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     @model_validator(mode="after")
     def _the_routes_are_known(self) -> Config:
         purposes = {"tag", "proactive", "summons", "browse", "vision",
-                    "speech_format", "reaction", "standing", "lesson_check",
+                    "speech_format", "reaction", "standing", "judge", "lesson_check",
                     "dreamer", "subagent", "eval_judge"}
         for purpose, route in self.model_routes.items():
             if purpose not in purposes:
@@ -318,9 +365,9 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         """Require a distinct model so the lesson writer cannot judge itself."""
         if settings_unread(info):
             return self
-        # Compared by configured name: two aliases for one model are not caught.
-        judge = self.judge.model or self.llm.model
-        if self.lessons.enabled and judge == self.dreamer_model():
+        # Compared by whole name: two aliases for one model are not caught.
+        judge = self.model_name("lesson_check", self.judge.model)
+        if self.lessons.enabled and judge == self.model_name("dreamer", self.dreamer_model()):
             raise ValueError(
                 f"[judge] model resolves to {judge!r}, the Dreamer's own model: "
                 "the doctrine check must be a model other than the one writing lessons"
