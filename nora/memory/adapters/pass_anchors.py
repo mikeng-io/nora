@@ -16,11 +16,12 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, room_key, split_room
-from nora.memory.adapters.matters import MATTERS_SHOWN, OpenMatter, open_matters
+from nora.memory.adapters.matters import MATTERS_SHOWN, OpenMatter, matter_of, open_matters
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
-from nora.memory.adapters.query_engine_places import home_work_place_ids
-from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
+from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_places import PREFETCH_PER_KIND, home_work_places
+from nora.memory.adapters.query_engine_ranges import preceding_gatherings, preceding_verdicts
 from nora.memory.adapters.query_engine_refusals import latest_revisions, refused_for_good
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -528,33 +529,32 @@ class _AnchorQueries:
     async def places(
         self, people: tuple[str, ...], bounds: RetrievalBounds,
     ) -> tuple[GraphRow, ...]:
-        async with asyncio.timeout_at(self._read._deadline):
-            keys = await home_work_place_ids(
-                self._read._conn, self._scope.unit, people, bounds.since, bounds.until,
-                self._read._time.event_ceiling,
-            )
-        return _live(await self._read.open_rows(keys))
+        found = await find(self._read, home_work_places(
+            self._read, people, bounds.since, bounds.until), PREFETCH_PER_KIND)
+        whole(found)
+        return await self._open_found(tuple(
+            row for group in sorted({one.group for one in found.asked})
+            for row in found.of(group, PREFETCH_PER_KIND)))
 
     async def gathering(
         self, triggers: tuple[tuple[str, int], ...], time: GraphReadTime,
     ) -> tuple[GraphRow, ...]:
-        async with asyncio.timeout_at(self._read._deadline):
-            keys = await preceding_gathering_ids(
-                self._read._conn, self._scope.unit, triggers, _ANCHOR_BUDGET.candidates,
-            )
-        rows = _live(await self._read.open_rows(keys))
-        return tuple(row for row in rows if time.admits_seed(row.event_time))
+        """Up to three episodes per family, person and event time."""
+        found = await find(self._read, preceding_gatherings(self._read, triggers), 2)
+        return tuple(row for row in await self._open_found(whole(found))
+                     if time.admits_seed(row.event_time))
+
+    async def _open_found(self, rows: tuple[GraphRow, ...]) -> tuple[GraphRow, ...]:
+        return _live(await self._read.open_rows(tuple(dict.fromkeys(
+            row.graph_id for row in rows))[:_ANCHOR_BUDGET.candidates]))
 
     async def _earlier_verdicts(self, claimed: tuple[str, ...]) -> tuple[str, ...]:
         admitted = _records(await self._read.open_rows(claimed, projection="structure"))
-        keys = await preceding_verdict_ids(
-            self._read._conn,
-            self._scope.unit,
-            tuple(row.graph_id for row in admitted if row.source == "intention_verdict"),
-            _ANCHOR_BUDGET.candidates,
-        )
-        earlier = _records(await self._read.open_rows(keys, projection="structure"))
-        return tuple(row.graph_id for row in earlier)
+        seeds = tuple(row.graph_id for row in admitted if row.source == "intention_verdict")
+        if not seeds:
+            return ()
+        earlier = whole(await find(self._read, preceding_verdicts(self._scope.unit, seeds), 9))
+        return tuple(dict.fromkeys(row.graph_id for row in earlier))[:_ANCHOR_BUDGET.candidates]
 
     async def _touched_intentions(self, refs: tuple[str, ...]) -> tuple[frozenset[str], bool]:
         # A full batch can have more links than one read holds: it is read in halves, never
@@ -593,10 +593,10 @@ class _AnchorQueries:
         return pointers
 
     async def _matters(self) -> tuple[OpenMatter, ...]:
-        held = await open_matters(
-            self._read._conn, self._scope.unit, self._read._time.clock, _ANCHOR_BUDGET.candidates)
-        shown = await self._read._read_structure(tuple(matter.id for matter in held))
-        return tuple(matter for matter in held if matter.id in shown)[:MATTERS_SHOWN + 1]
+        found = await find(
+            self._read, open_matters(self._scope.unit, self._read._time.clock), MATTERS_SHOWN)
+        whole(found)
+        return tuple(map(matter_of, found.asked))
 
     async def pass_keys(
         self,

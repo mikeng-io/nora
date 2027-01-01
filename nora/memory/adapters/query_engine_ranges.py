@@ -4,7 +4,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
 from itertools import groupby
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.audience import NOTICE_AUDIENCES
 from nora.domain.first_account import PrivateChat
 from nora.domain.time_text import ZONE
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     CLAIM_SUPPORT,
@@ -34,7 +33,6 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_time_schema import row_time
-from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     MESSAGES,
     METADATA,
@@ -44,11 +42,19 @@ from nora.infra.sql.schema import (
     ROLLUP_OUTING,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.query_engine_readable import (
+    of_rooms,
+    of_table,
+    readable,
+)
 from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.exchanges import EXCHANGE_GAP_MS
 from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_session import SqlGraphRead
 
 
 def _about_items(
@@ -177,12 +183,12 @@ async def delivery_keys(
     return tuple((key, act_id, proof) for key, act_id, proof in await conn.execute(statement))
 
 
-def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Select[Any]:
+def standing_candidates(read: "SqlGraphRead", rooms: tuple[str, ...]) -> sa.Select[Any]:
     c = INTENTION.c
-    return sa.select(c.id).where(
-        c.unit == unit, c.state == "open",
-        (c.origin_room.is_(None) | c.origin_room.in_(rooms)),
-    ).order_by(c.id).limit(cap)
+    return sa.select(c.id, of_table(INTENTION)).where(
+        *readable(INTENTION, read.unit, read._clearance), c.state == "open",
+        of_rooms(INTENTION, rooms, roomless=True),
+    ).order_by(c.id)
 
 
 #: Later than any time something was said.
@@ -401,109 +407,76 @@ async def change_askers(
     return {str(intention): str(person) for intention, person in rows}
 
 
-async def settled_candidates(
-    conn: AsyncConnection, unit: str, rooms: tuple[str, ...], at: datetime, cap: int,
-    *, after: tuple[str, datetime] | None,
-) -> tuple[tuple[str, datetime], ...]:
+def _at(read: "SqlGraphRead") -> datetime:
+    return read._time.event_ceiling or read._time.system_at or read._time.clock
+
+
+def _here(table: sa.Table, read: "SqlGraphRead") -> tuple[sa.ColumnElement[bool], ...]:
+    """What these readers may be shown of this place, or of the unit when it is thought over."""
+    audience = read._audience
+    return (*readable(table, read.unit, read._clearance), *(
+        () if audience is None or audience.scope.whole_unit
+        else (of_rooms(table, audience.aliases, roomless=True),)))
+
+
+def settled_candidates(read: "SqlGraphRead") -> sa.Select[Any]:
+    """The plans that are settled, the last one first."""
     c = INTENTION.c
-    statement = sa.select(c.id, c.ended_at).where(
-        c.unit == unit, c.state == "ended", c.ended_at <= at,
-        c.origin_room.is_(None) | c.origin_room.in_(rooms),
-    )
-    if after is not None:
-        key, ended_at = after
-        statement = statement.where(
-            (c.ended_at < ended_at) | ((c.ended_at == ended_at) & (c.id > key)),
-        )
-    return tuple(
-        (key, ended_at) for key, ended_at in await conn.execute(
-            statement.order_by(c.ended_at.desc(), c.id).limit(cap),
-        )
-    )
+    return sa.select(c.id, of_table(INTENTION)).where(
+        *_here(INTENTION, read), c.state == "ended", c.ended_at <= _at(read),
+    ).order_by(c.ended_at.desc(), c.id)
 
 
-async def deed_candidates(
-    conn: AsyncConnection, unit: str, rooms: tuple[str, ...], whole_unit: bool,
-    at: datetime, cap: int, *, after: tuple[str, datetime] | None,
-) -> tuple[tuple[str, datetime], ...]:
-    if not whole_unit and not rooms:
-        return ()
+def deed_candidates(read: "SqlGraphRead") -> sa.Select[Any]:
+    """What Nora did, the newest first; of a place, what was done in it."""
     d = GRAPH_DEED.c
-    room_filter = (
-        (d.origin_room.is_(None) | d.origin_room.in_(rooms))
-        if whole_unit else d.origin_room.in_(rooms)
-    )
-    statement = sa.select(d.graph_id, d.asserted_at).where(
-        d.unit == unit, d.state == "live", d.asserted_at <= at, room_filter,
-    )
-    if after is not None:
-        key, asserted_at = after
-        statement = statement.where(
-            (d.asserted_at < asserted_at) | ((d.asserted_at == asserted_at) & (d.graph_id > key)),
-        )
-    return tuple(
-        (key, asserted_at) for key, asserted_at in await conn.execute(
-            statement.order_by(d.asserted_at.desc(), d.graph_id).limit(cap),
-        )
-    )
+    roomless = read._audience is not None and read._audience.scope.whole_unit
+    return sa.select(d.graph_id, of_table(GRAPH_DEED)).where(
+        *_here(GRAPH_DEED, read), d.state == "live", d.asserted_at <= _at(read),
+        sa.true() if roomless else d.origin_room.is_not(None),
+    ).order_by(d.asserted_at.desc(), d.graph_id)
 
 
-async def preceding_verdict_ids(
-    conn: AsyncConnection, unit: str, claimed: tuple[str, ...], cap: int,
-) -> tuple[str, ...]:
-    if not claimed:
-        return ()
-    seed = INTENTION_VERDICT.c
-    candidate = INTENTION_VERDICT.alias("preceding_verdict").c
-    previous = sa.select(candidate.graph_id).where(
-        candidate.unit == unit,
-        candidate.ended_at < seed.ended_at,
-        *(candidate[key].is_not_distinct_from(seed[key])
-          for key in ("form", "owed_to", "condition_form")),
-    ).order_by(candidate.ended_at.desc(), candidate.graph_id).limit(10).correlate(
-        INTENTION_VERDICT,
-    ).lateral()
-    statement = sa.select(previous.c.graph_id).select_from(
-        INTENTION_VERDICT.join(previous, sa.true()),
-    ).where(seed.unit == unit, seed.graph_id.in_(claimed)).limit(cap)
-    return tuple(await conn.scalars(statement))
+def preceding_verdicts(unit: str, claimed: tuple[str, ...]) -> sa.Select[Any]:
+    """For each of these verdicts the earlier ones of its form, the newest first."""
+    seed, before = INTENTION_VERDICT.c, INTENTION_VERDICT.alias("preceding_verdict")
+    return sa.select(before.c.graph_id, seed.graph_id.label("group")).select_from(
+        INTENTION_VERDICT.join(before, sa.and_(
+            before.c.unit == seed.unit, before.c.ended_at < seed.ended_at,
+            *(before.c[key].is_not_distinct_from(seed[key])
+              for key in ("form", "owed_to", "condition_form")))),
+    ).where(seed.unit == unit, seed.graph_id.in_(claimed)).order_by(
+        before.c.ended_at.desc(), before.c.graph_id)
 
 
-async def preceding_gathering_ids(
-    conn: AsyncConnection, unit: str, triggers: tuple[tuple[str, int], ...], cap: int,
-) -> tuple[str, ...]:
-    """Up to three episodes per family, person and event time, in the current build."""
-    if not triggers:
-        return ()
+def preceding_gatherings(
+    read: "SqlGraphRead", triggers: tuple[tuple[str, int], ...],
+) -> sa.Select[Any]:
+    """The episodes of each person before each event, the newest first of every family."""
     targets = sa.values(
         sa.column("person", sa.Text), sa.column("at_ms", sa.BigInteger),
         name="gathering_triggers",
     ).data(triggers)
-    stay, trip = PRESENCE_STAYS.c, PRESENCE_TRIPS.c
-    colocation, outing = ROLLUP_COLOCATION.c, ROLLUP_OUTING.c
     paths = []
-    for family, (table, started, member) in enumerate((
-        (PRESENCE_STAYS, stay.started_ts, stay.subject_id == targets.c.person),
-        (PRESENCE_TRIPS, trip.started_ts, trip.subject_id == targets.c.person),
-        (ROLLUP_COLOCATION, colocation.valid_from_ms,
-         targets.c.person == sa.any_(colocation.persons)),
-        (ROLLUP_OUTING, outing.valid_from_ms, targets.c.person == sa.any_(outing.persons)),
-    )):
+    for family, (table, started, member) in enumerate(
+        (table, table.c.started_ts, table.c.subject_id == targets.c.person)
+        if table in (PRESENCE_STAYS, PRESENCE_TRIPS) else
+        (table, table.c.valid_from_ms, targets.c.person == sa.any_(table.c.persons))
+        for table in (PRESENCE_STAYS, PRESENCE_TRIPS, ROLLUP_COLOCATION, ROLLUP_OUTING)
+    ):
         row = table.c
         nearest = sa.select(row.graph_id, started.label("started")).where(
-            row.unit == unit, row.build_id == current_build_id(), row.state == "live",
+            *readable(table, read.unit, read._clearance), row.state == "live",
             row.graph_id.is_not(None), started <= targets.c.at_ms, member,
-            visible_to_reads(table), graph_visible(table), ~aggregate_unavailable(table),
-        ).order_by(started.desc(), row.graph_id).limit(3).correlate(targets).lateral()
-        paths.append(
-            sa.select(nearest.c.graph_id, nearest.c.started, sa.literal(family).label("family"))
-            .select_from(targets.join(nearest, sa.true()))
-        )
-    candidates = sa.union(*paths).subquery()
-    statement = sa.select(candidates.c.graph_id).order_by(
-        candidates.c.started.desc(), candidates.c.family, candidates.c.graph_id,
-    ).limit(cap)
-    return tuple(await conn.scalars(statement))
+        ).order_by(started.desc(), row.graph_id).limit(NEAREST).correlate(targets).lateral()
+        paths.append(sa.select(
+            nearest.c.graph_id, sa.func.concat_ws(
+                " ", targets.c.person, targets.c.at_ms, family).label("group"),
+            nearest.c.started, sa.literal(family).label("family"),
+        ).select_from(targets.join(nearest, sa.true())))
+    found = sa.union_all(*paths).subquery().c
+    return sa.select(found.graph_id, found.group).order_by(
+        found.started.desc(), found.family, found.graph_id)
 
 
 #: Tables whose rows go with their message: a picture, an edit, a reaction, a removal.
@@ -542,6 +515,8 @@ async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -
 #: The words of a plan that are told, the newest; the lines that are told after each; how long
 #: after a word they may come; and how far a message's own time may lie from its act's.
 _WORDS, _LINES, _LATER, _BESIDE = 3, 4, timedelta(days=1), timedelta(minutes=10)
+#: How many episodes before an event are looked at for the few that may be told.
+NEAREST = 32
 #: How long a stretch of talk may pause.
 PAUSE = timedelta(milliseconds=EXCHANGE_GAP_MS)
 

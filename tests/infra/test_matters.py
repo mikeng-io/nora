@@ -40,7 +40,8 @@ async def _hanging(scenario) -> set[tuple[str, str]]:
 
 async def _named(scenario) -> list[str]:
     async with scenario.engine.connect() as conn:
-        return [one.id for one in await open_matters(conn, UNIT, AT + timedelta(hours=1), 50)]
+        return [one.id for one in await conn.execute(
+            open_matters(UNIT, AT + timedelta(hours=1)))]
 
 
 async def test_a_second_plan_for_the_same_day_and_people_is_refused_with_the_one_held(scenario):

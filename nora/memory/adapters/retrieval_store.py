@@ -1,11 +1,11 @@
 """Audience retrieval operations composed on one graph-engine snapshot."""
 
-import asyncio
-from collections.abc import AsyncIterator, Awaitable, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from time import monotonic
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,7 +15,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
-from nora.memory.adapters.query_engine_find import whole
+from nora.memory.adapters.query_engine_find import find, whole
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
     claim_seeds,
@@ -196,62 +196,22 @@ class _EngineRetrieval:
             return (), str(exc)
 
     async def recent_settled(self) -> Candidates:
-        read = self._read
-        audience = read._audience
-        if audience is None:
-            return Candidates(reasons=("reading_room_unavailable",))
-        scope = audience.scope
-        rooms = scope.search_rooms if scope.whole_unit else audience.aliases
-        origins = tuple(sorted(rooms or ()))
-        cap = read._budget.candidates
-        at = read._time.event_ceiling or read._time.system_at or read._time.clock
-        after = None
-        settled: list[str] = []
-        try:
-            async with asyncio.timeout_at(read._deadline):
-                while len(settled) < SETTLED_LIMIT:
-                    page = await settled_candidates(
-                        read._conn, read.unit, origins, at, cap, after=after,
-                    )
-                    keys = tuple(key for key, _ in page)
-                    admitted = read._structural_rows(await read._read_structure(keys))
-                    settled.extend(key for key in keys
-                                   if key in admitted and admitted[key].state == "ended")
-                    if len(page) < cap:
-                        break
-                    after = page[-1]
-        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(reasons=(SETTLED_UNREAD,))
-        return Candidates(tuple(settled[:SETTLED_LIMIT]))
+        return await self._newest(
+            settled_candidates, SETTLED_LIMIT, lambda row: row.state == "ended", SETTLED_UNREAD)
 
     async def recent_deeds(self) -> Candidates:
-        read = self._read
-        audience = read._audience
-        if audience is None:
+        return await self._newest(
+            deed_candidates, DEED_LIMIT, lambda row: row.state == "live", DEEDS_UNREAD)
+
+    async def _newest(
+        self, listed: Callable[[SqlGraphRead], sa.Select[Any]], places: int,
+        keep: Callable[[GraphRow], bool], unread: str,
+    ) -> Candidates:
+        if self._read._audience is None:
             return Candidates(reasons=("reading_room_unavailable",))
-        scope = audience.scope
-        rooms = scope.search_rooms if scope.whole_unit else audience.aliases
-        origins = tuple(sorted(rooms or ()))
-        cap = read._budget.candidates
-        at = read._time.event_ceiling or read._time.system_at or read._time.clock
-        after = None
-        deeds: list[str] = []
-        try:
-            async with asyncio.timeout_at(read._deadline):
-                while len(deeds) < DEED_LIMIT:
-                    page = await deed_candidates(
-                        read._conn, read.unit, origins, scope.whole_unit, at, cap, after=after,
-                    )
-                    keys = tuple(key for key, _ in page)
-                    admitted = read._structural_rows(await read._read_structure(keys))
-                    deeds.extend(key for key in keys
-                                 if key in admitted and admitted[key].state == "live")
-                    if len(page) < cap:
-                        break
-                    after = page[-1]
-        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(reasons=(DEEDS_UNREAD,))
-        return Candidates(tuple(deeds[:DEED_LIMIT]))
+        found = await find(self._read, listed(self._read), places, keep=keep)
+        return Candidates(reasons=(unread,)) if found.status == "unavailable" else (
+            Candidates(tuple(row.graph_id for row in found.values[:places])))
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
         try:

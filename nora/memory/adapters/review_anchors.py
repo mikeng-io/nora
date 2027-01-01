@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine import open_mechanical_graph
+from nora.memory.adapters.query_engine_find import find, whole
 from nora.memory.adapters.query_engine_review import (
-    audience_guess_ids,
+    audience_guesses,
     due_guesses,
-    lesson_evidence_ids,
+    lesson_evidence,
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
@@ -68,17 +69,10 @@ async def review_anchors(
         tuple(sorted(scope.search_rooms or ())) if scope.whole_unit else
         tuple(ref for ref, key in scope.room_keys.items() if key == scope.room)
     )
-    guessed = await audience_guess_ids(
-        read._conn,
-        read.unit,
-        now,
-        room_aliases,
-        data.guesses,
-        include_roomless=scope.whole_unit,
-        cap=read._budget.candidates + 1,
-    )
     cap = read._budget.candidates
-    keys = tuple(dict.fromkeys((*data.lessons, *guessed)))
+    guessed = await find(read, audience_guesses(read, now, room_aliases, data.guesses), None,
+                         within=cap)
+    keys = tuple(dict.fromkeys((*data.lessons, *(row.graph_id for row in whole(guessed)))))
     readback = await read.open_rows(keys[:cap])
     if readback.status == "unavailable":
         raise RetrievalUnavailableError(readback.cause or "review_targets_unavailable")
@@ -104,7 +98,8 @@ async def review_anchors(
         )
     )
     page = chosen[:_DUE_ROWS_PER_RUN]
-    return await _review_page(read, page, priority, now, incomplete=len(keys) > cap)
+    return await _review_page(
+        read, page, priority, now, incomplete=len(keys) > cap or guessed.stop is not None)
 
 
 async def _review_page(
@@ -128,9 +123,8 @@ async def _review_page(
             found = await read.later_items(id_, end, require_subject=True)
             fact_cap = 2
         else:
-            ids = await lesson_evidence_ids(read._conn, read.unit, id_, now)
-            found = await read.open_rows(ids, projection="structure")
             fact_cap = 1 + _LESSON_VERDICT_CAP
+            found = await find(read, lesson_evidence(read, id_, now), fact_cap)
         partial.extend(found.reasons)
         covering = found.values[:fact_cap]
         since = min(since or now, *(row.event_time or now for row in (target, *covering)))

@@ -1,16 +1,23 @@
 """Indexed target discovery for the mechanical review reader."""
 
+from __future__ import annotations
+
 from collections.abc import AsyncIterator
 from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION_VERDICT, LESSON_TALLY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.memory.adapters.query_engine_readable import of_rooms, readable
 from nora.memory.adapters.review_grades import current_grade, lesson_verdict_ids
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.skill_admission import LEARNED_PARTS
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_session import SqlGraphRead
 
 _STATES = ("live", "awaiting_weighing")
 
@@ -105,47 +112,26 @@ async def review_pages(
         yield page
 
 
-async def audience_guess_ids(
-    conn: AsyncConnection,
-    unit: str,
-    now: datetime,
-    aliases: tuple[str, ...],
-    eligible: tuple[str, ...] | None,
-    *,
-    include_roomless: bool,
-    cap: int,
-) -> tuple[str, ...]:
-    c = CLAIM.c
-    room: sa.ColumnElement[bool] = c.origin_room.in_(aliases)
-    if include_roomless:
-        room = room | c.origin_room.is_(None)
-    candidates = due_guesses(unit, now).with_only_columns(c.id).where(room)
-    if eligible is not None:
-        candidates = candidates.where(c.id.in_(eligible))
-    return tuple(await conn.scalars(candidates.order_by(c.id).limit(cap)))
+def audience_guesses(
+    read: SqlGraphRead, now: datetime, aliases: tuple[str, ...], eligible: tuple[str, ...] | None,
+) -> sa.Select[Any]:
+    """The guesses of these rooms that are due, and of none when the unit is thought over."""
+    c, whole_unit = CLAIM.c, read._audience is not None and read._audience.scope.whole_unit
+    found = due_guesses(read.unit, now).with_only_columns(c.id).where(
+        *readable(CLAIM, read.unit, read._clearance),
+        of_rooms(CLAIM, aliases, whole_unit)).order_by(c.id)
+    return found if eligible is None else found.where(c.id.in_(eligible))
 
 
-async def lesson_evidence_ids(
-    conn: AsyncConnection,
-    unit: str,
-    lesson: str,
-    now: datetime,
-) -> tuple[str, ...]:
+def lesson_evidence(read: SqlGraphRead, lesson: str, now: datetime) -> sa.Select[Any]:
+    """How often a lesson held, and then its verdicts, those against it first."""
     t, v = LESSON_TALLY.c, INTENTION_VERDICT.c
-    tally = sa.select(t.graph_id).where(
-        t.unit == unit,
-        t.claim_id == lesson,
-        sa.func.coalesce(t.occurred_at, t.asserted_at) <= now,
-        t.graph_id.is_not(None),
-    )
-    verdicts = (
-        sa.select(v.graph_id)
-        .where(
-            v.unit == unit,
-            v.graph_id.in_(lesson_verdict_ids(unit, lesson)),
-            v.ended_at <= now,
-        )
-        .order_by((v.ending != "leaked"), v.graph_id)
-        .limit(3)
-    )
-    return tuple(await conn.scalars(tally.union_all(verdicts)))
+    found = sa.union_all(
+        sa.select(t.graph_id, sa.literal(0).label("place")).where(
+            *readable(LESSON_TALLY, read.unit, read._clearance), t.claim_id == lesson,
+            sa.func.coalesce(t.occurred_at, t.asserted_at) <= now, t.graph_id.is_not(None)),
+        sa.select(v.graph_id, sa.case((v.ending == "leaked", 1), else_=2)).where(
+            *readable(INTENTION_VERDICT, read.unit, read._clearance),
+            v.graph_id.in_(lesson_verdict_ids(read.unit, lesson)), v.ended_at <= now),
+    ).subquery().c
+    return sa.select(found.graph_id).order_by(found.place, found.graph_id)

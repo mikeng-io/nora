@@ -1,6 +1,5 @@
 """Mark whose home or workplace a selected presence row stands at, inside the read's scope."""
 
-import asyncio
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,19 +7,16 @@ from datetime import datetime
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.presence import haversine_distance_m
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.graph_revocations import graph_visible
-from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES
+from nora.memory.adapters.query_engine_find import find, whole
 from nora.memory.adapters.query_engine_held import place_at
+from nora.memory.adapters.query_engine_readable import readable
 from nora.memory.adapters.query_engine_rows import MARKED_PLACE_KINDS
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import scoped_names
-from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphRow
+from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 #: How far past a place's own radius a stay still stands at it.
@@ -83,13 +79,9 @@ async def _member_places(
     read: SqlGraphRead, stays: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, list[Mapping[str, Any]]]:
     """The home and workplaces of other members each stay stands at, as this read admits them."""
-    async with asyncio.timeout_at(read._deadline):
-        keys = await member_place_ids(
-            read._conn, read.unit, read._time.event_ceiling, read._budget.rows,
-        )
-    opened = await read.open_rows(keys)
-    if opened.status == "unavailable" and opened.cause not in ROW_UNAVAILABLE:
-        raise RetrievalUnavailableError(opened.cause or "place_read_unavailable")
+    # ponytail: at most the read's rows; a unit has a few members with a few each.
+    found = whole(await find(read, home_work_places(read), read._budget.rows))
+    opened = await read.open_rows(tuple(row.graph_id for row in found[:read._budget.rows]))
     places = [
         row.image for row in opened.values
         if row.image is not None and row.state == "live"
@@ -110,48 +102,21 @@ def _near(stay: Mapping[str, Any], place: Mapping[str, Any]) -> bool:
     return distance <= place["radius_m"] + NEAR_PLACE_M
 
 
-async def home_work_place_ids(
-    conn: AsyncConnection, unit: str, people: tuple[str, ...], since: datetime, until: datetime,
-    at: datetime | None,
-) -> tuple[str, ...]:
-    """Each person's most confident home places and workplaces current in the window, as held
-    at the clock `at`, or live."""
+def home_work_places(
+    read: SqlGraphRead, people: tuple[str, ...] | None = None, since: datetime | None = None,
+    until: datetime | None = None,
+) -> sa.Select[Any]:
+    """The home places and workplaces of `people` that were current from `since` to `until`, or all
+    of the unit, as held at the clock, the surest first and by person and kind."""
     place = PRESENCE_DERIVED_PLACES.c
-    joined, held = place_at(PRESENCE_DERIVED_PLACES, at)
-    rank = sa.func.row_number().over(
-        partition_by=(place.subject_id, held["source_kind"]),
-        order_by=(held["place_confidence"].desc(), place.graph_id),
-    )
-    ranked = sa.select(
-        place.graph_id, place.subject_id, held["source_kind"].label("kind"), rank.label("rank"),
+    joined, held = place_at(PRESENCE_DERIVED_PLACES, read._time.event_ceiling)
+    kind = held["source_kind"]
+    statement = sa.select(
+        place.graph_id, *(() if people is None else (
+            sa.func.concat(place.subject_id, " ", kind).label("group"),)),
     ).select_from(joined).where(
-        *_visible_places(unit), place.subject_id.in_(people),
-        held["source_kind"].in_(MARKED_PLACE_KINDS),
-        held["valid_from"] <= until, held["valid_to"] >= since,
-    ).subquery("ranked_places")
-    statement = sa.select(ranked.c.graph_id).where(ranked.c.rank <= PREFETCH_PER_KIND).order_by(
-        ranked.c.subject_id, ranked.c.kind, ranked.c.rank,
-    )
-    return tuple(await conn.scalars(statement))
-
-
-async def member_place_ids(
-    conn: AsyncConnection, unit: str, at: datetime | None, cap: int,
-) -> tuple[str, ...]:
-    """The unit's home and workplaces, as held at the clock `at` or live, most confident first."""
-    # ponytail: at most `cap`, the read's row bound; a unit has a few members with a few each.
-    place = PRESENCE_DERIVED_PLACES.c
-    joined, held = place_at(PRESENCE_DERIVED_PLACES, at)
-    statement = sa.select(place.graph_id).select_from(joined).where(
-        *_visible_places(unit), held["source_kind"].in_(MARKED_PLACE_KINDS),
-    ).order_by(held["place_confidence"].desc(), place.graph_id).limit(cap)
-    return tuple(await conn.scalars(statement))
-
-
-def _visible_places(unit: str) -> tuple[sa.ColumnElement[bool], ...]:
-    place = PRESENCE_DERIVED_PLACES.c
-    return (
-        place.unit == unit, place.build_id == current_build_id(), place.state == "live",
-        place.graph_id.is_not(None), visible_to_reads(PRESENCE_DERIVED_PLACES),
-        graph_visible(PRESENCE_DERIVED_PLACES), ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
-    )
+        *readable(PRESENCE_DERIVED_PLACES, read.unit, read._clearance), place.state == "live",
+        place.graph_id.is_not(None), kind.in_(MARKED_PLACE_KINDS),
+    ).order_by(held["place_confidence"].desc(), place.graph_id)
+    return statement if people is None else statement.where(
+        place.subject_id.in_(people), held["valid_from"] <= until, held["valid_to"] >= since)

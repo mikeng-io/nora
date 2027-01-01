@@ -189,8 +189,8 @@ ENGINE_SQL_OWNERS = (
             "stop_ids",
             "change_askers",
             "newest_room_items",
-            "preceding_verdict_ids",
-            "preceding_gathering_ids",
+            "preceding_verdicts",
+            "preceding_gatherings",
             # Whether a chat that may change hands holds a private word: yes or no alone.
             "private_line_said",
             # What was sent for a settled plan and what followed: ids, times and rooms alone.
@@ -232,14 +232,14 @@ ENGINE_SQL_OWNERS = (
        for name in ("_computed", "_place", "_episodes", "_trip", "_recorded",
                     "SqlPastDays.episodes", "SqlPastDays.readings", "SqlPastDays.trip")}
     | {("nora.memory.adapters.query_engine_places", name)
-       for name in ("member_place_ids", "home_work_place_ids")}
+       for name in ("home_work_places",)}
     | {
         ("nora.memory.adapters.query_engine_review", name)
         for name in (
             "due_guesses",
             "_due_lessons",
-            "lesson_evidence_ids",
-            "audience_guess_ids",
+            "lesson_evidence",
+            "audience_guesses",
         )
     }
     # Learned skills: live heads and their cited rows, on the audience snapshot that scopes them,

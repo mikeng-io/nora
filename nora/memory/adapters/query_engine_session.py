@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from itertools import islice
+from itertools import batched, islice
 from time import monotonic
 from typing import Any, cast
 
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.access import IdentityAccess
 from nora.domain.lineage import RenderRoom
 from nora.infra.sql.activity_schema import EVENT, SESSION
-from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import ENTITY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_clock import (
     _instant,
@@ -28,8 +28,9 @@ from nora.memory.adapters.query_engine_clock import (
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence, newer_items
-from nora.memory.adapters.query_engine_find import find, stands
+from nora.memory.adapters.query_engine_find import Found, find, stands
 from nora.memory.adapters.query_engine_ranges import standing_candidates
+from nora.memory.adapters.query_engine_readable import readable
 from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
@@ -38,13 +39,10 @@ from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
     RowRoute,
-    live_route_statement,
-    live_route_values,
     read_known_live_rows,
     read_live_structure,
     read_routes,
     read_versions,
-    route_params,
 )
 from nora.memory.adapters.query_engine_search import (
     ROOM_KEY_READY,
@@ -159,23 +157,19 @@ class SqlGraphRead:
         if self._closed or not self._asks_about(people):
             raise GraphReadError("activity_scope_unavailable")
         s, e = SESSION.c, EVENT.c
-        keys = sa.union_all(
+        found = await find(self, sa.union_all(
             sa.select(s.graph_id, s.valid_from.label("at")).where(
-                s.unit == self.unit, s.person_id.in_(people), s.valid_from <= end,
-                sa.or_(s.valid_to.is_(None), s.valid_to > start)),
+                *readable(SESSION, self.unit, self._clearance), s.person_id.in_(people),
+                s.valid_from <= end, sa.or_(s.valid_to.is_(None), s.valid_to > start)),
             sa.select(e.graph_id, e.occurred_at).where(
-                e.unit == self.unit, e.person_id.in_(people), e.event == "milestone",
-                e.occurred_at.between(start, end)),
-        ).order_by("at", "graph_id")
-        async with asyncio.timeout_at(self._deadline):
-            ids = await self._conn.stream_scalars(keys)
-            async for batch in ids.partitions(min(self._budget.rows, self._budget.anchors)):
-                page = await self.open_rows(tuple(batch))
-                if not page.whole:
-                    raise GraphReadError("activity_page_unavailable")
-                for row in page.values:
-                    if row.state == "live":
-                        yield row
+                *readable(EVENT, self.unit, self._clearance), e.person_id.in_(people),
+                e.event == "milestone", e.occurred_at.between(start, end)),
+        ).order_by("at", "graph_id"), None, keep=lambda row: row.state == "live")
+        if not found.whole or found.stop:
+            raise GraphReadError("activity_page_unavailable")
+        for page in batched(found.values, self._budget.rows):
+            for row in (await self.open_rows(tuple(one.graph_id for one in page))).values:
+                yield row
 
     async def review_targets(self) -> AsyncIterator[tuple[ReviewTarget, ...]]:
         if self._closed or self._authority != "mechanical":
@@ -480,7 +474,14 @@ class SqlGraphRead:
         ).order_by(e.id.desc()).limit(cap + 1)
         try:
             async with asyncio.timeout_at(self._deadline):
-                ids, admitted, standing = await self._anchor_rows(selected, cap, standing_rooms)
+                if self._time.system_at is None:
+                    ids, routes, versions = await read_known_live_rows(
+                        self._conn, self._unit, "entity", selected)
+                    ids = tuple(reversed(ids))
+                    admitted = await self._admit({key: routes[key] for key in ids[:cap]}, versions)
+                else:
+                    ids = tuple(await self._conn.scalars(selected))
+                    admitted = await self._read_structure(ids[:cap])
                 by_pointer = {
                     row.pointer: row for row in self._structural_rows(admitted).values()
                     if row.pointer is not None
@@ -492,6 +493,12 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=str(exc)), ()
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed"), ()
+        standing = Found("ok") if standing_rooms is None else await find(
+            self, standing_candidates(self, standing_rooms), None, within=cap,
+            keep=lambda row: row.state == "open")
+        if standing.status == "unavailable" or standing.stop:
+            return GraphReadResult(
+                "unavailable", cause=standing.cause or "standing_candidate_bound"), ()
         keys = tuple(
             EntityGraphKey(*row.pointer, row.graph_id)
             for row in current
@@ -502,38 +509,7 @@ class SqlGraphRead:
         result = GraphReadResult(
             "partial" if incomplete else "ok", keys[: self._budget.rows], stop,
             REVISIONS_UNREAD if incomplete else None)
-        return result, standing if result.whole else ()
-
-    async def _anchor_rows(
-        self, selected: sa.Select[Any], cap: int, rooms: tuple[str, ...] | None,
-    ) -> tuple[tuple[str, ...], _Admitted, tuple[str, ...]]:
-        if rooms is None and self._time.system_at is None:
-            ids, routes, versions = await read_known_live_rows(
-                self._conn, self._unit, "entity", selected,
-            )
-            ids = tuple(reversed(ids))
-            return ids, await self._admit({key: routes[key] for key in ids[:cap]}, versions), ()
-        standing = standing_candidates(self._unit, rooms, cap + 1) if rooms is not None else None
-        if standing is not None and self._time.system_at is None:
-            targets = selected.union_all(standing)
-            query = live_route_statement(frozenset({"entity", "intention"}))
-            rows = await self._conn.execute(
-                query.where(REGISTRY.c.id.in_(targets)), route_params(self._unit, self._time))
-            routes, versions = live_route_values(rows)
-            ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
-                               reverse=True))
-            opened = tuple(sorted(k for k, route in routes.items() if route.kind == "intention"))
-            filtered = {key: routes[key] for key in (*ids[:cap], *opened[:cap])}
-            admitted = await self._admit(filtered, versions)
-        else:
-            ids = tuple(await self._conn.scalars(selected))
-            opened = () if standing is None else tuple(await self._conn.scalars(standing))
-            admitted = await self._read_structure((*ids[:cap], *opened[:cap]))
-        if len(opened) > cap:
-            raise GraphReadError("standing_candidate_bound")
-        visible = self._structural_rows(admitted)
-        return ids, admitted, tuple(key for key in opened
-                                    if key in visible and visible[key].state == "open")
+        return result, tuple(row.graph_id for row in standing.values) if result.whole else ()
 
     async def _open(
         self,

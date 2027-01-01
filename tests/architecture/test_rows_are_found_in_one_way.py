@@ -60,24 +60,19 @@ LEFT = {name: why for why, names in {
         query_engine_review._lesson_pages query_engine_review.due_guesses
     """,
     INDEX: """
-        query_engine_search._approximate_vector_ids
+        query_engine_ranges.preceding_gatherings query_engine_search._approximate_vector_ids
         query_engine_search._exact_vector_scope query_engine_search._lexical_key_count
         query_engine_search._merge_room_keys query_engine_search._newest
         query_engine_search._ordered_vector_keys query_engine_search._talks
         query_engine_search._window_candidates query_engine_words._looked_up
     """,
     LATER: """
-        matters.open_matters query_engine_holdings._candidates
-        query_engine_holdings._paths query_engine_holdings._rooms
-        query_engine_holdings.media_shown query_engine_holdings.newest_media
-        query_engine_holdings.open_holding_ids query_engine_places._visible_places
-        query_engine_places.member_place_ids query_engine_ranges._about_items
-        query_engine_ranges.about_items query_engine_ranges.deed_candidates
+        query_engine_holdings._candidates query_engine_holdings._paths
+        query_engine_holdings._rooms query_engine_holdings.media_shown
+        query_engine_holdings.newest_media query_engine_holdings.open_holding_ids
+        query_engine_ranges._about_items query_engine_ranges.about_items
         query_engine_ranges.deed_ids_serving query_engine_ranges.newest_room_items
-        query_engine_ranges.open_anchor_ids query_engine_ranges.preceding_gathering_ids
-        query_engine_ranges.preceding_verdict_ids query_engine_ranges.settled_candidates
-        query_engine_ranges.standing_candidates query_engine_refusals.link_carries
-        query_engine_review.audience_guess_ids query_engine_review.lesson_evidence_ids
+        query_engine_ranges.open_anchor_ids query_engine_refusals.link_carries
         query_engine_sightings.sighted_people query_engine_skills.live_skills
         query_engine_told.note_edge_ids subject_claims._about subject_claims._citations
         subject_claims._guess_grades subject_claims._links subject_claims._shown

@@ -91,8 +91,8 @@ async def test_a_pass_is_told_what_is_due_before_what_has_no_day(world):
     await _note(world, "claim:soon", "Soon", "plan", valid_to=_end(TODAY), asserted_at=NOW)
     await _note(world, "claim:someday", "Some day", "plan", asserted_at=NOW)
     async with world.scenario.engine.connect() as conn:
-        told = [(one.title, one.due) for one in await open_matters(
-            conn, UNIT, NOW, 9)]
+        told = [(one.title, one.due) for one in await conn.execute(
+            open_matters(UNIT, NOW))]
     assert told == [("Soon", None), ("The slip", DAY), ("Some day", None)]
 
 
