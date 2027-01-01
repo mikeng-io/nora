@@ -220,7 +220,13 @@ ENGINE_SQL_OWNERS = (
     # A member's query: what the index and a row's links can tell of the limits of a page, and the
     # rows told as another. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_walk", name)
-       for name in ("_may_be_read", "_searchable", "_links", "_told_as", "_Around.read")}
+       for name in ("_may_be_read", "_searchable", "_ends_given", "_links", "_told_as",
+                    "_Around.read")}
+    # Of what its search may find, the words alone, to be told as a page shows them: none leaves the
+    # read, and a row is only ever found by less. `message_words` is of talks already in the scope.
+    | {("nora.memory.adapters.query_engine_shown", name)
+       for name in ("reading_otherwise", "shown_as_stored", "_read")}
+    | {("nora.memory.adapters.query_engine_told", "message_words")}
     | {("nora.memory.adapters.query_engine_standing", name)
        for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the

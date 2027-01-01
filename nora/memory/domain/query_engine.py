@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -339,6 +339,22 @@ class SkillAccount:
     contradiction: int
 
 
+@dataclass(frozen=True, slots=True)
+class HeldWords:
+    """What the index finds one row by: its text, what a claim is called, the room it was said in,
+    and of a talk, where they were read, the messages its lines are of, None for one unsaid."""
+
+    source: str
+    text: str
+    called: str = ""
+    room: str | None = None
+    said: tuple[str | None, ...] | None = None
+
+
+#: The same words as the reader is shown them, None where there are none.
+ShownWords = Callable[[HeldWords], HeldWords | None]
+
+
 class MemberGraphRead(Protocol):
     """A member-authority read: each row is one the viewer's clearance permits, or absent."""
 
@@ -416,10 +432,12 @@ class MemberGraphRead(Protocol):
 
     async def current_found(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]: ...
 
-    async def by_words(self, words: str, places: int) -> GraphReadResult[GraphRow]: ...
+    async def by_words(
+        self, words: str, places: int, shown: ShownWords,
+    ) -> GraphReadResult[GraphRow]: ...
 
     async def by_meaning(
-        self, words: str, meaning: list[float], places: int,
+        self, words: str, places: int, shown: ShownWords,
     ) -> GraphReadResult[GraphRow]: ...
 
     async def around(
@@ -450,5 +468,5 @@ class GraphQueryEngine(Protocol):
 
     def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = False,
+        outside: bool = False, words: str | None = None,
     ) -> AbstractAsyncContextManager[MemberGraphRead]: ...

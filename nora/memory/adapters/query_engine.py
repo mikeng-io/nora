@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
@@ -32,12 +33,17 @@ from nora.memory.domain.query_engine import (
     ReadAuthority,
 )
 from nora.memory.domain.retrieval import (
+    Meaning,
     QuerySearch,
     ReaderAuthority,
     ReadingRoom,
     RetrievalUnavailableError,
 )
 
+log = logging.getLogger("nora.memory.query_engine")
+
+#: How long a query waits for the meaning of its words before it goes on without.
+_MEANING_SECONDS = 3.0
 _REQUIRED_TABLES = ("registry", "claim", "entity", "edge", "intention")
 _bound_snapshot: ContextVar[tuple[asyncio.Task, AsyncConnection] | None] = ContextVar(
     "graph_read_snapshot", default=None,
@@ -131,27 +137,33 @@ class SqlGraphQueryEngine:
             cause = statement_failure("audience_snapshot", exc, started)
             raise RetrievalUnavailableError(cause) from exc
 
-    async def meaning(self, words: str) -> list[float] | None:
-        """The vector of `words`, none where nothing is found by meaning here. Asked before a read
-        is opened, which holds nothing of the database while it waits for another service."""
-        embedder = self._search.embedder
-        return None if embedder is None else await embedder.embed_query(words)
+    async def _meaning(self, words: str | None) -> Meaning:
+        """The vector of `words`; where it cannot be had in time, words alone find."""
+        if words is None or self._search.embedder is None:
+            return Meaning()
+        try:
+            async with asyncio.timeout(_MEANING_SECONDS):
+                return Meaning(await self._search.embedder.embed_query(words))
+        except Exception as exc:  # noqa: BLE001 — never log the words
+            log.warning("graph query meaning not asked: error=%s", type(exc).__name__)
+            return Meaning(asked=False)
 
     @asynccontextmanager
     async def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = False,
+        outside: bool = False, words: str | None = None,
     ) -> AsyncIterator[SqlMemberRead]:
         """A read for one signed-in person; its authority is asked here, never passed in, and
         `outside` only narrows it to what may leave Nora. Its time begins with its turn, so waiting
-        for the person's other reads costs it none."""
+        for the person's other reads costs it none. `words` are what it will search for."""
         turn = nullcontext() if self._turns is None else self._turns.of(viewer)
-        async with turn, self._open_member(unit, viewer, time, budget, outside) as read:
+        async with turn, self._open_member(unit, viewer, time, budget, outside, words) as read:
             yield read
 
     @asynccontextmanager
     async def _open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, outside: bool,
+        words: str | None,
     ) -> AsyncIterator[SqlMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")
@@ -161,10 +173,15 @@ class SqlGraphQueryEngine:
                 scope, snapshot = await member_scope(
                     self._viewer_access, self._access, unit, viewer, outside=outside,
                 )
+            # Only for a unit the person is in, in their turn, and before the read holds anything
+            # of the database; the wait for another service is none of the read's own time.
+            since = asyncio.get_running_loop().time()
+            meaning = await self._meaning(words if unit in snapshot.units else None)
+            deadline += asyncio.get_running_loop().time() - since
             async with _read_snapshot(self._engine) as conn:
                 session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
-                    self._search,
+                    self._search, meaning,
                 )
                 try:
                     yield session

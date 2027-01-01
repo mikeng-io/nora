@@ -9,7 +9,7 @@ counted, so a page tells nothing of what it withholds (cognition/retrieval.md «
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +17,14 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH
 
 from nora.domain.lineage import PLAY, PRESENCE
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_SEARCH,
+    INTENTION,
+    REGISTRY,
+)
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_matches import exchange_rows, ranked_matches
@@ -32,6 +39,7 @@ from nora.memory.domain.query_engine import (
     GraphRow,
     GraphStep,
     GraphStop,
+    ShownWords,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalUnavailableError
 
@@ -41,7 +49,7 @@ if TYPE_CHECKING:
 #: How many links of one row are examined: first as many as a row mostly has, then, where those
 #: led to too little, up to as many as the lines of a list are looked for among.
 LINKS_EXAMINED = (64, 960)
-_SEARCHED = frozenset({"claim", "intention", "entity", *FORMS})
+_GIVEN = frozenset({"claim", "intention", "entity", *FORMS})
 #: A source that is from no room of `$rooms`, or of a kind in `$kinds`, wherever a lineage holds it.
 _CLOSED_SOURCE = (
     'strict $.** ? (@.type() == "array" && @[0].type() == "string" && ('
@@ -73,13 +81,16 @@ def _closed_source(session: _MemberSession, lineage: Any) -> sa.ColumnElement[bo
 
 def _searchable(session: _MemberSession) -> tuple[sa.ColumnElement[bool], ...]:
     """What the index itself can tell of the limits of a page, and of what may leave Nora."""
-    s, c = GRAPH_SEARCH.c, CLAIM.c
+    s, c, t = GRAPH_SEARCH.c, CLAIM.c, ENTITY.c
     claim = sa.exists(sa.select(c.id).where(
         c.unit == s.unit, c.id == s.graph_id, _may_be_read(session)))
+    thing = sa.exists(sa.select(t.id).where(
+        t.unit == s.unit, t.id == s.graph_id, t.pointer_kind.is_(None)))
     ended = (sa.or_(s.table_name != "intention", s.state == "open"),)
-    return (s.exposure.in_(_exposures(session)), s.table_name.in_(sorted(_SEARCHED)),
+    return (s.exposure.in_(_exposures(session)), s.table_name.in_(sorted(_GIVEN)),
             ~_closed_source(session, s.lineage),
-            sa.or_(s.table_name != "claim", claim), *(ended if session.scope.outside else ()))
+            sa.or_(s.table_name != "claim", claim), sa.or_(s.table_name != "entity", thing),
+            *(ended if session.scope.outside else ()))
 
 
 async def _as_found(
@@ -113,21 +124,39 @@ async def _heads(session: _MemberSession, ids: tuple[str, ...]) -> GraphReadResu
 
 
 async def matching(
-    session: _MemberSession, words: str, places: int, *, titles: bool = False,
+    session: _MemberSession, words: str, places: int, shown: ShownWords, *, titles: bool = False,
     model: str | None = None, embedding: list[float] | None = None,
 ) -> GraphReadResult[GraphRow]:
-    """The `places` rows nearest to `words`, or to the meaning `embedding` of them, best first."""
+    """The `places` rows nearest to `words`, or to the meaning `embedding` of them, best first, as
+    far as each row's words are `shown`."""
     try:
-        async with session.apart():
+        async with session.apart(search=True):
             rows, whole = await ranked_matches(
                 session, RetrievalAnchors(query=words), places, titles=titles, model=model,
-                embedding=embedding, where=_searchable(session))
+                embedding=embedding, where=_searchable(session), shown=shown)
             found = await _heads(session, tuple(row.graph_id for row in rows))
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))
     except _FAULTS:
         return GraphReadResult("partial", cause="statement_failed")
     return found if whole else replace(found, stop=GraphStop("lexical", "breadth"))
+
+
+def _ends_given(session: _MemberSession) -> Iterator[sa.ColumnElement[bool]]:
+    """That neither end of a link is a row no query gives, as far as the ends' own tables tell."""
+    # So versions that gave way, or what is no holding, never fill the links that are examined.
+    c, n, t, r = CLAIM.c, INTENTION.c, ENTITY.c, REGISTRY.c
+    stands = sa.or_(c.state.in_(("live", "awaiting_weighing")),
+                    sa.and_(c.state == "retired", c.part == "situation"))
+    for table, given in (
+        (CLAIM, sa.and_(stands, _may_be_read(session))),
+        (INTENTION, n.state.in_(("open",) if session.scope.outside else ("open", "ended"))),
+        (ENTITY, sa.and_(t.state == "admitted", t.pointer_kind.is_(None))),
+        (REGISTRY, sa.and_(r.state == "live", r.table_name.in_(sorted(_GIVEN)))),
+    ):
+        yield ~sa.exists(sa.select(table.c.id).where(
+            table.c.unit == EDGE.c.unit, table.c.id.in_((EDGE.c.src_id, EDGE.c.dst_id)),
+            sa.not_(given)).correlate(EDGE))
 
 
 def _links(
@@ -137,17 +166,14 @@ def _links(
     # The evidence a row cites comes after all else it is joined to.
     # ponytail: all links of a row are sorted, which is well for the hundreds one has; a person, who
     # has very many, is an internal row and no start.
-    c, end = EDGE.c, CLAIM.c
+    c = EDGE.c
     start = sa.func.unnest(sa.bindparam(None, [*keys], ARRAY(sa.Text))).table_valued(
         sa.column("key", sa.Text)).render_derived(name="walked_keys")
-    closed = sa.exists(sa.select(end.id).where(
-        end.unit == c.unit, end.id.in_((c.src_id, c.dst_id)), sa.not_(_may_be_read(session))
-    ).correlate(EDGE))
     links = sa.select(c.id).where(
         c.unit == session.unit, sa.or_(c.src_id == start.c.key, c.dst_id == start.c.key),
         c.type.in_(WALKED), c.state == "live", c.exposure.in_(_exposures(session)),
         sa.or_(c.origin_room.is_(None), c.origin_room.in_(_rooms(session))),
-        not_about_sighting(c), ~closed, ~_closed_source(session, c.lineage),
+        not_about_sighting(c), *_ends_given(session), ~_closed_source(session, c.lineage),
     ).order_by(
         sa.and_(c.type == "cites", c.src_id == start.c.key),
         sa.func.coalesce(c.occurred_at, c.asserted_at).desc(), c.id.desc(),
@@ -178,7 +204,10 @@ class _Around:
     ) -> None:
         self._session, self._starts, self._seen = session, starts, seen
         self._steps: dict[str, dict[str, GraphStep]] = {row: {} for row in rows}
-        self.new: set[str] = set()
+
+    def leads_to(self, key: str) -> int:
+        """How many new rows the start of `key` leads to, as far as was read."""
+        return len(self._steps[self._starts[key]])
 
     async def read(self, keys: Collection[str], skip: int, size: int) -> list[str]:
         """Take the next links of `keys`, and say which of these may have more."""
@@ -205,7 +234,6 @@ class _Around:
         ends = (start, row.graph_id) if edge.source == key else (row.graph_id, start)
         self._steps[start].setdefault(row.graph_id, GraphStep(
             start, GraphEdge(*ends, edge.type), row))
-        self.new.add(row.graph_id)
 
     def by_turns(self) -> tuple[GraphStep, ...]:
         """The first new row of each start before the second of any."""
@@ -226,9 +254,8 @@ async def around(
                 key: told or key for key, told in starts.items()}, seen)
             (first, rest), stop = LINKS_EXAMINED, None
             for key in await walk.read(tuple(starts), 0, first):
-                if len(walk.new) > places:
-                    break
-                if await walk.read((key,), first, rest):
+                # Of each start by itself: what one has in plenty says nothing of another.
+                if walk.leads_to(key) <= places and await walk.read((key,), first, rest):
                     stop = GraphStop("edges", "candidates")
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))

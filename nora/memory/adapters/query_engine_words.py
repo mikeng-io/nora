@@ -5,11 +5,12 @@ long a row usually is, is counted in talks alone, of which it is settled before 
 readers may be told them. So nothing that is kept back shifts a weight, an order or what is found.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.dialects.postgresql import ARRAY, array
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.graph_words import CALLED_WORDS, CLAIM_IS_SHOWN, TEXT_WORDS, word_key, words_of
@@ -46,10 +47,11 @@ class WordRanks:
 def word_ranks(
     unit: str, query: str, scope: sa.Select[Any], talks: sa.Select[Any], *,
     clock: ClockSearch | None = None, called: sa.ColumnElement[bool] | None = None,
+    weighed_as_read: bool = False,
 ) -> WordRanks:
     """Rank `scope`, a selection of `graph_search` rows over `clock.joined()` when there is a clock,
     by how rare the words are in `talks`. With `called`, a claim of which that holds is also found
-    by its title, attribute and value."""
+    by its title, attribute and value. With `weighed_as_read`, `talks` too say what `clock` has."""
     s = GRAPH_SEARCH.c
     text = s.text if clock is None else clock.text
     told = _cte(scope.where(text.is_not(None)).with_only_columns(
@@ -58,7 +60,7 @@ def word_ranks(
     talk = _cte(talks, "word_talks")
     words = _looked_up(query)
     keys = _keys(unit, words, told, talk)
-    asked, least = _weighed(words, keys, talk)
+    asked, least = _weighed(words, keys, talk, clock if weighed_as_read else None)
     asked_keys = _cte(sa.select(asked.c.word, asked.c.weight, keys.c.key).join(
         keys, keys.c.word == asked.c.word), "asked_keys")
     held = _held(asked_keys, told, clock).subquery("held_words")
@@ -86,6 +88,16 @@ def word_ranks(
         rows.where(sa.or_(by_text.c.weight >= least, named)).cte("word_ranks"), asked, least)
 
 
+def asked_keys(unit: str, query: str, rooms: Collection[str]) -> Any:
+    """What the index holds the words of `query` under in `rooms`, in one array."""
+    words = _looked_up(query)
+    room = sa.func.unnest(sa.cast(sorted(rooms), ARRAY(sa.Text))).table_valued(
+        sa.column("room", sa.Text)).render_derived(name="asked_rooms")
+    key = sa.select(sa.func.unnest(word_key(unit, room.c.room, words.c.word)).label(
+        "key")).select_from(words.join(room, sa.true())).subquery("asked_room_keys")
+    return sa.select(sa.func.array_agg(key.c.key)).scalar_subquery()
+
+
 def _damped(length: Any) -> Any:
     return (_MOST + 1) / (1 + _MOST * (1 - _DAMPED + _DAMPED * length))
 
@@ -106,14 +118,24 @@ def _keys(unit: str, words: Any, told: Any, talk: Any) -> Any:
     ).select_from(words.join(rooms, sa.true())), "word_keys")
 
 
-def _weighed(words: Any, keys: Any, talk: Any) -> tuple[Any, Any]:
+def _weighed(words: Any, keys: Any, talk: Any, read: ClockSearch | None) -> tuple[Any, Any]:
     """The words to ask for with their weights, and what a row must hold of them to be found."""
     # Counted key by key, so that the many talks with a common word are never gathered.
     holds = _with_word(keys).correlate(keys).subquery("talks_with_word")
-    count = sa.select(sa.func.count().label("talks")).select_from(
-        holds.join(talk, talk.c.graph_id == holds.c.graph_id)).lateral("talk_count")
-    said = sa.select(keys.c.word, sa.func.sum(count.c.talks).label("talks")).select_from(
-        keys.join(count, sa.true())).group_by(keys.c.word).subquery("words_said")
+    held = sa.select(sa.func.count().label("talks")).select_from(
+        holds.join(talk, talk.c.graph_id == holds.c.graph_id))
+    if read is not None:
+        held = held.where(talk.c.graph_id.not_in(sa.select(read.rows.c.graph_id)))
+    count = held.lateral("talk_count")
+    counts: Any = sa.select(keys.c.word, count.c.talks).select_from(keys.join(count, sa.true()))
+    if read is not None:
+        word = _words_then(read)
+        counts = counts.union_all(sa.select(words.c.word, sa.func.count()).select_from(
+            read.rows.join(talk, talk.c.graph_id == read.rows.c.graph_id).join(word, sa.true())
+            .join(words, words.c.word == word.c.word)).group_by(words.c.word))
+    counts = counts.subquery("words_counted")
+    said = sa.select(counts.c.word, sa.func.sum(counts.c.talks).label("talks")).group_by(
+        counts.c.word).subquery("words_said")
     # A word that nobody said weighs as one said once: among a few talks nothing tells how rare it
     # is, and it would outweigh every word that is there.
     talks = sa.func.greatest(said.c.talks, 1)
@@ -147,13 +169,17 @@ def _held(keys: Any, told: Any, clock: ClockSearch | None) -> Any:
     if clock is None:
         return now
     # The index holds a row's words of today; one that read otherwise at the clock is cut again.
-    then = clock.rows.c
-    word = sa.select(sa.func.unnest(words_of(then.text_at, singles=True)).label(
-        "word")).correlate(clock.rows).lateral("words_then")
+    then, word = clock.rows.c, _words_then(clock)
     return now.where(told.c.graph_id.not_in(sa.select(then.graph_id))).union_all(
         sa.select(*columns).distinct().select_from(
             clock.rows.join(told, told.c.graph_id == then.graph_id).join(word, sa.true())
             .join(keys, keys.c.word == word.c.word)))
+
+
+def _words_then(clock: ClockSearch) -> Any:
+    """Each different word of a row of `clock`, as that has it."""
+    return sa.select(sa.func.unnest(words_of(clock.rows.c.text_at, singles=True)).label(
+        "word")).distinct().correlate(clock.rows).lateral("words_then")
 
 
 def _named(keys: Any, told: Any, called: sa.ColumnElement[bool]) -> sa.Select[Any]:

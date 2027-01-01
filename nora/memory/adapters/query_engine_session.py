@@ -139,6 +139,14 @@ class SqlGraphRead:
         """Whom a search is for: it looks only in what may be theirs."""
         return self._audience.scope if self._audience is not None else None
 
+    @property
+    def scan_deadline(self) -> float:
+        """Until when a search may look for its rows; the rest is for loading what it found."""
+        return self._deadline - self._budget.seconds / 4
+
+    async def begin_scan(self) -> None:
+        """What a read does before each statement of a search: nothing, where a slow one ends it."""
+
     def shows_origin(self, origin: str | None) -> bool:
         """A row grounded in a private chat shows only in its holder's own ones."""
         if self._audience is None:

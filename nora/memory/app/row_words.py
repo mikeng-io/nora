@@ -50,7 +50,7 @@ def own_words(row: GraphRow) -> str | None:
     """What a row says in its own fields, as they are stored."""
     image = row.image or {}
     if row.source == "fetched_pages":
-        return _address(image.get("url"))
+        return address(image.get("url"))
     if row.source == "social_item":
         return _text(image, "caption") or _text(image, "alt_text")
     if row.source == "platform_object_state":
@@ -66,7 +66,7 @@ def _text(held: Any, name: str) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def _address(url: object) -> str | None:
+def address(url: object) -> str | None:
     """Where a page is, without what may be a key to it: no query, name or password."""
     try:
         parts = urlsplit(url) if isinstance(url, str) else None

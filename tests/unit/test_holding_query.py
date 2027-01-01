@@ -44,11 +44,11 @@ class _Read:
     async def current_found(self, ids: tuple[str, ...]) -> GraphReadResult[GraphRow]:
         return self._said("named", ids)
 
-    async def by_words(self, words: str, places: int) -> GraphReadResult[GraphRow]:
+    async def by_words(self, words: str, places: int, shown: Any) -> GraphReadResult[GraphRow]:
         return self._said("words", ())
 
     async def by_meaning(
-        self, words: str, meaning: list[float], places: int,
+        self, words: str, places: int, shown: Any,
     ) -> GraphReadResult[GraphRow]:
         return self._said("meaning", ())
 
@@ -64,7 +64,7 @@ class _Read:
 
 async def _find(read: _Read, **asked: Any) -> Any:
     return await find(read, **{  # type: ignore[arg-type]
-        "words": None, "meaning": None, "ids": (), "places": 10, **asked})
+        "words": None, "shown": None, "ids": (), "places": 10, **asked})
 
 
 async def test_every_way_is_whole_and_the_nearest_of_what_was_worked_out_comes_first() -> None:
@@ -96,7 +96,7 @@ async def test_what_is_found_leaves_places_for_what_links_lead_to_and_gets_the_r
 async def test_what_was_not_read_and_where_it_stopped_are_said_beside_what_was_found(
     answers: dict[str, Any], unread: set[str], limits: set[str],
 ) -> None:
-    reached = await _find(_Read(**answers), words="w", meaning=[1.0])
+    reached = await _find(_Read(**answers), words="w")
     assert reached.ways and (set(reached.unread), set(reached.limits)) == (unread, limits)
 
 
@@ -110,4 +110,4 @@ def test_a_row_is_not_given_where_one_on_its_way_could_not_be_opened_after_all()
 @pytest.mark.parametrize("where", ["named", "words", "meaning", "walk"])
 async def test_where_nobody_can_say_what_may_be_shown_nothing_is_answered(where: str) -> None:
     with pytest.raises(Unsettled):
-        await _find(_Read(**{"words": ["w"], where: CLOSED}), words="w", ids=("a",), meaning=[1.0])
+        await _find(_Read(**{"words": ["w"], where: CLOSED}), words="w", ids=("a",))

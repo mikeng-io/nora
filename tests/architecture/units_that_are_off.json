@@ -212,6 +212,7 @@
   "memory/adapters/query_engine_told.py:_picture",
   "memory/adapters/query_engine_told.py:_stands",
   "memory/adapters/query_engine_told.py:says_something",
+  "memory/adapters/query_engine_walk.py:_ends_given",
   "memory/adapters/query_engine_walk.py:_searchable",
   "memory/adapters/query_engine_words.py:_named",
   "memory/adapters/query_engine_words.py:_with_word",

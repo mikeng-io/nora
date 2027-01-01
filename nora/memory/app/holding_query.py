@@ -15,6 +15,7 @@ from nora.memory.domain.query_engine import (
     GraphReadResult,
     GraphRow,
     MemberGraphRead,
+    ShownWords,
 )
 from nora.memory.domain.retrieval import Candidates
 
@@ -68,13 +69,14 @@ class Reached:
 
 
 async def find(
-    read: MemberGraphRead, *, words: str | None, meaning: list[float] | None,
+    read: MemberGraphRead, *, words: str | None, shown: ShownWords,
     ids: tuple[str, ...], places: int,
 ) -> Reached:
-    """From `ids` and from what `words` and their `meaning` find, out along the links."""
+    """From `ids` and from what `words` and their meaning find in what is `shown`, out along the
+    links."""
     reached = Reached(places)
     named = reached.settled(await read.current_found(ids), "walk", "links").values if ids else ()
-    found = await _searched(read, reached, words, meaning) if words else ()
+    found = await _searched(read, reached, words, shown) if words else ()
     # What is found leaves half the free places for what links lead to, and gets those left over.
     half = (max(0, places - len(named)) + 1) // 2
     for seeds in ((*named, *found[:half]), found[half:]):
@@ -85,14 +87,13 @@ async def find(
 
 
 async def _searched(
-    read: MemberGraphRead, reached: Reached, words: str, meaning: list[float] | None,
+    read: MemberGraphRead, reached: Reached, words: str, shown: ShownWords,
 ) -> tuple[GraphRow, ...]:
     # One more than there are places tells that there are others.
     places = reached.places + 1
-    searches = [reached.settled(await read.by_words(words, places), "words", "search").values]
-    if meaning is not None:
-        searches.append(reached.settled(
-            await read.by_meaning(words, meaning, places), "meaning", "search").values)
+    searches = [
+        reached.settled(await read.by_words(words, places, shown), "words", "search").values,
+        reached.settled(await read.by_meaning(words, places, shown), "meaning", "search").values]
     rows = {row.graph_id: row for found in searches for row in found}
     order = fused(*(Candidates(tuple(row.graph_id for row in found)) for found in searches))
     return tuple(rows[key] for key in order.ids)

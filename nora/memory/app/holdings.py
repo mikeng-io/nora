@@ -6,11 +6,11 @@ is not told."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import Literal
 
 from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read, ReadOutcome
@@ -49,6 +49,7 @@ from nora.memory.app.member_reads import (
 from nora.memory.app.row_words import SOURCES_OF_WORDS, about_of, lead_ids, own_words, what_of
 from nora.memory.app.sent_things import Sent as SentThings
 from nora.memory.app.sent_things import carried_by, said_in, screened, sent_with
+from nora.memory.app.shown_words import as_shown
 from nora.memory.app.threads import thread_of
 from nora.memory.domain.holdings import (
     FORMS,
@@ -92,8 +93,6 @@ UNNAMED = "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
 
-#: How long a query waits for the meaning of its words before it goes on without.
-_MEANING_SECONDS = 3.0
 _BASIS = {"item": "observed", "aggregate": "computed", "claim": "inferred",
           "intention": "committed"}
 
@@ -315,13 +314,12 @@ class HoldingReads:
     ) -> Read[Page[ShownHolding]]:
         """What `words` find and what the links of that and of the rows `ids` lead to, with words
         and with the way to each; a row named and not seen is one that is not there."""
-        meaning, asked = await self._meaning(words)
         found_so: list[Reached] = []
 
         async def _work(read: MemberRead) -> _Found:
-            reached = await find(read, words=words, meaning=meaning, ids=ids,
-                                 places=min(limit, MAX_FOUND))
-            reached.unread |= {} if asked else {"meaning": None}
+            reached = await find(read, words=words, ids=ids, places=min(limit, MAX_FOUND),
+                                 shown=partial(as_shown, self._guard.safe_text,
+                                               read.scope.clearance.here))
             found_so.append(reached)
             if not reached.ways and not reached.limits:
                 raise Unsettled if reached.unread else NotVisible
@@ -331,7 +329,8 @@ class HoldingReads:
             return await self._found(read, _whole_ways(opened, reached), limit, words=True)
 
         async def _answer() -> Page[ShownHolding]:
-            found, shown = await self._read(viewer, unit, _work, words=True)
+            found, shown = await self._read(
+                viewer, unit, _work, words=True, search=words)
             [reached] = found_so
             if found.cut:
                 reached.limits["lines"] = None
@@ -348,17 +347,6 @@ class HoldingReads:
             return read
         return replace(read, failed_sources=tuple(
             f"{_SOURCE}.{what}" for reached in found_so for what in reached.unread))
-
-    async def _meaning(self, words: str | None) -> tuple[list[float] | None, bool]:
-        """The vector of `words`, and whether that could be asked; where not, words alone find."""
-        if words is None:
-            return None, True
-        try:
-            async with asyncio.timeout(_MEANING_SECONDS):
-                return await self._graph.meaning(words), True
-        except Exception as exc:  # noqa: BLE001 — never log the words
-            log.warning("%s meaning not asked: error=%s", _SOURCE, type(exc).__name__)
-            return None, False
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
         """One row with words and thread, in whichever unit has it for the viewer; one told as
@@ -415,7 +403,7 @@ class HoldingReads:
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead], Awaitable[_Found]],
-        *, words: bool = False,
+        *, words: bool = False, search: str | None = None,
     ) -> tuple[_Found, tuple[ShownHolding, ...]]:
         shown: list[ShownHolding] = []
 
@@ -427,7 +415,7 @@ class HoldingReads:
             self._graph, self._guard, self._viewer_access, self._timeout, HOLDING_BUDGET,
             viewer, unit, work,
             lambda found: (p for row in found.rows for p in _identities(row, found.messages)),
-            _show,
+            _show, search,
         )
         return found, tuple(shown)
 

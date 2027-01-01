@@ -788,10 +788,11 @@ services:
   # - Threads capped at 4 and no swap (`stt`'s reason: the weights stay
   #   resident). It has the least claim to the CPU, so a backfill leaves the
   #   turn path its share.
-  # - nora reaches it on the `embedder` network, which is internal. The eval
-  #   suite runs on the host, where neither `embedder` nor the container's
-  #   address on an internal network answers, and docker publishes no port
-  #   for a container whose only network is internal. So it also joins
+  # - nora and the public door reach it on the `embedder` network, which is
+  #   internal. The eval suite runs on the host, where neither `embedder` nor
+  #   the container's address on an internal network answers, and docker
+  #   publishes no port for a container whose only network is internal. So it
+  #   also joins
   #   `embedder_host`, a network of its own whose one job is to carry a
   #   LOOPBACK publish (127.0.0.1:8092, `nora.subject.EMBEDDER_FROM_HOST`):
   #   nothing off the box reaches it, and no other service joins it.

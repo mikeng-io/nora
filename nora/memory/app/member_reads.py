@@ -34,10 +34,8 @@ _ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
 class MemberGraph(Protocol):
     def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = False,
+        outside: bool = False, words: str | None = None,
     ) -> AbstractAsyncContextManager[MemberRead]: ...
-
-    async def meaning(self, words: str) -> list[float] | None: ...
 
 
 @dataclass(frozen=True)
@@ -48,12 +46,11 @@ class OutsideGraph:
 
     def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = True,
+        outside: bool = True, words: str | None = None,
     ) -> AbstractAsyncContextManager[MemberRead]:
-        return self.graph.open_member(unit, viewer, time, budget, outside=True)
-
-    async def meaning(self, words: str) -> list[float] | None:
-        return await self.graph.meaning(words)
+        # Only a search names words, so nothing else need know of them.
+        asked: dict[str, Any] = {} if words is None else {"words": words}
+        return self.graph.open_member(unit, viewer, time, budget, outside=True, **asked)
 
 
 MemberAccess = Callable[[str], Awaitable[Any]]
@@ -83,12 +80,15 @@ async def read_twice(
     budget: GraphReadBudget, viewer: str, unit: str,
     work: Callable[[MemberRead], Awaitable[T]], names: Callable[[T], Iterable[str]],
     also: Callable[[T, Mapping[str, ActivePerson]], Awaitable[None]] | None = None,
+    search: str | None = None,
 ) -> tuple[T, Mapping[str, ActivePerson]]:
     """Run `work` in one snapshot, then look up names, do what `also` does with both, and ask
-    access again, after all of it; access that changed in between makes the read unavailable."""
+    access again, after all of it; access that changed in between makes the read unavailable.
+    `search` are the words `work` looks for."""
+    asked: dict[str, Any] = {} if search is None else {"words": search}
     time = GraphReadTime(guard.read_clock())
     async with asyncio.timeout(None) as limit:
-        async with graph.open_member(unit, viewer, time, budget) as read:
+        async with graph.open_member(unit, viewer, time, budget, **asked) as read:
             # From here: until it opened, the read waited its turn or within its own budget.
             limit.reschedule(asyncio.get_running_loop().time() + seconds)
             if unit not in read.snapshot.units:

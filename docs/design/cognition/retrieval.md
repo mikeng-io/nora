@@ -36,7 +36,9 @@ tool, the caller for a query of the API. All return the same shape.
 for an MCP client is narrowed by [what may leave](../api/clients.md#mcp) before anything is
 searched. Its seeds are the caller's `words`, the holdings it names by id, or both, taken as
 given inside one unit: no model resolves or rewrites the question. Every other step is the
-same. A named row outside the scope reads as one that does not exist.
+same. A named row outside the scope reads as one that does not exist. Words are looked for,
+weighed and ranked only in what the answer may show of a row, and a meaning leads only to a row
+that is shown whole, so no question confirms a masked coordinate or a text that is withheld.
 
 ## The walk
 
@@ -216,6 +218,7 @@ A step that is full names its limit, and one out of time what it did not read
   it was asserted, inside the read's time window and bounded in total across
   the read, so a fresh direct statement beats stale understanding before
   reflection has revised it. Newer items left unexamined are a limit of the read.
+  A query of the API returns the rows its walk reached, each with its time, and looks for no newer items.
 - Raw location fixes are never indexed; presence events and computed episodes
   such as stays and trips are the read surface.
 - Structural edges support evidence lookup; a person is never a fan-out to

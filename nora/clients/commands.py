@@ -180,7 +180,9 @@ def _filters(engine: Engine, collection: str, given: Sequence[str]) -> dict[str,
             raise CallError("wrong_use", f"{collection!r} has no filter {name!r}; "
                                          f"it takes {', '.join(sorted(known)) or 'none'}")
         if engine.contract().is_list(known[name]):
-            filters.setdefault(name, []).append(text)
+            # A list read takes several in one value, parted by commas, and so does a query here.
+            asked = text.split(",") if name in found.parameters else [text]
+            filters.setdefault(name, []).extend(part for part in asked if part)
         elif name in filters:
             raise CallError("wrong_use", f"filter {name} is given twice")
         else:

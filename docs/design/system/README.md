@@ -27,7 +27,7 @@ processes there are, what each holds, and what passes between them. How she thin
 ```mermaid
 flowchart TB
     accTitle: The processes and stores of Nora
-    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the face recogniser about a picture somebody opened, and passes a live call's sound and pictures to the call host, which calls the main process and a speech model.
+    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the embedder what the words of a query mean and the face recogniser about a picture somebody opened, and passes a live call's sound and pictures to the call host, which calls the main process and a speech model.
 
     People(["People"]) --> Platforms["Chat platforms"]
     People --> Portal["Portal<br>in the browser"]
@@ -58,7 +58,7 @@ flowchart TB
 
     Nora --> Models["Model endpoints"]
     Nora --> Helpers["Embedder,<br>face recogniser"]
-    Door -->|"faces in an opened picture"| Helpers
+    Door -->|"a query's meaning,<br>faces in an opened picture"| Helpers
     Nora --> Reader["Web reader"]
     Nora --> Computer["Computer<br>untrusted machine"]
 ```

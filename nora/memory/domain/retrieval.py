@@ -86,6 +86,14 @@ class QuerySearch:
 
 
 @dataclass(frozen=True, slots=True)
+class Meaning:
+    """The vector of a question, None where nothing is found by meaning; or that it was not had."""
+
+    vector: list[float] | None = None
+    asked: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class ReaderAuthority:
     """What the reader of one search may see, determined inside that search's request snapshot.
     It is passed as an argument and never kept past the search."""

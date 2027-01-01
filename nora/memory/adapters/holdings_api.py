@@ -64,10 +64,11 @@ HOLDINGS_DESCRIPTION = (
     "page 8,000; past either the page is not complete, and past the page's its later rows may "
     "carry fewer or none. A query, by `words`, by `ids` or both, finds rows and goes out along "
     f"their links, the nearest first, up to `limit` and at most {MAX_FOUND}: what Nora worked out "
-    "comes before single items, each row with its words and its `way`. It has no cursor. `limits` "
-    "says where it stopped: at the `rows` it may give, at the newest part of a unit too large to "
-    "`search` whole, at the `links` it follows of one row or the `lines` it gives of one; what it "
-    "could not read is in `failed`."
+    "comes before single items, each row with its words and its `way`. Words find a row only by "
+    "what is shown of it. It has no cursor. `limits` says where it stopped: at the `rows` it may "
+    "give, at the newest part of a unit too large to `search` whole, at the "
+    "`links` it follows of one row or the `lines` it gives of one; what it could not read is in "
+    "`failed`."
 )
 
 

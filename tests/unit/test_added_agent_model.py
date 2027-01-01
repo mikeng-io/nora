@@ -74,6 +74,13 @@ def test_a_plain_name_is_taken():
     assert [check_name(name) for name in ("tim", "tim-two", "a1")] == ["tim", "tim-two", "a1"]
 
 
+def test_the_public_door_of_an_added_agent_reaches_the_embedder(release, home):
+    """It asks what the words of a query mean, as the release's own door does."""
+    made = _render(release, _agent(home))["services"]
+    assert all("embedder" in made[name]["networks"] for name in ("nora", "public-door"))
+    assert model.SHARED["embedder"] == ("embedder", ("nora", "public-door"))
+
+
 def test_shared_networks_keep_their_original_subnets_after_queue_removal(home, monkeypatch):
     created: dict[str, str] = {}
 

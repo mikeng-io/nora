@@ -98,6 +98,10 @@ def test_a_query_is_asked_where_a_list_takes_the_same_filters_and_means_another_
         assert _filters(engine, "holdings", given) == {"unit": "u", "ids": "claim:a"}
         assert _filters(engine, "holdings", [*given, "words=dinner"]) == {
             "unit": "u", "ids": ["claim:a"], "words": "dinner"}
+        # Parted by commas as the list takes them, so that one line means the same for both.
+        assert _filters(engine, "holdings", [
+            "unit=u", "ids=claim:a,claim:b", "ids=claim:c", "words=dinner"]) == {
+                "unit": "u", "ids": ["claim:a", "claim:b", "claim:c"], "words": "dinner"}
     assert sent == ["GET /v1/contract", "POST /v1/graph/queries"]
 
 
