@@ -1,5 +1,6 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
+import asyncio
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
@@ -28,6 +29,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
+    REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
@@ -42,73 +44,51 @@ from nora.infra.sql.schema import (
     ROLLUP_OUTING,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.query_engine_find import TAKEN, apart
 from nora.memory.adapters.query_engine_readable import (
     of_rooms,
     of_table,
     readable,
+    readable_by_room,
 )
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.exchanges import EXCHANGE_GAP_MS
 from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
+from nora.memory.domain.query_engine import GraphReadResult, GraphStop
 from nora.memory.domain.registration import ITEM_SOURCES
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
 
 
-def _about_items(
-    unit: str,
-    subject_ids: tuple[str, ...],
-    identities: tuple[str, ...],
-    since: datetime,
-    until: datetime,
-    cap: int,
-) -> sa.Select[Any] | sa.CompoundSelect[Any]:
-    edge = EDGE.c
-    direct = (
-        sa.select(edge.src_id.label("graph_id"))
-        .where(
-            edge.unit == unit,
-            edge.dst_id.in_(subject_ids),
-            edge.type == "about",
-            edge.state == "live",
-            sa.func.coalesce(edge.occurred_at, edge.asserted_at) <= until,
-        )
-        .order_by(edge.asserted_at.desc(), edge.id)
-        .limit(cap + 1)
-    )
-    message = MESSAGES.c
-    typed = (
-        sa.select(message.graph_id)
-        .where(
-            message.unit == unit,
-            message.graph_id.is_not(None),
-            message.identities.overlap(identities),
-            message.asserted_at > since,
-            message.asserted_at <= until,
-        )
-        .order_by(message.asserted_at.desc(), message.graph_id)
-        .limit(cap + 1)
-    )
-    return direct.union(typed) if identities else direct
-
-
-async def about_items(
-    conn: AsyncConnection,
-    unit: str,
-    targets: tuple[tuple[str, tuple[str, ...], tuple[str, ...], datetime], ...],
-    until: datetime,
-    cap: int,
-) -> tuple[tuple[str, str], ...]:
-    paths = []
-    for root, subjects, identities, since in targets:
-        candidates = _about_items(unit, subjects, identities, since, until, cap).subquery()
-        paths.append(sa.select(sa.literal(root).label("root"), candidates.c.graph_id))
-    if not paths:
-        return ()
-    batch = (paths[0] if len(paths) == 1 else sa.union_all(*paths)).limit(cap + 1)
-    return tuple((root, key) for root, key in await conn.execute(batch))
+def about_items(
+    read: "SqlGraphRead", subjects: Mapping[str, str | None], since: datetime, until: datetime,
+) -> sa.Select[Any]:
+    """What came after `since` about each of `subjects`, by a link or by who said it, the newest
+    first. A subject that is somebody has their id."""
+    e, m, r = EDGE.c, MESSAGES.c, REGISTRY.c
+    none = sa.cast(sa.literal([], pg.ARRAY(sa.Text)), pg.ARRAY(sa.Text))
+    direct = sa.select(
+        e.src_id.label("id"), e.dst_id.label("group"), pg.array([e.id]).label("link"),
+        e.asserted_at.label("at"), r.table_name.label("source"),
+    ).join(REGISTRY, sa.and_(r.unit == e.unit, r.id == e.src_id)).where(
+        *readable(EDGE, read.unit, read._clearance), e.dst_id.in_(subjects),
+        e.type == "about", e.state == "live",
+        sa.func.coalesce(e.occurred_at, e.asserted_at) <= until,
+        r.kind == "item",  # Most links to somebody start from what is held of them.
+    ).order_by(e.asserted_at.desc(), e.src_id).limit(TAKEN)
+    said = [sa.select(
+        m.graph_id, sa.literal(subject), none, m.asserted_at, of_table(MESSAGES),
+    ).where(
+        *readable(MESSAGES, read.unit, read._clearance), m.graph_id.is_not(None),
+        m.identities.overlap([person]), m.asserted_at > since, m.asserted_at <= until,
+    ).order_by(m.asserted_at.desc(), m.graph_id).limit(TAKEN)
+        for subject, person in subjects.items() if person is not None]
+    found = sa.union_all(direct, *said).subquery().c
+    return sa.select(found.id, found.group, found.link, found.source).order_by(
+        found.at.desc(), found.id)
 
 
 async def enrichment_keys(
@@ -233,6 +213,56 @@ def listed(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
         sa.exists().where(tied.c.id == claim.id))))
 
 
+def room_items(
+    unit: str, refs: tuple[str, ...], since: datetime, until: datetime,
+) -> sa.Select[Any]:
+    """A room's items after `since`, the newest first."""
+    queries = []
+    for name in ITEM_SOURCES:
+        table = METADATA.tables[name]
+        item, at = table.c, row_time(table)
+        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
+        # A read for each name of the room is in time order by its index.
+        queries += [sa.select(item.graph_id, at.label("at"), of_table(table)).where(
+            *there, item.graph_id.is_not(None), at > since, at <= until, *marker,
+        ).order_by(at.desc()).limit(TAKEN) for there in readable_by_room(
+            table, unit, tuple(dict.fromkeys(refs)), False)]
+    union = sa.union_all(*queries).subquery()
+    return sa.select(union.c.graph_id, union.c.at, union.c.source).order_by(
+        union.c.at.desc(), union.c.graph_id)
+
+
+async def count_since(
+    read: "SqlGraphRead", refs: tuple[str, ...], since: tuple[datetime, ...], until: datetime,
+    enough: int | None = None,
+) -> GraphReadResult[int | None]:
+    """How many items of a room may be told here after each of `since`: one more than `enough`
+    stands for all beyond. None is more than a read looks at."""
+    most = read._budget.candidates if enough is None else min(enough, read._budget.candidates)
+    items, size, times = room_items(read.unit, refs, min(since), until), most + 1, list[datetime]()
+    try:
+        async with asyncio.timeout_at(read._deadline), apart(read):
+            while True:
+                found = (await read._conn.execute(items.limit(size), {TAKEN.key: size})).all()
+                read.know_tables({one.graph_id: one.source for one in found})
+                opened = {row.graph_id for row, _ in await read._open(
+                    tuple(one.graph_id for one in found), "structure") if not row.deleted_source}
+                times = [one.at for one in found if one.graph_id in opened]
+                # That some are kept back is not told, so for them it looks further.
+                if len(times) > most or len(found) < size:
+                    break
+                size *= 4
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc))
+    except (sa.exc.SQLAlchemyError, TimeoutError):
+        return GraphReadResult("unavailable", cause="statement_failed")
+    beyond = most + 1 if most == enough else None
+    totals = tuple(beyond if n > most else n for n in (
+        sum(at > start for at in times) for start in since))
+    return GraphReadResult(
+        "ok", totals, GraphStop("range", "candidates") if None in totals else None)
+
+
 async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
     roomless: bool = True, with_event: bool = False,
@@ -259,47 +289,6 @@ async def open_anchor_ids(
             sa.and_(c.sort.in_(MATTERS), c.due.is_not(None))))
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
-
-
-async def newest_room_items(
-    conn: AsyncConnection, unit: str, refs: tuple[str, ...], since: datetime,
-    until: datetime, cap: int,
-) -> tuple[tuple[str, datetime, str], ...]:
-    """A room's items after `since`, newest first, at most `cap` of them, with their times and
-    tables."""
-    queries = []
-    for name in ITEM_SOURCES:
-        item, at = METADATA.tables[name].c, row_time(METADATA.tables[name])
-        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
-        # A read for each name of the room is in time order by its index, and ends at `cap`.
-        table = sa.literal_column(f"'{name}'", sa.Text).label("table_name")
-        queries += [sa.select(item.graph_id, at.label("at"), table).where(
-            item.unit == unit, item.origin_room == ref, item.graph_id.is_not(None),
-            at > since, at <= until, *marker,
-        ).order_by(at.desc()).limit(cap) for ref in dict.fromkeys(refs)]
-    union = sa.union_all(*queries).subquery()
-    statement = sa.select(union.c.graph_id, union.c.at, union.c.table_name).order_by(
-        union.c.at.desc(), union.c.graph_id).limit(cap)
-    return tuple((await conn.execute(statement)).tuples())
-
-
-def newer_than(
-    items: tuple[tuple[str, datetime, str], ...], shown: Collection[str],
-    since: tuple[datetime, ...], cap: int, enough: int | None = None,
-) -> tuple[int | None, ...]:
-    """How many of the newest `items` of a room are `shown` and after each of `since`, at most
-    `enough`; None where there may be more than the `cap` of them that were asked about."""
-    times = [at for key, at, _ in items[:cap] if key in shown]
-    # None that was not asked about is newer than the first of them.
-    unread = items[cap][1] if len(items) > cap else None
-
-    def newer(start: datetime) -> int | None:
-        count = sum(at > start for at in times)
-        if enough is not None and count >= enough:
-            return enough
-        return None if unread is not None and start < unread else count
-
-    return tuple(map(newer, since))
 
 
 @lru_cache(maxsize=16)

@@ -11,6 +11,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
+from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.domain.query_engine import (
     REVISIONS_UNREAD,
@@ -22,7 +23,16 @@ from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
-from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, claim_values
+from tests.infra.test_pass_anchors import pointers
+from tests.infra.test_retrieval_scope import (
+    AT,
+    PERSON,
+    READ,
+    ROOM,
+    UNIT,
+    claim_values,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 QUERY = "zebra quartz harmonica needle"
@@ -254,3 +264,44 @@ async def test_a_search_of_the_newest_alone_still_tells_of_the_row_it_could_not_
         found = await read.lexical(QUERY)
     assert found.reasons == ("lexical_breadth", REVISIONS_UNREAD), found
     assert found.status == "partial"
+
+
+@pytest.mark.parametrize(("noted", "said", "looks_at", "outside"), [
+    (10, (1, 2), 20, "none"),
+    (10, (1, 8), 20, "witness"),
+    # Only the newest are looked at: what came between the note and the window is not.
+    (10, (1, 2, 3, 4, 8), 3, "unproved"),
+    (6, (1, 2, 3, 4, 5), 3, "none"),
+])
+async def test_what_came_after_a_note_says_where_it_lies_outside_the_time_asked_for(
+    scenario, noted, said, looks_at, outside,
+):
+    await pointers(scenario)
+    await scenario.claim("note", asserted_at=AT - timedelta(days=noted), identities=[PERSON])
+    await write_edge(scenario, "note", "person-here", "about")
+    for days in said:
+        await scenario.item(f"said-{days}", at=AT - timedelta(days=days))
+    async with _engine(scenario).open_audience(
+        READ, frozenset(), TIME, GraphReadBudget(20, looks_at, 64, 20, 12),
+    ) as read:
+        later = await later_evidence(read, ("note",), AT)
+    assert later.outside_seed_window == outside, later
+    assert [row.graph_id for _, row in later.values] == [f"said-{n}" for n in said[:looks_at]]
+    assert (later.stop is not None) is (len(said) > looks_at)
+
+
+async def test_notes_about_the_same_person_take_no_place_of_what_came_after_them(scenario):
+    await pointers(scenario)
+    notes = tuple(f"note-{n}" for n in range(3))
+    for n, note in enumerate(notes):
+        await scenario.claim(note, asserted_at=AT - timedelta(days=5, hours=n), identities=[PERSON])
+        await write_edge(scenario, note, "person-here", "about")
+    for days in (1, 2, 3, 4):
+        await scenario.item(f"said-{days}", at=AT - timedelta(days=days))
+    async with _engine(scenario).open_audience(
+        READ, frozenset(), TIME, GraphReadBudget(20, 20, 64, 3, 12),
+    ) as read:
+        later = await later_evidence(read, notes, AT)
+    assert [row.graph_id for _, row in later.values] == [
+        f"said-{days}" for days in (1, 2, 3) for _ in notes]
+    assert later.stop is not None and later.stop.bound == "rows"

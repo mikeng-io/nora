@@ -567,7 +567,7 @@ async def test_a_failed_count_fails_the_read(world, scenario, monkeypatch):
     async def refuse(*_args: Any, **_kwargs: Any) -> tuple[str, ...]:
         raise TimeoutError
 
-    monkeypatch.setattr(query_engine_member, "newest_room_items", refuse)
+    monkeypatch.setattr(query_engine_member, "count_since", refuse)
     result = await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)
     assert result.outcome is ReadOutcome.UNAVAILABLE
 

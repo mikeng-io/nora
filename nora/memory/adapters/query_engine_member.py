@@ -39,9 +39,8 @@ from nora.memory.adapters.query_engine_holdings import (
 )
 from nora.memory.adapters.query_engine_ranges import (
     change_askers,
+    count_since,
     deed_ids_serving,
-    newer_than,
-    newest_room_items,
     open_anchor_ids,
     stop_ids,
     unsent_rows,
@@ -579,23 +578,7 @@ class _MemberSession(SqlGraphRead):
         room = self.searched(self.scope.known.get(ref, ""))
         if not room or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        cap = self._budget.candidates
-        try:
-            async with asyncio.timeout_at(self._deadline):
-                items = await newest_room_items(
-                    self._conn, self._unit, room, min(since), self._time.clock, cap + 1,
-                )
-                self.know_tables({key: table for key, _, table in items[:cap]})
-                admitted = await self._open(tuple(key for key, *_ in items[:cap]), "structure")
-        except GraphReadError as exc:
-            return GraphReadResult("unavailable", cause=str(exc))
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
-        shown = {row.graph_id for row, _ in admitted if not row.deleted_source}
-        totals = newer_than(items, shown, since, cap)
-        if None in totals:
-            return GraphReadResult("ok", totals, GraphStop("range", "candidates"))
-        return GraphReadResult("ok", totals)
+        return await count_since(self, room, since, self._time.clock)
 
 
 class SqlMemberRead:

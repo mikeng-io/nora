@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -216,3 +217,18 @@ def whole(found: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
     if found.status == "unavailable":
         raise RetrievalUnavailableError(found.cause or "graph_read_unavailable")
     return found.values
+
+
+@asynccontextmanager
+async def apart(read: SqlGraphRead) -> AsyncIterator[None]:
+    """What is read in here ends by itself where it is slow or fails, and what was read before
+    stands. Whatever it could not read has to be raised."""
+    # Postgres ends what is slow, for a statement that is cancelled from here loses its connection.
+    left = read._deadline - asyncio.get_running_loop().time()
+    before = sa.func.current_setting("statement_timeout")
+    limit = sa.func.set_config("statement_timeout", sa.bindparam("to", type_=sa.Text), True)
+    async with read._conn.begin_nested():
+        was, _ = (await read._conn.execute(
+            sa.select(before, limit), {"to": str(max(1, int(left * 500)))})).one()
+        yield
+        await read._conn.execute(sa.select(limit), {"to": was})

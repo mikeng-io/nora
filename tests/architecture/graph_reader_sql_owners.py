@@ -168,7 +168,6 @@ ENGINE_SQL_OWNERS = (
     | {
         ("nora.memory.adapters.query_engine_ranges", name)
         for name in (
-            "_about_items",
             "about_items",
             "_unsent",
             "unsent_rows",
@@ -188,7 +187,8 @@ ENGINE_SQL_OWNERS = (
             "deed_ids_serving",
             "stop_ids",
             "change_askers",
-            "newest_room_items",
+            "room_items",
+            "count_since",
             "preceding_verdicts",
             "preceding_gatherings",
             # Whether a chat that may change hands holds a private word: yes or no alone.

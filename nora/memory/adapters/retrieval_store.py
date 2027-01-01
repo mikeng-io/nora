@@ -353,9 +353,9 @@ class _EngineRetrieval:
         if not reached:
             return FreshCandidates()
         links: dict[str, tuple[str, datetime]] = {}
-        outside: tuple[str, ...] = ()
         until = self._read._time.event_ceiling or self._read._time.clock
         later = await later_evidence(self._read, reached, until)
+        outside = ("time_window",) if later.outside_seed_window != "none" else ()
         reasons = _reasons(later)
         talks = {} if not self._read.follows_links else await self._talks(
             item for _, item in later.values)
@@ -363,7 +363,6 @@ class _EngineRetrieval:
             if item.graph_id in distances:
                 continue
             if not self._inside(item.event_time):
-                outside = ("time_window",)
                 continue
             old = links.get(item.graph_id)
             if old is None or (distances[root], root) < (distances[old[0]], old[0]):

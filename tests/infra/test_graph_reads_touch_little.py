@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_revocations import GRAPH_RESTORE_REVOCATION
 from nora.memory.adapters.query_engine_holdings import range_rows
-from nora.memory.adapters.query_engine_ranges import newest_room_items
+from nora.memory.adapters.query_engine_ranges import room_items
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_retrieval_scope import (
@@ -96,9 +96,10 @@ async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_al
     await _many_lines(scenario, "template")
     async with scenario.engine.connect() as conn:
         sent.clear()
-        found = await newest_room_items(
-            conn, UNIT, (READ.conversation_id, "another-name"), AT - timedelta(days=365), AT, 3)
-        assert [key for key, *_ in found] == ["template", "many-1", "many-2"]
+        found = await conn.scalars(room_items(
+            UNIT, (READ.conversation_id, "another-name"), AT - timedelta(days=365), AT,
+        ), {"taken": 3})
+        assert list(found)[:3] == ["template", "many-1", "many-2"]
     assert await _pages(scenario, *sent[0]) < 150
 
 

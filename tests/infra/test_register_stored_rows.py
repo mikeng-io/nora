@@ -624,10 +624,10 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     async with engine.connect() as conn:
         key = await conn.scalar(sa.select(MESSAGES.c.graph_id))
         pointer = f"{_UNIT}:identity:reader"
-        reached = await about_items(
-            conn, _UNIT, ((pointer, (pointer,), (), AT - timedelta(days=1)),),
-            AT + timedelta(seconds=1), 10,
-        )
+        reached = (await conn.execute(about_items(
+            SimpleNamespace(unit=_UNIT, _clearance=None), {pointer: None},
+            AT - timedelta(days=1), AT + timedelta(seconds=1),
+        ), {"taken": 10})).all()
     graph_search = _make_graph_search(SimpleNamespace(
         graph_retrieval=tools, metrics=Metrics(), room=room, pass_scope=None,
         bound_conversation_id=ROOM, now_fn=lambda: AT + timedelta(seconds=1),
@@ -636,7 +636,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]
     assert any(kind == "item" for kind, _ in result["keys"]), result
-    assert reached == ((pointer, key),)
+    assert [(one.group, one.id) for one in reached] == [(pointer, key)]
 
 
 @pytest.mark.parametrize("rebuild_search", [False, True])
