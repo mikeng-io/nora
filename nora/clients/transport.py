@@ -12,6 +12,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from .. import __version__
 from .strict_json import parse_json
 
 DEFAULT_TIMEOUT_SECONDS = 10.0
@@ -93,7 +94,11 @@ def exchange(
     """Send one request and read its JSON answer; a failure is told in the reply, never raised."""
     if not url.startswith(("http://", "https://")):
         return Reply(None, why="unsupported scheme", sent=False)
-    headers = {"Accept": "application/json"}
+    headers = {
+        "Accept": "application/json",
+        # Named, because Cloudflare refuses urllib's own name with a 403.
+        "User-Agent": f"nora/{__version__}",
+    }
     data: bytes | None = None
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
