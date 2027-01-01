@@ -56,7 +56,7 @@ from nora.memory.domain.matters import stated_sort, stored_day
 from nora.memory.domain.member_scope import shared_room
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
-from nora.memory.domain.situations import SituationPlace, SituationsAsked, matches, storable
+from nora.memory.domain.situations import SituationPlace, SituationsAsked, storable
 from nora.memory.domain.threads import (
     is_open,
     is_open_intention,
@@ -65,6 +65,7 @@ from nora.memory.domain.threads import (
     is_situation,
     said_at,
 )
+from nora.memory.domain.word_matches import matches
 
 log = logging.getLogger("nora.memory.situations")
 

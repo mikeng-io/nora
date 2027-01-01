@@ -1,13 +1,14 @@
-"""Route declaration for `graph` `holdings` on Nora's v1 API: what Nora holds, over time."""
+"""Route declaration for `graph` `holdings` on Nora's v1 API: what Nora holds, over time, and what
+a query finds of it."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from nora.domain.api import (
     PEOPLE_AND_MCP,
@@ -39,7 +40,13 @@ from nora.memory.app.api_reads import (
 )
 from nora.memory.app.holdings import HoldingReads, ShownBefore, ShownHolding, Words
 from nora.memory.app.member_reads import MemberAccess, MemberGraph, OutsideGraph
-from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
+from nora.memory.domain.holdings import (
+    MAX_FOUND,
+    MAX_HOLDING_IDS,
+    MAX_HOLDINGS_PAGE,
+    MAX_WINDOW,
+    HoldingState,
+)
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 HOLDINGS_DESCRIPTION = (
@@ -55,7 +62,13 @@ HOLDINGS_DESCRIPTION = (
     "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
     "and in a window an earlier `until` reads past them. A row carries at most 64 lines and a "
     "page 8,000; past either the page is not complete, and past the page's its later rows may "
-    "carry fewer or none."
+    "carry fewer or none. A query, by `words`, by `ids` or both, finds rows and goes out along "
+    f"their links, the nearest first, up to `limit` and at most {MAX_FOUND}: what Nora worked out "
+    "comes before single items, each row with its words and its `way`. Words find a row only by "
+    "what is shown of it. It has no cursor. `limits` says where it stopped: at the `rows` it may "
+    "give, at the newest of very many rows that hold its words (`search`), at the "
+    "`links` it follows of one row or the `lines` it gives of one; what it could not read is in "
+    "`failed`."
 )
 
 
@@ -84,6 +97,41 @@ class HoldingListParams(ClaimListParams):
             asked = self.ids.split(",")
             if len(asked) > MAX_HOLDING_IDS or any(not key or key != key.strip() for key in asked):
                 raise ValueError(f"at most {MAX_HOLDING_IDS} ids, none blank")
+        return self
+
+
+#: The longest text one query looks for.
+WORDS_MAX = 500
+
+
+@open_to_mcp("words", "ids")
+class HoldingQuery(ClaimListParams):
+    """The body of `POST /v1/graph/queries` for `holdings`: where it starts, in one unit."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    words: Annotated[str, Field(max_length=WORDS_MAX)] | None = Field(None, description=(
+        "Free text to start from, looked for by its words as they are written. Needed unless "
+        "`ids` are given."))
+    ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                   Field(max_length=MAX_HOLDING_IDS)] | None = Field(None, description=(
+        "Rows to start from, by their ids: the answer holds them and what their links lead to, so "
+        "a row of one answer, named here, is where the next goes on. One that is not there for "
+        "this person is left out. Needed unless `words` are given."))
+
+    @field_validator("words")
+    @classmethod
+    def _searchable(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueError("words must not be blank, nor hold what no stored text can hold")
+        return value
+
+    @model_validator(mode="after")
+    def _starts_somewhere(self) -> HoldingQuery:
+        if self.words is None and not self.ids:
+            raise ValueError("a query starts from words, from ids or from both")
+        if any(key != key.strip() or "\x00" in key for key in self.ids or ()):
+            raise ValueError("no id is blank")
         return self
 
 
@@ -189,6 +237,35 @@ class HoldingDetail(Holding):
     thread: str | None = None
 
 
+@open_to_mcp("of", "type", "to")
+class HoldingStep(BaseModel):
+    """One link on the way to a row, as it is held: `of` cites, is about, draws on, rests on,
+    serves or was closed by `to`. A query follows a link either way."""
+
+    of: str
+    type: Literal["about", "cites", "draws_on", "rests_on", "serves", "closed_by"]
+    to: str
+
+
+@open_to_mcp("basis", "way")
+class FoundHolding(Holding):
+    """A row that a query found, with its words, how it is known and the way that led to it. Beside
+    what a list holds it may be an entity: a thing that rows are about, such as a place or a
+    project, or a person who is no member, as its `form` says; its `text` is what it is called."""
+
+    kind: Literal[  # type: ignore[assignment]  # a query gives one kind more than a list
+        "item", "aggregate", "claim", "intention", "entity"]
+    confidence: Literal["low", "medium", "high"] | None = Field(
+        None, description="Of a claim and of an entity she inferred; never sent for an intention.")
+    basis: Literal["observed", "computed", "inferred", "committed"] | None = Field(
+        None, description=(
+            "How it is known: something that happened was observed, code computed it, Nora "
+            "inferred it, or she committed to it."))
+    way: list[HoldingStep] = Field(description=(
+        "The links from where the query started to this row, in order; empty for a row that was "
+        "named, or that the words found. Each row on the way is in this answer too."))
+
+
 def _fields(shown: ShownHolding, found: Pictures) -> dict[str, Any]:
     return {
         "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at, "by": shown.by,
@@ -215,6 +292,12 @@ def _was(before: ShownBefore | None) -> HoldingBefore | None:
 
 def _to_item(shown: ShownHolding, found: Pictures) -> Holding:
     return Holding(**_fields(shown, found))
+
+
+def _to_found(shown: ShownHolding, found: Pictures) -> FoundHolding:
+    return FoundHolding(**_fields(shown, found), basis=shown.basis, way=[  # type: ignore[arg-type]
+        HoldingStep(of=edge.source, type=edge.type, to=edge.target)  # type: ignore[arg-type]
+        for edge in shown.way])
 
 
 def _to_detail(shown: ShownHolding, found: Pictures) -> HoldingDetail:
@@ -267,6 +350,21 @@ def holdings_route(
             for thing in row.attached))
         return _map_page_read(result, lambda row: _to_item(row, found))
 
+    async def _query(request: ReadRequest) -> Read[Page[FoundHolding]]:
+        params = request.params
+        if not isinstance(params, HoldingQuery):
+            raise TypeError("query_holdings requires HoldingQuery")
+        if request.cursor is not None:
+            raise InvalidQueryError("a query takes no cursor: name a row to go on from")
+        viewer = _viewer_id(request)
+        result = await readers(request.caller).list_found(
+            viewer, unit=params.unit, words=params.words,
+            ids=tuple(dict.fromkeys(params.ids or ())), limit=request.limit or MAX_FOUND)
+        result, found = await with_pictures(shown_pictures(request.caller), viewer, result, (
+            thing for row in (result.payload.items if result.payload else ())
+            for thing in row.attached))
+        return _map_page_read(result, lambda row: _to_found(row, found))
+
     async def _item(request: ReadRequest) -> Read[HoldingDetail]:
         if request.item_id is None:
             raise TypeError("get_holding requires an item id")
@@ -289,6 +387,9 @@ def holdings_route(
         item_handler=_item,
         detail_type=HoldingDetail,
         query_type=HoldingListParams,
+        query_body_type=HoldingQuery,
+        query_handler=_query,
+        found_type=FoundHolding,
         paged=True,
         max_limit=MAX_HOLDINGS_PAGE,
         description=HOLDINGS_DESCRIPTION,

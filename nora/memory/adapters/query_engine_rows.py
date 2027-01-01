@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
-from nora.infra.sql.graph_revocations import visible_media, visible_message_parent
+from nora.infra.sql.graph_revocations import exchange_revoked, visible_media, visible_message_parent
 from nora.infra.sql.held_media import social_item_hidden
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
@@ -548,8 +548,7 @@ def live_fields(source: str, table: sa.Table, clock: Any = None) -> dict[str, An
         fields["possible_successor"] = _entity_has_successor(table)
     fields |= {"lineage": lineage_now(clock)} if source == "messages" else {}
     if source == "graph_exchange":
-        fields["aggregate_unavailable"] = sa.func.nora_exchange_revoked(
-            table.c.unit, sa.func.to_jsonb(table.c.members))
+        fields["aggregate_unavailable"] = exchange_revoked(table.c.unit, table.c.members)
         if clock is not None:
             fields["changed_after_clock"] = _changed_after(table, clock)
     if source in SPAN_ROLLUPS and clock is not None:

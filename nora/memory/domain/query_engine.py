@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -212,6 +212,15 @@ class GraphEdge:
 
 
 @dataclass(frozen=True, slots=True)
+class GraphStep:
+    """One step of a walk: from the row `start` along `edge` to `row`."""
+
+    start: str
+    edge: GraphEdge
+    row: GraphRow
+
+
+@dataclass(frozen=True, slots=True)
 class MessageGraphKey:
     native_id: int
     graph_id: str
@@ -330,6 +339,22 @@ class SkillAccount:
     contradiction: int
 
 
+@dataclass(frozen=True, slots=True)
+class HeldWords:
+    """What the index finds one row by: its text, what a claim is called, the room it was said in,
+    and of a talk, where they were read, the messages its lines are of, None for one unsaid."""
+
+    source: str
+    text: str
+    called: str = ""
+    room: str | None = None
+    said: tuple[str | None, ...] | None = None
+
+
+#: The same words as the reader is shown them, None where there are none.
+ShownWords = Callable[[HeldWords], HeldWords | None]
+
+
 class MemberGraphRead(Protocol):
     """A member-authority read: each row is one the viewer's clearance permits, or absent."""
 
@@ -410,6 +435,19 @@ class MemberGraphRead(Protocol):
     async def standing(self, versions: tuple[str, ...]) -> GraphReadResult[str]: ...
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]: ...
+
+    @property
+    def left_out(self) -> str | None: ...
+
+    async def current_found(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]: ...
+
+    async def by_words(
+        self, words: str, places: int, shown: ShownWords,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def around(
+        self, rows: tuple[str, ...], seen: Collection[str], places: int,
+    ) -> GraphReadResult[GraphStep]: ...
 
     async def opted_out(self) -> frozenset[str]: ...
 

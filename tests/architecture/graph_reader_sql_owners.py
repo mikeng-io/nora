@@ -165,7 +165,8 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.query_engine_words", name)
        for name in ("word_ranks", "_weighed", "_with_word", "_held", "_named")}
     # The ids alone of what no read may show, to leave out the talks that hold one.
-    | {("nora.infra.sql.graph_revocations", "withdrawn_messages")}
+    | {("nora.infra.sql.graph_revocations", name)
+       for name in ("withdrawn_messages", "exchange_revoked")}
     | {
         ("nora.memory.adapters.query_engine_ranges", name)
         for name in (
@@ -217,6 +218,16 @@ ENGINE_SQL_OWNERS = (
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
+    # A member's query: what the index and a row's links can tell of the limits of a page, and the
+    # rows told as another. They answer ids alone, each then admitted like any other.
+    | {("nora.memory.adapters.query_engine_walk", name)
+       for name in ("may_be_read", "_ends_given", "_links", "_told_as",
+                    "_Around.read")}
+    # Of what its search may find, the words alone, to be told as a page shows them: none leaves the
+    # read, and a row is only ever found by less. `message_words` is of talks already in the scope.
+    | {("nora.memory.adapters.query_engine_shown", name)
+       for name in ("_steps", "_searchable", "_texts", "_told_text")}
+    | {("nora.memory.adapters.query_engine_told", "message_words")}
     # Ids of a unit's open situations in the rooms of the member's clearance, the newest first, and
     # of their links to a thing; each is then admitted under that clearance like any other row.
     | {("nora.memory.adapters.query_engine_situations", name)

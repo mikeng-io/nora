@@ -168,6 +168,9 @@ def _reads(contract: Contract, found: Collection) -> list[Tool]:
             raise CallError("wrong_use", "id must be text")
         return engine.read(found.name, arguments["id"])
 
+    def query(engine: Engine, arguments: dict[str, Any]) -> Answer:
+        return engine.read_by_query(found.name, arguments)
+
     tools, whose = list[Tool](), (found.contract, found.name)
     if found.list_path is not None:
         tools.append(Tool(f"list_{found.name}", found.summary, _takes(
@@ -178,7 +181,7 @@ def _reads(contract: Contract, found: Collection) -> list[Tool]:
     if found.query_path is not None:
         tools.append(Tool(
             f"query_{found.name}", f"Search {found.name} by what a list cannot be asked for.",
-            _takes(contract, found.query_fields, found.needed_query_fields), False, page,
+            _takes(contract, found.query_fields, found.needed_query_fields), False, query,
             *whose))
     return tools
 

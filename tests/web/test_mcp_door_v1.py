@@ -90,6 +90,7 @@ WITHHELD: dict[str, set[str]] = {
     "AttachmentBlob": {"hash", "key"},
     "ClaimItem": {"from_direct_room"},
     "DraftItem": {"message"},
+    "FoundHolding": {"before", "ending", "written_at"},
     "Holding": {"before", "ending", "written_at"},
     "InstallationItem": {"map_seconds", "notification_key"},
     "MediaItem": {"people"},

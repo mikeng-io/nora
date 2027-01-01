@@ -40,6 +40,7 @@ from nora.memory.adapters.query_engine_told import (
     says_something,
     told_rows,
 )
+from nora.memory.adapters.query_engine_walk import FAULTS
 from nora.memory.domain.holdings import (
     LINE_TYPES,
     LINES_EXAMINED_PER_ROW,
@@ -66,6 +67,9 @@ if TYPE_CHECKING:
 SPARE = 25
 MIN_BATCH = 251
 ROUNDS = 4
+#: One part in this many of a read's time is for what follows the lines of its rows: less than is
+#: left by what looks for them, so that it never takes all the time of their lines.
+_LINES_LEAVE = 8
 
 Key = tuple[datetime, str]
 _T = TypeVar("_T")
@@ -404,20 +408,21 @@ async def holding_lines(
 ) -> GraphReadResult[GraphEdge]:
     """The lines leaving `sources` whose both ends the member may see, in source order. A row,
     and then the page, is read until it has one line more than it carries, so a hidden end never
-    counts; later rows may then have fewer. Past either, or a row's examined edges, it stops."""
+    counts; later rows may then have fewer. Lines that time ends are said to be unread."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     place = {source: index for index, source in enumerate(sources)}
     kept: dict[str, list[GraphEdge]] = {source: [] for source in sources}
-    examined, after = dict.fromkeys(sources, 0), dict.fromkeys(sources, "")
+    after = dict.fromkeys(sources, "")
     walking, stop, cut, shown = list(sources), None, len(sources), 0
-    withheld: str | None = None
+    size, withheld, unread = LINES_PER_ROW + 1, None, False
     try:
-        async with asyncio.timeout_at(session._deadline):
+        async with session.apart():
             while walking and shown <= LINES_PER_PAGE:
+                await session.begin_scan(_LINES_LEAVE)
                 found = await outbound_edge_ids(
                     session._conn, session.unit, tuple((key, after[key]) for key in walking),
-                    LINES_PER_ROW + 1)
+                    size)
                 by_source: dict[str, list[str]] = {}
                 for source, key in found:
                     by_source.setdefault(source, []).append(key)
@@ -426,11 +431,16 @@ async def holding_lines(
                     # At most a page's lines and a row's edges: one statement takes them.
                     piece = _piece(queue, by_source, LINES_PER_PAGE + 1 - shown)
                     ids = tuple(key for source in piece for key in by_source.get(source, ()))
-                    admitted, cause = await _admitted_lines(session, ids)
-                    withheld = withheld or cause
+                    admitted: dict[str, GraphEdge] = {}
+                    # An edge has two ends, and no more of them are admitted together than that.
+                    most = max(1, session._budget.edges // 2)
+                    for at in range(0, len(ids), most):
+                        await session.begin_scan(_LINES_LEAVE)
+                        lines, cause = await _admitted_lines(session, ids[at:at + most])
+                        admitted |= lines
+                        withheld = withheld or cause
                     for source in piece:
                         keys = by_source.get(source, [])
-                        examined[source] += len(keys)
                         carried = min(len(kept[source]), LINES_PER_ROW)
                         for key in keys:
                             # Two rows a line led to may be told as one: it is one line then.
@@ -440,25 +450,26 @@ async def holding_lines(
                         if shown > LINES_PER_PAGE:
                             cut = min(cut, place[source] + 1)
                             break
-                        if len(keys) <= LINES_PER_ROW or len(kept[source]) > LINES_PER_ROW:
-                            continue
-                        if examined[source] >= LINES_EXAMINED_PER_ROW:
-                            stop = GraphStop("edges", "candidates")
+                        if len(keys) < size or len(kept[source]) > LINES_PER_ROW:
                             continue
                         after[source] = keys[-1]
                         following.append(source)
                 walking = [source for source in following if place[source] < cut]
+                # What is hidden may be very much, and is then passed in longer steps.
+                size = max(size, min(2 * size, LINES_EXAMINED_PER_ROW))
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))
-    except (sa.exc.SQLAlchemyError, TimeoutError):
-        return GraphReadResult("unavailable", cause="statement_failed")
+    except FAULTS:
+        unread = True
     if any(len(kept[source]) > LINES_PER_ROW for source in sources[:cut]):
-        stop = stop or GraphStop("edges", "rows")
-    lines = [edge for source in sources for edge in sorted(
-        kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target))]
-    if len(lines) > LINES_PER_PAGE:
+        stop = GraphStop("edges", "rows")
+    given = tuple(edge for source in sources for edge in sorted(
+        kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target)))
+    if len(given) > LINES_PER_PAGE:
         stop = GraphStop("edges", "edges")
-    return but_withheld(tuple(lines[:LINES_PER_PAGE]), withheld, stop)
+    given = given[:LINES_PER_PAGE]
+    return (GraphReadResult("partial", given, stop, "statement_failed") if unread else
+            but_withheld(given, withheld, stop))
 
 
 def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list[str]:

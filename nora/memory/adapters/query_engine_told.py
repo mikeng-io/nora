@@ -84,6 +84,21 @@ def lineage_now(clock: Any = None) -> sa.ColumnElement[Any]:
          entry(entry("message", SAID, m.origin_room))), else_=m.lineage)
 
 
+async def message_words(
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...],
+) -> dict[str, str | None]:
+    """What each of these messages is stored as now; none where its latest edit has other limits
+    than it, for that is not applied and the old words do not stand."""
+    if not ids:
+        return {}
+    m, e = MESSAGES.c, MESSAGE_EDIT.c
+    applied = sa.and_(_newest(e.exposure, m.exposure) == m.exposure,
+                      _newest(e.lineage, m.lineage) == m.lineage)
+    return dict((await conn.execute(sa.select(
+        m.graph_id, sa.case((applied, _body())),
+    ).where(m.unit == unit, m.graph_id.in_(ids)))).tuples().all())
+
+
 def _worded() -> sa.ColumnElement[bool]:
     """Whether a message has words of its own beside what it was sent with."""
     return sa.func.regexp_replace(_body(), SENT_MARKER, "", "g").regexp_match(_WORD)

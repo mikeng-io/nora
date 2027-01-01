@@ -27,11 +27,15 @@ MAX_HOLDINGS_PAGE = 1000
 MAX_HOLDING_IDS = 50
 #: The lines a row's shape carries: the edges leaving it, of these types.
 LINE_TYPES: tuple[EdgeType, ...] = ("cites", "draws_on", "rests_on", "serves", "closed_by")
-#: Lines one row may carry and one page may carry, both counted once admitted; and the edges
-#: examined leaving one row, far above any real row, so the work stays bounded.
+#: Lines one row may carry and one page may carry, both counted once admitted; and how many edges
+#: leaving one row are examined at a time, which is no bound of what is found.
 LINES_PER_ROW = 64
 LINES_PER_PAGE = 8000
 LINES_EXAMINED_PER_ROW = 1024
+#: The edges a query follows, either way: the lines, and what a row is about.
+WALKED: tuple[EdgeType, ...] = ("about", *LINE_TYPES)
+#: The most rows one query answers with.
+MAX_FOUND = 100
 
 HoldingState = Literal["current", "disputed", "settled", "open", "ended"]
 SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
@@ -118,6 +122,16 @@ def sent_as(row: GraphRow) -> Sent | None:
         # A retirement is its own revision, asserted when the matter was closed.
         return Sent("settled", row.valid_to or row.asserted_at)
     return None
+
+
+def is_found(row: GraphRow) -> bool:
+    """Whether a query gives a row: what the shape sends, and a thing that rows are about. What only
+    points at a person, a room, a unit or Nora is no thing: its rows name whom and where."""
+    if row.deleted_source or row.unavailable is not None:
+        return False
+    if row.kind == "entity":
+        return row.state == "admitted" and row.pointer is None and not row.revoked
+    return sent_as(row) is not None
 
 
 def _of_a_matter(row: GraphRow) -> bool:

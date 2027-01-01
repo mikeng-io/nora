@@ -9,7 +9,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TypeVar
+from typing import Protocol, TypeVar, runtime_checkable
 
 from nora.agent.egress import mask_coordinates
 from nora.domain.api import NamedRoom, Read, ReadOutcome, Scope, ScopeKind
@@ -27,6 +27,15 @@ LOOP_HELD_SECONDS = 0.01
 SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 
 TextScreen = Callable[[str], str | None]
+
+
+@runtime_checkable
+class ReadScreen(Protocol):
+    """A `TextScreen` that can look once at what it screens by, for all the texts of a read."""
+
+    def for_one_read(self) -> TextScreen: ...
+
+
 RoomKey = tuple[str, str]
 RoomLabel = Callable[[str, str], str]
 PrimaryRoom = Callable[[str, str], str]
@@ -91,6 +100,13 @@ class ReleaseGuard:
         self._bindings = bindings
         self._screen = screen
         self._clock = clock
+
+    def for_one_read(self) -> ReleaseGuard:
+        """This guard, with its screen as it stands now, for all the texts of one read."""
+        if not isinstance(self._screen, ReadScreen):
+            return self
+        return ReleaseGuard(source=self._source, bindings=self._bindings,
+                            screen=self._screen.for_one_read(), clock=self._clock)
 
     def read_clock(self) -> datetime:
         return self._clock()

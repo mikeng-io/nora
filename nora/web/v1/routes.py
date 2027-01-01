@@ -213,7 +213,10 @@ class CollectionRoute(Generic[ItemT]):
     query_type: type[BaseModel] | None = None
     paged: bool = False
     query_body_type: type[BaseModel] | None = None
-    query_handler: ListHandler[ItemT] | None = None
+    query_handler: ListHandler[Any] | None = None
+    #: What a query gives, where that says more of an item than a list does. Its pages then name the
+    #: bounds they stopped at (`Page.limits`).
+    found_type: type[BaseModel] | None = None
     sub_collection: SubCollectionRoute[Any] | None = None
     #: The largest page a caller may ask of this collection: 50 unless the route says more.
     max_limit: int = MAX_PAGE_LIMIT
@@ -264,6 +267,10 @@ class CollectionRoute(Generic[ItemT]):
                 reserved=reserved,
                 context="CollectionRoute.query_body_type",
             )
+        if self.found_type is not None:
+            _validate_model_type(self.found_type, field_name="CollectionRoute.found_type")
+            if self.query_handler is None:
+                raise ValueError("CollectionRoute.found_type requires query_handler")
         if self.query_handler is not None and not callable(self.query_handler):
             raise TypeError("CollectionRoute.query_handler must be callable when set")
         if not isinstance(self.callers, frozenset) or any(

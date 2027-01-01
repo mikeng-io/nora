@@ -9,20 +9,22 @@ text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Collection,
+    Iterator,
+    Mapping,
+)
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
-from types import MappingProxyType
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Literal, TypeVar
 
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.domain.clearance import Clearance
-from nora.domain.lineage import RoomFacts, room_key
-from nora.domain.managed import CheckResult
 from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
@@ -37,6 +39,7 @@ from nora.memory.adapters.query_engine_holdings import (
     open_rows_range,
     window_rows,
 )
+from nora.memory.adapters.query_engine_member_scope import MemberScopeSnapshot
 from nora.memory.adapters.query_engine_ranges import (
     change_askers,
     deed_ids_serving,
@@ -49,11 +52,13 @@ from nora.memory.adapters.query_engine_ranges import (
 from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_shown import by_shown_words
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_situations import cut_words, open_situations
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
+from nora.memory.adapters.query_engine_walk import around, current_found
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
@@ -74,76 +79,18 @@ from nora.memory.domain.query_engine import (
     GraphReadResult,
     GraphReadTime,
     GraphRow,
+    GraphStep,
     GraphStop,
     MessageMedia,
     ReadProjection,
+    ShownWords,
     SkillAccount,
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
 
-
-class MemberScopeSnapshot(Protocol):
-    """One viewer's managed access, as `viewer_scopes` answers it."""
-
-    @property
-    def units(self) -> frozenset[str]: ...
-
-    @property
-    def rooms(self) -> frozenset[tuple[str, str]]: ...
-
-    @property
-    def direct_units(self) -> frozenset[str]: ...
-
-    @property
-    def room_units(self) -> Mapping[tuple[str, str], str]: ...
-
-
 _T = TypeVar("_T")
-
-MemberAccess = Callable[[str], Awaitable[MemberScopeSnapshot | CheckResult]]
-
-
-class PageAccess(Protocol):
-    """What one person may be shown of a unit, and every room known in it."""
-
-    access: IdentityAccess
-
-    async def of_oneself(self, unit: str, person: str) -> Clearance: ...
-
-    async def unit_room_index(
-        self, unit: str,
-    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]: ...
-
-
-async def member_scope(
-    viewer_access: MemberAccess, pages: PageAccess, unit: str, viewer: str, *,
-    outside: bool = False,
-) -> tuple[MemberScope, MemberScopeSnapshot]:
-    """Mint the member's scope in `unit` before any snapshot opens; what is unread of it makes it
-    unavailable. The answer of managed access is asked first: whoever compares it afterwards then
-    learns of a change between the two."""
-    try:
-        snapshot = await viewer_access(viewer)
-        presented = await pages.access.presented_by(viewer)
-        if isinstance(snapshot, CheckResult) or presented is None:
-            raise RetrievalUnavailableError("member_access_unavailable")
-        _, keys, private = await pages.unit_room_index(unit)
-    except RetrievalUnavailableError:
-        raise
-    except Exception as exc:
-        raise RetrievalUnavailableError("member_access_unavailable") from exc
-    clearance = await pages.of_oneself(unit, viewer)
-    if outside:
-        clearance = clearance.for_outside()
-    known = {ref: key for ref, key in keys.items() if ref not in private}
-    return MemberScope(
-        unit=unit, viewer_ids=frozenset((viewer, *presented[0])), clearance=clearance,
-        known=MappingProxyType(known), outside=outside,
-        viewed=frozenset(
-            key for (platform, ref), owner in snapshot.room_units.items()
-            if owner == unit and (key := known.get(room_key(platform, ref))) is not None),
-    ), snapshot
+_STATEMENT_LIMIT = sa.text("SELECT set_config('statement_timeout', :to, true)")
 
 
 class _MemberSession(SqlGraphRead):
@@ -172,6 +119,34 @@ class _MemberSession(SqlGraphRead):
         self._sightings = False
         self.room_sightings = RoomSightings(conn, scope.unit, access)
         self.reuse_retrieval_work()
+
+    @asynccontextmanager
+    async def apart(self) -> AsyncIterator[None]:
+        """A part of its own: where it fails or is slow, the rest of the read goes on."""
+        async with (asyncio.timeout_at(self._deadline), self._conn.begin_nested(),
+                    self.scanning()):
+            await self._end_by(self._deadline)
+            yield
+
+    @asynccontextmanager
+    async def scanning(self) -> AsyncIterator[None]:
+        """Steps with a limit each, which what is read after them does not keep."""
+        was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
+        yield
+        await self._conn.execute(_STATEMENT_LIMIT, {"to": was})
+
+    async def begin_scan(self, kept: int = 4) -> None:
+        """Before each step of what looks for rows: one part in `kept` of the time is for loading
+        them, so a step that would begin in it is refused."""
+        await self._end_by(self._deadline - self._budget.seconds / kept)
+
+    async def _end_by(self, deadline: float) -> None:
+        """Let Postgres end a slow statement at half of what is left until `deadline`."""
+        # One that is cancelled from here takes its connection along, and all that was found.
+        left = deadline - asyncio.get_running_loop().time()
+        if left <= 0:
+            raise RetrievalUnavailableError("no_time_left")
+        await self._conn.execute(_STATEMENT_LIMIT, {"to": str(max(1, int(left * 500)))})
 
     def _asks_about(self, people: frozenset[str]) -> bool:
         return bool(people)  # Whose play the member may know is asked of each row.
@@ -524,17 +499,11 @@ class _MemberSession(SqlGraphRead):
         rest of the read goes on."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
-        # Postgres ends it, for a statement that is cancelled from here takes its connection along.
-        left = self._deadline - asyncio.get_running_loop().time()
-        limit = sa.text("SELECT set_config('statement_timeout', :to, true)")
         try:
-            async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
-                was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
-                await self._conn.execute(limit, {"to": str(max(1, int(left * 500)))})
+            async with self.apart():
                 found = await newest_media(
                     self._conn, self._unit, graph_ids, each, self.searched(),
                     partial(link_carries, self))
-                await self._conn.execute(limit, {"to": was})
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
@@ -605,8 +574,9 @@ class _MemberSession(SqlGraphRead):
 
 
 class SqlMemberRead:
-    """A member read's whole surface: no search, key or page operation reaches it, and its ranges
-    are the holdings and what people did online, so nothing can call one that asks no clearance."""
+    """A member read's whole surface: no key or page operation reaches it, its ranges are the
+    holdings and what people did online, and its search is that of a query over holdings, so nothing
+    can call one that asks no clearance."""
 
     def __init__(self, session: _MemberSession) -> None:
         self._session = session
@@ -710,6 +680,23 @@ class SqlMemberRead:
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()
+
+    @property
+    def left_out(self) -> str | None:
+        return self._session.left_out
+
+    async def current_found(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]:
+        return await current_found(self._session, graph_ids)
+
+    async def by_words(
+        self, words: str, places: int, shown: ShownWords,
+    ) -> GraphReadResult[GraphRow]:
+        return await by_shown_words(self._session, words, places, shown)
+
+    async def around(
+        self, rows: tuple[str, ...], seen: Collection[str], places: int,
+    ) -> GraphReadResult[GraphStep]:
+        return await around(self._session, rows, seen, places)
 
     async def opted_out(self) -> frozenset[str]:
         return await self._session.opted_out()

@@ -81,11 +81,13 @@ async def intention(scenario: Any, key: str, *, room: str | None = ROOM, state: 
     return key
 
 
-async def edge(scenario: Any, source: str, target: str, kind: str = "rests_on") -> None:
+async def edge(scenario: Any, source: str, target: str, kind: str = "rests_on", *,
+               at: datetime | None = None, **fields: Any) -> None:
     await scenario.graph.create(EDGE, {
         "id": f"edge:{kind}:{source}:{target}", "unit": UNIT, "kind": "edge",
         "basis": "computed", "state": "live", "exposure": "external", "writer": "fixture",
-        "type": kind, "src_id": source, "dst_id": target, "asserted_at": ago(hours=2),
+        "type": kind, "src_id": source, "dst_id": target,
+        "asserted_at": at or ago(hours=2), **fields,
     })
 
 
@@ -124,6 +126,13 @@ class Door:
                                                  if k not in ("when", "trace")}})
 
 
+def route_of(graph: Any, *, names: Any = None, engine: Any = None) -> Any:
+    return holdings_route(
+        graph=engine or graph.engine, bindings=names or _Bindings(),
+        viewer_access=graph.ask, screen=_screen(), room_label=_label,
+        read_timeout=60)  # what is tested is the answer, not how busy the machine is
+
+
 async def make_door(
     scenario: Any, aiohttp_client: Any, *, names: Any = None,
     engine: Callable[[Any], Any] | None = None,
@@ -141,10 +150,7 @@ async def make_door(
             session_id=f"sess-{person}", external_id=person, authenticated_at=NOW,
             expires_at=NOW + timedelta(days=1), methods=("code",)))
     metrics = Metrics()
-    route = holdings_route(
-        graph=engine(graph.engine) if engine else graph.engine, bindings=names or _Bindings(),
-        viewer_access=graph.ask, screen=_screen(), room_label=_label,
-        read_timeout=60)  # what is tested is the answer, not how busy the machine is
+    route = route_of(graph, names=names, engine=engine(graph.engine) if engine else None)
     app = build_public_door(routes=(route,), metrics=metrics, bindings=graph.bindings,
                             sessions=sessions)
     return Door(await aiohttp_client(app), graph, metrics)

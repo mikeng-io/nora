@@ -415,6 +415,8 @@ class Page(Generic[T]):
     next_cursor: str | None = None
     complete: bool = True
     covers: tuple[datetime, datetime] | None = None
+    #: The bounds a query stopped at, each in a word of its route, where the answer states them.
+    limits: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.items, tuple):
@@ -432,6 +434,7 @@ class Page(Generic[T]):
             next_cursor=self.next_cursor,
             complete=self.complete,
             covers=self.covers,
+            limits=self.limits,
         )
 
 

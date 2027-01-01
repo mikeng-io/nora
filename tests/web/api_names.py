@@ -25,6 +25,7 @@ EXCEPTIONS: dict[str, str] = {
     "filter graph/holdings ids": "the design's one exception: rows are named to get their words",
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
     "field HoldingDetail.by": "the design's one exception: it points into the row's own `people`",
+    "field FoundHolding.by": "the design's one exception: it points into the row's own `people`",
     "field sign_in.app.request.code_challenge_method": "PKCE's own name of the one method taken",
     "field ThreadClosed.closed_by": "a row of the graph closes a matter, and its `by` is a person",
     "field calls.to_page.Line.by": "which of the two speaks, `person` or `nora`: it names nobody",

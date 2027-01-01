@@ -31,14 +31,16 @@ from tests.infra.test_graph_holdings import (
 )
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
+from tests.infra.test_graph_holdings_query import found
 from tests.infra.test_graph_threads import A, B, _Bindings
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
 OTHER_UNIT, AWAY = "zz-holdings-unit", "holdings-away"
 
 
-async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[str, str]]) -> None:
-    """Situations in the group room and `draws_on` edges between them, in a few statements."""
+async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[str, str]],
+                type_: str = "draws_on") -> None:
+    """Situations in the group room and edges between them, in a few statements."""
     rows = [{
         "unit": UNIT, "kind": "claim", "basis": "inferred", "reasoning": "told",
         "confidence": "high", "part": "situation", "state": "live", "writer": "fixture",
@@ -47,7 +49,7 @@ async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[s
     } for row in claims]
     links = [{
         "id": f"edge:{source}:{target}", "unit": UNIT, "kind": "edge", "basis": "computed",
-        "state": "live", "exposure": "external", "writer": "fixture", "type": "draws_on",
+        "state": "live", "exposure": "external", "writer": "fixture", "type": type_,
         "src_id": source, "dst_id": target, "asserted_at": NOW,
     } for source, target in edges]
     async with scenario.engine.begin() as conn:
@@ -93,6 +95,45 @@ async def test_a_row_with_more_admitted_lines_than_it_may_carry_is_partial(door,
         await edge(scenario, plan, target, "draws_on")
     page = await door.payload(until=_iso(NOW))
     assert page["complete"] is False and len(page["items"][0]["lines"]) == 64
+
+
+async def test_very_many_hidden_ends_never_make_a_row_partial(door, scenario, monkeypatch):
+    """150 links to what the viewer may not see, all before the three to what they may, where 65 at
+    most are looked at together: the list and a query give the three, and say nothing of a limit."""
+    plan = await claim(scenario, "claim:many-hidden", at=ago(hours=1))
+    targets = await _targets(scenario, 3)
+    for target in targets:
+        await edge(scenario, plan, target, "draws_on")
+    monkeypatch.setattr(holdings_engine, "LINES_EXAMINED_PER_ROW", 65)
+    before = await door.bytes_of(until=_iso(NOW)), await found(door, ids=[plan])
+    hidden = [f"claim:a-hidden-{n:03}" for n in range(150)]
+    await _bulk(scenario, [
+        {"id": key, "asserted_at": ago(days=200), "origin_room": f"signal:{OTHER_ROOM}"}
+        for key in hidden], [(plan, key) for key in hidden])
+    assert (await door.bytes_of(until=_iso(NOW)), await found(door, ids=[plan])) == before
+    assert [line["to"] for line in before[1]["items"][0]["lines"]] == targets
+    assert (before[1]["complete"], before[1]["limits"]) == (True, [])
+
+
+async def test_lines_that_were_not_read_are_named_by_every_list_and_by_id(
+    door, scenario, monkeypatch,
+):
+    """An answer that lacks them never passes for a whole one, nor for one that says not why."""
+    plan = await intention(scenario, "intention:unread", at=ago(hours=1))
+    window = {"until": _iso(NOW)}
+    asks: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("", window), ("", {"open": "true"}), ("", {"ids": plan}), (f"/{plan}", {}))
+
+    async def said() -> list[Any]:
+        answers = [await door.get(path, **query) for path, query in asks]
+        return [(status, body["outcome"], body["from"]["complete"], body["from"]["failed"])
+                for status, body in answers]
+    assert await said() == [(200, "ok", True, [])] * 4
+
+    async def late(*_: Any) -> Any:
+        raise TimeoutError
+    monkeypatch.setattr(holdings_engine, "outbound_edge_ids", late)
+    assert await said() == [(200, "ok", False, ["graph.holdings.lines"])] * 4
 
 
 async def test_a_page_of_many_rows_with_40_lines_each_answers_and_stops_at_its_lines(

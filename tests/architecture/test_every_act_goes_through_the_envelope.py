@@ -431,6 +431,9 @@ KNOWN_CALLS = {
                                    'install_revocations_in sa.delete GRAPH_SEARCH': 2},
  'infra/sql/history.py': {'append_only_as_of conn.stream': 1, 'as_of conn.stream': 1},
  'memory/adapters/query_engine_matches.py': {'_told read._conn.stream': 1},
+ # Rows of a query over holdings, and the links of one, read a step at a time by a database cursor.
+ 'memory/adapters/query_engine_shown.py': {'_steps session._conn.stream': 1},
+ 'memory/adapters/query_engine_walk.py': {'_Around.read conn.stream': 1},
  'subject/window_presence.py': {'_arrival_seen conn.stream': 1},
  'infra/sql/music_queue.py': {'SqlMusicQueueStore._clear sa.delete MUSIC_QUEUE': 1,
                               'SqlMusicQueueStore._enqueue sa.insert MUSIC_QUEUE': 1,
