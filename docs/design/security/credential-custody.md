@@ -57,6 +57,10 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   and changes neither afterwards, nor says what became of it or when it was: a request that waited too long it ends by a function with that one right. No other
   process may do any of it. The door does say who asks, so one that is taken over can ask as anybody but the operator,
   and the main process checks only whether that person may; a feature it switches without being checked at all.
+- **Who changed a setting is the main process's line too.** It stands in the journal of the operations on people, where the
+  door may write, and the database refuses every login but the main process's and the owner's a line of that kind and any change to one. A price
+  is not held so: the door changes one itself, so a door that is taken over can name anybody but the operator there. Nor is which person
+  a former one became, by which the web app tells the name: every process may write that.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
   The door can add a candidate for any service.
@@ -77,6 +81,8 @@ A value given under the old half after the third step would never open once the 
 - **A false line in the record.** The door and the main process each say for whom they act, though the door never for the operator. The database adds the
   time and its own user, which neither can write, so a line shows which of the two wrote it.
 - **An old row put back whole** by the tables' owner or a superuser. It is bound to its version and opens again.
+- **A change of a setting that is told as done and was not.** The main process takes a request as done once the journal holds its id,
+  and a door that is taken over can write a line of another kind under that id first. The setting stays as it was.
 - **A blocked place.** One candidate waits at a time, so a door that is taken over can fill the place until the main process
   removes it.
 - **A master key that leaked.** Locking anew keeps the data keys, so an old copy of the database still opens with the
