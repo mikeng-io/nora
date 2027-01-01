@@ -25,9 +25,11 @@ matter; the shape does. One of these signs is enough:
 - somebody asks whether, why, when or how well something works;
 - something is wanted and nobody knows yet what would bring it about;
 - published work or other systems are read to decide something;
-- a baseline, a set of questions or an experiment is made in order to learn from it;
-- it is asked for as a study, or the work itself carries the name of an area under
-  [what we want to know](#what-we-want-to-know), and not only the page or tool it touches.
+- a baseline, a set of questions or an experiment is made in order to learn from it.
+
+Work asked for by the name of an area under [what we want to know](#what-we-want-to-know) is taken
+as a study until it is clear that no answer is sought. A page or a tool that carries such a name
+makes no study of the work on it.
 
 It is no study when the answer can be looked up, when one failure's cause is sought, or when a change
 already decided is only tried or confirmed. Work often becomes a study midway: from then on it is one.

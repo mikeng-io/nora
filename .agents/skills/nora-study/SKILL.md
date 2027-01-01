@@ -1,6 +1,6 @@
 ---
 name: nora-study
-description: Runs a study, work whose answer nobody here has or can look up. Load for which way is better, would it help, what could we do about it, how do others do it, research, a benchmark, an experiment, a baseline, a build turned into one; epistemic exploration or cognition, cognitive architecture or augmentation, evaluation science. Not a failure's cause (nora-diagnose) or a decided change (nora-eval).
+description: Runs a study, a question nobody here can answer or look up. Load for which way is better, would it help, what could we do about it, how others do it, research, a benchmark, experiment or comparison baseline, a build turned into one; epistemic exploration or cognition, cognitive architecture or augmentation, evaluation science. Not a failure's cause (nora-diagnose) or a decided change (nora-eval).
 ---
 
 # nora-study
