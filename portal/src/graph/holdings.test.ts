@@ -384,7 +384,7 @@ test("words that are not there yet are not taken for words that stay in a direct
 });
 
 test("what came with the words of a row stays when the shape is read again", async () => {
-  const given = { title: "Friday", of: "asked", emoji: "❤️", replies: 2, reactions: 1 };
+  const given = { title: "Friday", of: "asked", emoji: "❤️", replies: 2, reactions: 1, before: { title: "Thursday", summary: null, text: "words", due_at: null, written_at: null } };
   nora.begin([row("asked", "item", "message", 4, { by: "ann" }), row("heart", "item", "reaction", 3, { by: "ben", text: "words of asked", words: "sent", ...given })]);
   const { held } = await look(), k = held.graph.get().of("heart")!;
   held.say([k]);

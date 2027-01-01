@@ -210,13 +210,15 @@ ENGINE_SQL_OWNERS = (
     # Each id is then admitted like any other: by the search, or as a version of a shown entity.
     | {("nora.memory.adapters.query_engine_entities", name)
        for name in ("nearest_entities", "versions_of", "notes_about")}
-    # The member's holdings range, each row admitted by their clearance on the same snapshot;
-    # of admitted rows' messages only whose each is, that it stands and which pictures it
-    # carried; and what the pictures of the messages a claim cites show.
+    # The member's holdings range, each row admitted by their clearance on the same snapshot; of
+    # admitted rows only whose each message is, that it stands, which pictures it carried and what
+    # they show, and of which all they came from still stands, so that the others are told less.
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
+    | {("nora.memory.adapters.query_engine_standing", name)
+       for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)

@@ -355,6 +355,7 @@
 | relation | what people, groups and things are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart |  | [design/cognition/relations.md](design/cognition/relations.md) |
 | remember | what Nora holds comes back when something touches it, by itself or because she asks for it; storing alone is not remembering |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
+| replay | the few matters Nora came to understand something about lately, played in one go on the cloth seen from close by |  | [design/web/graph.md](design/web/graph.md) |
 | replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | request | something asked of somebody who has said neither yes nor no; a question, and never yet owed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | requires | the deployment features a case needs, whose absence makes the trial ERROR, never a skip |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |

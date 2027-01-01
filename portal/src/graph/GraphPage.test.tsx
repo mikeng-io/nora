@@ -99,6 +99,15 @@ test("a matter is told to its end though nothing says when its next step is due,
   expect(find(".gtell")).toBeNull();
 });
 
+test("what is new can be played only while there is something new", async () => {
+  const offered = () => [...box.querySelectorAll(".gtop button")].some((b) => b.textContent === "What did I miss?");
+  await open(matter());
+  expect(offered()).toBe(true);
+  await act(async () => root!.unmount());
+  await open(matter().map((r) => ({ ...r, at: hours(-24 * 8), written_at: hours(-24 * 8) })));
+  expect(offered()).toBe(false);
+});
+
 test("a belief is worded as it stands: held, held at the time, or questioned and then never as sure", async () => {
   const told = async (more: Partial<Holding>, id = "belief", where = ".gself") => {
     await open([...matter().map((r) => (r.id === "belief" ? { ...r, ...more } : r)), row("leans", "claim", "trait", 2, { state: "current", lines: line("draws_on", "belief") })], { row: id });

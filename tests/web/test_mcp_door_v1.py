@@ -89,7 +89,7 @@ WITHHELD: dict[str, set[str]] = {
     "AttachmentBlob": {"hash", "key"},
     "ClaimItem": {"from_direct_room"},
     "DraftItem": {"message"},
-    "Holding": {"ending"},
+    "Holding": {"before", "ending", "written_at"},
     "InstallationItem": {"map_seconds", "notification_key"},
     "MediaItem": {"people"},
     "MediaDetail": {"caption", "faces_sought", "full", "people", "withheld"},
@@ -105,7 +105,8 @@ WITHHELD: dict[str, set[str]] = {
     "ThreadPlace": {"id", "point"},
 }
 #: Shapes nothing of which is told.
-WHOLLY_WITHHELD = {"DirectSource", "MusicPlayer", "PlacePoint", "ThreadClosed", "ThreadDeed"}
+WHOLLY_WITHHELD = {
+    "DirectSource", "HoldingBefore", "MusicPlayer", "PlacePoint", "ThreadClosed", "ThreadDeed"}
 ALL_KINDS = frozenset(
     f"{path.split('/')[2]}.{kind}" for path, kinds in OPENED.items() if kinds is not True
     for kind in kinds)

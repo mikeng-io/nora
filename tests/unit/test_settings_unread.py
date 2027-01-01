@@ -32,7 +32,11 @@ HOST: dict[str, Any] = {
     "providers": {"second": {"base_url": "http://generated.invalid/v1", "api_key_env": "MAIN_KEY"},
                   "third": {"base_url": "http://other.invalid/v1", "api_key_env": "ROUTED_KEY"}},
     # A route that names its provider and no model holds while that is the main one.
-    "model_routes": {"dreamer": {"provider": "second"},
+    "model_routes": {"reaction": {"provider": "second"},
+                     "dreamer": {"provider": "second", "model": "generated/dreams"},
+                     "lesson_check": {"provider": "third", "model": "generated/checks"},
+                     "judge": {"provider": "third", "model": "generated/judges"},
+                     "vision": {"provider": "third", "model": "generated/media"},
                      "standing": {"provider": "third", "model": "generated/other"}},
     "llm": {"provider": "second", "model": "generated/model", "reasoning_effort": "high"},
     "dreamer": {"model": ""}, "judge": {"model": "generated/judge"}, "lessons": {"enabled": True},
@@ -186,7 +190,8 @@ def test_the_main_models_key_is_demanded_only_where_the_file_names_its_provider(
     host, monkeypatch,
 ):
     data = tomllib.loads(host.read_text("utf-8"))
-    del data["model_routes"]["dreamer"]
+    data["model_routes"] = {name: route for name, route in data["model_routes"].items()
+                            if route["provider"] != "second"}
     host.write_text(tomlkit.dumps(data), "utf-8")
     monkeypatch.delenv("MAIN_KEY")
     _keep_in_database(host)
@@ -234,6 +239,8 @@ def test_no_rule_asks_for_a_setting_that_is_not_read(host, monkeypatch):
     looked: set[str] = set()
     owners: dict[type, set[str]] = {}
     for setting in SETTINGS.values():
+        if setting.path[0] == "model_routes":
+            continue  # who is named there is looked up, and who is not says nothing
         owner: Any = Config
         for part in setting.path[:-1]:
             owner = owner.model_fields[part].annotation

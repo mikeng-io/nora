@@ -88,7 +88,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
   const does: Record<Step["id"], () => ReactNode> = {
     passkey: () => <ToYou />,
     model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
-    second_model: () => null, // she names it in her files alone
+    second_model: () => (keys && may ? <Model second told={told} heard={heard} /> : null),
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
@@ -119,20 +119,26 @@ function One({ all, every, everything, label }: { all: Connection[]; every: Conn
   );
 }
 
-/** A key first, and then the provider and the model that she is to think with. */
-function Model({ told, heard }: { told: Told; heard: Heard }) {
+const MAIN = ["llm.provider", "media.describe.image.model", "llm.model"], SECOND = ["model_routes.lesson_check.provider", "model_routes.lesson_check.model"];
+/** A key first, and then the provider and the model that she is to think with. `second`: those of the one that checks what she learns. */
+function Model({ told, heard, second = false }: { told: Told; heard: Heard; second?: boolean }) {
   const ways = useConnections(told), { items } = ways, models = items.filter((c) => c.kind === "models"), ready = models.filter((c) => c.credential), [more, setMore] = useState(false);
-  const all = useQuery(panel.settings).data?.payload?.items ?? [], sets = all.filter((s) => s.id === "llm.provider" || s.id === "llm.model");
-  const keyOf = (name: string) => { const way = models.find((c) => c.id === `models.${name}`); return way && !way.credential ? { how: "none" as const, at: null } : undefined; }, provider = sets.find((s) => s.id === "llm.provider")?.value;
+  const all = useQuery(panel.settings).data?.payload?.items ?? [], [blind, setBlind] = useState(false), eyes = all.find((s) => s.id === MAIN[1]);
+  // She takes no main model while she is to look at pictures and has nothing to do it with, so that is asked for before it.
+  if (!blind && eyes && !eyes.value) setBlind(true);
+  const sets = (second ? SECOND : MAIN).flatMap((id) => all.filter((s) => s.id === id && (s !== eyes || blind))), both = sets.filter((s) => s !== eyes);
+  const keyOf = (name: string) => { const way = models.find((c) => c.id === `models.${name}`); return way && !way.credential ? { how: "none" as const, at: null } : undefined; }, provider = both[0]?.value;
   // Both count at once while she runs without a model, so with both of them she is on her way.
-  const starts = sets.length === 2 && sets.every((s) => s.applies === "at_once" && s.value) && !keyOf(String(provider));
+  const starts = !second && both.length === 2 && both.every((s) => s.applies === "at_once" && s.value) && !keyOf(String(provider));
+  if (second && sets.some((s) => s.at_host)) return <p className="soft">{p("step.atHost")}</p>;
   return (
     <>
       {!!ready.length && <ul className="cp-sets">{ready.map((c) => <li key={c.id} className="cp-have"><b>{nameOfWay(c)}</b><Stands way={c} /></li>)}</ul>}
       {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} everything={told.everything} label={p("step.model.provider")} />}
       {!!ready.length && !more && models.length > ready.length && <div className="cp-another"><Button variant="link" size="sm" onClick={() => setMore(true)}>{p("step.model.another")}</Button></div>}
-      {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}
-      {starts && <Starts sets={sets} heard={heard} />}
+      {!!ready.length && <><h3>{p(second ? "step.second_model.which" : "step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s === both[0] && { keyOf })} />)}</ul></>}
+      {starts && <Starts sets={both} heard={heard} />}
+      {second && <p className="small soft">{p("step.second_model.later")}</p>}
     </>
   );
 }

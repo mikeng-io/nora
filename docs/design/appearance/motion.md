@@ -30,7 +30,8 @@ links:
 - **The [graph](../web/graph.md) is a world of its own too, and it is made of that ribbon.**
   Arriving there, the strands behind the last page unwind into the threads of the graph.
   A camera moves through it only when a hand or a telling asks for it, and comes to rest within
-  two or three seconds; the words of a telling stand still meanwhile. A thread that is touched
+  two or three seconds; the words of a telling stand still meanwhile. Only the replay is one long
+  shot, since it is asked for as a film: the camera follows her thread, and rests wherever there are words to read. A thread that is touched
   is plucked and rings out. At rest only what is still open drifts.
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
   petals. It turns slowly while she is awake, opens as someone types to her, gathers

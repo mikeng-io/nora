@@ -71,8 +71,9 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
         *(d.provider for d in describers if d is not None and d.enabled))}
     found = []
     # The others can be given a key before one of her jobs is sent there.
-    for name in (*used, *(name for name in cfg.providers if name not in used)):
-        endpoint = cfg.providers[name] if name else None
+    known = cfg.known_providers
+    for name in (*used, *(name for name in known if name not in used)):
+        endpoint = known[name] if name else None
         if endpoint is not None and endpoint.api == BEDROCK:
             continue  # it signs in through AWS and holds no key
         env, url = ((cfg.llm.api_key_env, cfg.llm.base_url) if endpoint is None
@@ -101,5 +102,5 @@ def tried_model(cfg: Config, service: str) -> tuple[str, str | None]:
         describer = cfg.media.describer_for(modality)
         if describer is not None and model_service(describer.provider) == service:
             return cfg.providers[describer.provider].base_url, describer.model
-    return next(p.base_url for name, p in cfg.providers.items()
+    return next(p.base_url for name, p in cfg.known_providers.items()
                 if model_service(name) == service), None

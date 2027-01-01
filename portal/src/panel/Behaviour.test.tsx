@@ -356,7 +356,7 @@ test("what was begun, and what became of it, is still there while it is looked f
   // The two stand on different sides, and either is found alone, together with the other, and not at all.
   for (const words of ["speak", "reflects", "e", "voice notes"]) {
     await seek(words);
-    await sees(() => expect(seen()).toEqual(words === "reflects" ? ["Quiet before she reflects"] : words === "voice notes" ? ["Listen to voice notes"] : expect.arrayContaining(["Speak without being asked"])));
+    await sees(() => expect(seen()).toEqual(words === "reflects" ? ["Second model", "Quiet before she reflects"] : words === "voice notes" ? ["Listen to voice notes"] : expect.arrayContaining(["Speak without being asked"])));
     expect([field("Quiet before she reflects").value, alert("Speak without being asked")]).toEqual(["600", NEVER]);
   }
   expect(heads()).toEqual([[], ["What she may do"]]);
@@ -373,7 +373,7 @@ test("a setting is found by typing, and what was typed stands in the address", a
   await type(main().querySelector("[type=search]"), "zebra");
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("No setting is called that, or does that.Show all of them"));
   await press(button(main(), "Show all of them"));
-  await sees(() => expect(seen()).toHaveLength(15));
+  await sees(() => expect(seen()).toHaveLength(17));
   expect(at.search).toEqual({});
 });
 

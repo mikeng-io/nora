@@ -592,6 +592,8 @@ export const en = {
   "graph.line.closed": "This ended it",
   "graph.openThread": "Open the thread",
   "graph.ask": "Ask Nora",
+  "graph.missed": "What did I miss?",
+  "graph.replay": "What Nora came to understand lately. Left and right go through it, space stops and starts it.",
   "graph.tell": "Tell me how one came about",
   "graph.tellThis": "Tell how it came about",
   "graph.tellAnother": "Tell me another",

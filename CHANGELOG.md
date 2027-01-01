@@ -1,5 +1,39 @@
 # Changelog
 
+## [8.0.131](https://github.com/mikeng-io/nora/compare/v8.0.130...v8.0.131) (2027-01-01)
+
+
+### Features
+
+* **config:** choose a model provider and the second model without config.toml ([5fb6d55](https://github.com/mikeng-io/nora/commit/5fb6d550a94cceffc030e9d4a5b9807e70b841c1))
+
+
+### Bug Fixes
+
+* **cli:** have nora up bring the model routes into the database too ([cb356de](https://github.com/mikeng-io/nora/commit/cb356de7774378f65f5ebdfbb2daff58547bd9e8))
+* **clients:** send a command line sign-in to no address its server may not name ([a0c1922](https://github.com/mikeng-io/nora/commit/a0c1922900447de2e881c851e5258f3d02879fcd))
+* **clients:** use and renew a kept sign-in only at an address it may go to ([ffb29eb](https://github.com/mikeng-io/nora/commit/ffb29eb81e120d6f271f9055fcd9874631e283a5))
+* **config:** compare whole model names at a start, and makers only for a new choice ([225fa8c](https://github.com/mikeng-io/nora/commit/225fa8cc55aac4ae7ff7a5c313e8b470aa16c1b7))
+* **config:** keep a host's own model routes across the update that declares them ([e078bb4](https://github.com/mikeng-io/nora/commit/e078bb4d418ea09f62eacf71d958335da06d855a))
+* **security:** the public door can no longer forge who changed a setting ([e180495](https://github.com/mikeng-io/nora/commit/e1804954664cbdd4b82d1bff34641502ad4cd9a0))
+
+## [8.0.130](https://github.com/mikeng-io/nora/compare/v8.0.129...v8.0.130) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump the base-images group across 7 directories with 1 update ([a8e36cd](https://github.com/mikeng-io/nora/commit/a8e36cd350fc95e720fe5fa48851d469a7d1a240))
+
+## [8.0.129](https://github.com/mikeng-io/nora/compare/v8.0.128...v8.0.129) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump github.com/andybalholm/brotli ([4d83847](https://github.com/mikeng-io/nora/commit/4d83847bc4c9bb73a92d4f0c95817aaf5045c87a))
+* **deps:** Bump the npm-security group across 3 directories with 1 update ([e9bd39d](https://github.com/mikeng-io/nora/commit/e9bd39d0632a1b5d31c8a584dcb3c22895530299))
+* **deps:** Bump ws from 8.23.1 to 8.23.4 in /deploy/whatsapp-bridge ([68920b5](https://github.com/mikeng-io/nora/commit/68920b5887d0117e4238a902fa822684619daf4d))
+* **deps:** bump github.com/jackc/pgx/v5 ([341559b](https://github.com/mikeng-io/nora/commit/341559b697286a7bbae0f5b78feb86450f3f338a))
+
 ## [8.0.128](https://github.com/mikeng-io/nora/compare/v8.0.127...v8.0.128) (2026-12-31)
 
 
