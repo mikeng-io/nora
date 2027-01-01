@@ -298,6 +298,17 @@ async def test_the_second_model_is_there_once_it_answered_a_check(new: Door) -> 
     assert await told() == left
 
 
+async def test_the_second_model_awaited_is_the_one_she_started_with(new: Door) -> None:
+    """It is chosen on the page, after this process read the settings."""
+    chosen = {"model_routes.lesson_check.provider": "openrouter",
+              "model_routes.lesson_check.model": "chosen/second"}
+    await new.starts(**{"llm.model": "talker", "llm.provider": "maker"}, **chosen)
+    for minute, (model, state) in enumerate(((SECOND, "open"), ("chosen/second", "done")), 1):
+        await new.write(MODEL_CALL, at=reach.NOW + timedelta(minutes=minute), job="checking",
+                        model=model, duration_ms=1, outcome="ok")
+        assert (await new.states())["second_model"] == state, model
+
+
 async def test_a_second_factor_is_no_passkey(new: Door) -> None:
     held = new.world.proofs.by_holder["first"]
     held[:] = [replace(held[0], kind="second_factor")]

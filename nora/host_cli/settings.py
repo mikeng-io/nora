@@ -19,6 +19,10 @@ from .names import PLATFORMS, HostError, Origin
 #: takes them out of it, because she does not start where the two say different things.
 DECLARED = (
     "llm.provider", "llm.model", "llm.reasoning_effort", "media.describe.image.model",
+    "model_routes.lesson_check.provider", "model_routes.lesson_check.model",
+    "model_routes.judge.provider", "model_routes.judge.model",
+    "model_routes.dreamer.provider", "model_routes.dreamer.model",
+    "model_routes.vision.provider", "model_routes.vision.model",
     "cognition.quiet_seconds", "cognition.timezone", "search.enabled", "search.provider",
     "image_gen.enabled", "social.enabled", "presence.enabled", "speech.stt.enabled",
     "speech.tts.enabled", "speech.tts.voice", "heartbeat.enabled")

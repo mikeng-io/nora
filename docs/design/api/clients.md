@@ -91,6 +91,12 @@ small set of host commands for when she is stopped or must not be needed.
   The command line keeps one sign-in per server under the instance's name where only that user
   can read it; `--instance` chooses among them, else the default. `nora logout` removes the
   registration at the issuer before forgetting it, and keeps it if asking again could end it.
+- **A sign-in goes only where its server may lead it.** For the command line and MCP alike
+  (`clients/issuer.py`), signing in and out call addresses over TLS only, except on this very
+  device. A server elsewhere never names this device to them by an address or as `localhost`.
+  A kept sign-in is used and renewed by the same rule, and so is the page a person is shown to
+  approve one. An address that is refused is sent nothing, not even to end the registration; logout
+  then forgets the sign-in here and says that it may still be live.
 - **No fresh proof or chat administration on a client sign-in.** On the public door, acts
   needing [fresh proof](../web/sign-in.md#fresh-proof) are refused (do them in the portal, or as
   the operator on the private door), and marked [chat

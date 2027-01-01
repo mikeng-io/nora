@@ -27,6 +27,10 @@ matter; the shape does. One of these signs is enough:
 - published work or other systems are read to decide something;
 - a baseline, a set of questions or an experiment is made in order to learn from it.
 
+Work asked for by the name of an area under [what we want to know](#what-we-want-to-know) is taken
+as a study until it is clear that no answer is sought. A page or a tool that carries such a name
+makes no study of the work on it.
+
 It is no study when the answer can be looked up, when one failure's cause is sought, or when a change
 already decided is only tried or confirmed. Work often becomes a study midway: from then on it is one.
 
@@ -76,4 +80,4 @@ what it leaves open. It states what is known now; a later study that disagrees r
 | **epistemic cognition** | How does an agent know how far to trust what it holds, and does what it learned change what it does? |
 | **epistemic exploration** | How does an agent find a gap that nobody named, such as somebody who is missing, and tell which gaps are worth closing? |
 | **cognitive augmentation** | When does an agent help people see what they would have missed, and when does it only disturb them? |
-| **evaluation** | How are such abilities measured, so that neither the judge's mood nor an easy case decides? |
+| **evaluation science** | How are such abilities measured, so that neither the judge's mood nor an easy case decides? |

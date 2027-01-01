@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from nora.app.installation_api import takes_files
 from nora.app.operator_caller import PEOPLE_ALONE, who_did
 from nora.app.status_api import ByManagement, RecordedHealth
+from nora.config.models import SETTABLE_ROUTES, MediaModality, ModelRoute
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -121,34 +122,51 @@ PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
 
 
 def as_started(cfg: Config, started: Stored | None) -> Config:
-    """The settings with the main model of Nora's last start, where that said it. She takes up
+    """The settings with the models of Nora's last start, as far as that said them. She takes up
     her first one by herself, and this process began before it."""
     if started is None:
         return cfg
-    provider, model = (str(started.get(f"llm.{name}") or "") for name in ("provider", "model"))
-    if provider and provider not in cfg.providers:  # the file was changed in between
+
+    def said(table: str) -> dict[str, str]:
+        return {name: str(started.get(f"{table}.{name}") or "") for name in ("provider", "model")}
+
+    main, known = said("llm"), cfg.known_providers
+    routes = {**cfg.model_routes, **{
+        purpose: ModelRoute(**said(f"model_routes.{purpose}")) for purpose in SETTABLE_ROUTES
+        if f"model_routes.{purpose}.provider" in started}}
+    named = {main["provider"], *(route.provider for route in routes.values())} - {""}
+    if not named <= known.keys():  # the file was changed in between
         return cfg
     return cfg.model_copy(update={
-        "llm": cfg.llm.model_copy(update={"provider": provider, "model": model})})
+        "providers": {**cfg.providers, **{name: known[name] for name in sorted(named)}},
+        "model_routes": routes, "llm": cfg.llm.model_copy(update=main)})
+
+
+def _describes(cfg: Config, modality: MediaModality) -> str:
+    """The model that tells her of a picture, a film or a sound; empty for none."""
+    one = cfg.media.describer_for(modality)
+    if not cfg.media.enabled or one is None or not one.enabled:
+        return ""
+    route = cfg.model_routes.get("vision", ModelRoute())
+    if one.provider or not (one.model or (modality == "image" and route.model)):
+        return one.model
+    return cfg.model_name("vision", one.model)
 
 
 def _models(cfg: Config, started: Stored | None) -> list[ModelItem]:
     cfg = as_started(cfg, started)
     speech, image, video = cfg.speech, cfg.image_gen, cfg.video_gen
-    looks, watches, hears = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
-    held = cfg.media.enabled
     spoken = speech.tts.vertex.model if speech.tts.provider == "vertex" else speech.tts.provider
     lane = getattr(image, image.provider, None)
     named: tuple[tuple[Job, str], ...] = (
         ("talking", cfg.llm.model),
-        ("remembering", cfg.dreamer_model()),
+        ("remembering", cfg.model_name("dreamer", cfg.dreamer_model())),
         # The part after `@` is the checksum of its file.
         ("searching",
          cfg.memory.index.embedder_model.partition("@")[0] if cfg.memory.index.embed else ""),
-        ("looking", looks.model if held and looks is not None and looks.enabled else ""),
-        ("watching", watches.model if held and watches is not None and watches.enabled else ""),
-        ("listening", speech.stt.model if speech.stt.enabled
-         else hears.model if held and hears is not None and hears.enabled else ""),
+        ("looking", _describes(cfg, "image")),
+        ("watching", _describes(cfg, "video")),
+        ("listening", speech.stt.model if speech.stt.enabled else _describes(cfg, "audio")),
         ("speaking", spoken if speech.tts.enabled else ""),
         ("drawing", str(getattr(lane, "model", "") or image.provider) if image.enabled else ""),
         ("filming", video.minimax_cn.model if video.enabled else ""),

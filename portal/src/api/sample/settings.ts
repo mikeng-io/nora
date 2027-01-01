@@ -31,6 +31,8 @@ const DECLARED: Told[] = [
     ["Effort", "How much she thinks before she answers. More is slower and costs more.", efforts("None", "Minimal", "Low", "Medium", "High", "Very high", "Maximum")],
     ["思考程度", "她回答前思考多少。越多越慢，費用也越高。", efforts("不思考", "極少", "低", "中", "高", "很高", "最高")],
     ["思考程度", "她回答前思考多少。越多越慢，费用也越高。", efforts("不思考", "极少", "低", "中", "高", "很高", "最高")]), { choices: EFFORTS, more: "costs" }),
+  text("model_routes.lesson_check.provider", "second-model-provider", "thinks", "", words(["Second model's provider", "Where the model that checks what she learns runs. Another one than her main model's counts once the model is named too."], ["第二個模型的供應商", "核對她所學的模型在哪裏運行。若與主要模型的供應商不同，填寫模型後才生效。"], ["第二个模型的供应商", "核对她所学的模型在哪里运行。如果与主要模型的供应商不同，填写模型后才生效。"]), { choices: ["openrouter", SECOND] }),
+  text("model_routes.lesson_check.model", "second-model", "thinks", "", words(["Second model", "The model that checks what she learns before she keeps it. It can't be the one she reflects with."], ["第二個模型", "她學到的事由它核對過才會留下。不可以是她用來反思的模型。"], ["第二个模型", "她学到的事由它核对过才会留下。不能是她用来反思的模型。"]), { more: "costs" }),
   text("media.describe.image.model", "picture-model", "thinks", "", words(["Looking at pictures", "The model that describes a picture to her."], ["看圖片", "向她描述圖片的模型。"], ["看图片", "向她描述图片的模型。"]), { more: "costs" }),
   { id: "cognition.quiet_seconds", slug: "quiet-before-reflection", area: "thinks", kind: "number", default: 1800, least: 0, words: words(
     ["Quiet before she reflects", "How long a room is quiet before she looks back at what was said.", {}, "seconds"], ["反思前的安靜時間", "聊天室安靜多久之後，她才回看說過的話。", {}, "秒"], ["反思前的安静时间", "聊天室安静多久之后，她才回看说过的话。", {}, "秒"]) },
