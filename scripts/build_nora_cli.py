@@ -114,7 +114,11 @@ def digest(archive: Path) -> str:
 
 
 def same(built: dict[Path, str]) -> None:
-    """That the archives are still those that were checked, after their code has run."""
+    """That their folder still holds the archives that were checked and nothing beside them, after
+    their code has run: all that is there is published."""
+    there = {path for folder in {archive.parent for archive in built} for path in folder.iterdir()}
+    if other := sorted(path.name for path in there ^ built.keys()):
+        raise BuildError(f"added or taken away while they were tried: {other}")
     if changed := [archive.name for archive, before in built.items() if digest(archive) != before]:
         raise BuildError(f"changed while they were tried: {changed}")
 

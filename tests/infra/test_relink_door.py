@@ -256,6 +256,25 @@ async def test_a_first_account_takes_every_management_action_and_fresh_proof(doo
     assert (await door.look("carol", id_))["outcome"] == "nothing_found"
 
 
+async def test_asking_again_gives_the_code_of_a_first_account_to_nobody_who_lost_a_right(
+    door: Door,
+) -> None:
+    await door.forget()
+    key, id_ = Browser().key, str(uuid.uuid4())
+    await door.ask("carol", key, id_)
+    door.bridge.said = [("showing", CODE)]
+    await door.loop.once()
+    # Since an account is on record, who may manage credentials can ask for it to be linked again.
+    await door.desk.say_linked("whatsapp", HERS)
+    _, said = await door.ask("carol", key, id_)
+    assert (said["outcome"], bool(said["payload"]["sealed"])) == ("pending", True)
+    await door.world.take(_allow("carol", Action.MANAGE_SETTINGS, INSTANCE))
+    status, said = await door.ask("carol", key, id_)
+    assert (status, said["outcome"], said["payload"]) == (200, "denied", None)
+    _, said = await door.ask("carol", key, str(uuid.uuid4()))
+    assert said["outcome"] == "pending", "another of their own is theirs to ask for"
+
+
 async def test_a_first_account_is_on_record_before_it_is_told_and_no_other_follows_it(
     door: Door,
 ) -> None:

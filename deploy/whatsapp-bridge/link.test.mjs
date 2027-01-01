@@ -200,6 +200,18 @@ test('the word that it is the first takes the place of no account that is or was
   assert.deepEqual([signedOut.linking.peek(ID).state, signedOut.sockets[0].linked, signedOut.made()], ['other_number', false, []]);
 });
 
+test('a session on the disk that names no number is no place for a first account', async () => {
+  const { root, linking, sockets, made } = bridge({ unused: true });
+  writeFileSync(path.join(root, 'creds.json'), '{}');
+  assert.deepEqual([await begins(linking), sockets.length, made()], ['no_number', 0, []]);
+});
+
+test('an account this process had is no place for a first one, though its session is gone', async () => {
+  const { root, linking, sockets, made } = bridge({ unused: false });
+  rmSync(path.join(root, 'creds.json'));
+  assert.deepEqual([await begins(linking), sockets.length, made()], ['no_number', 0, []]);
+});
+
 test('a first phone is refused where another was linked at the host meanwhile', async () => {
   const { root, linking, sockets, made } = bridge({ unused: true });
   await begins(linking);
