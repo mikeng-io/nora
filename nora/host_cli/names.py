@@ -11,6 +11,8 @@ PLATFORMS = ("discord", "telegram", "whatsapp", "signal", "instagram")
 CAPABILITIES = ("rustfs", "voice", "presence", "analytics", "embedder", "face-recogniser",
                 "firecrawl")
 PORTAL = "portal"
+#: Those whose bridge asks Nora for a token that somebody gave her in the web app.
+CONNECTS = ("discord", "telegram")
 DEFAULT_ORIGIN = "http://localhost:3401"
 DEFAULT_REGISTRY = "ghcr.io/mikeng-io/nora-"
 HEALTH_PORT, PORTAL_PORT = 9100, 3401

@@ -10,7 +10,7 @@ import secrets
 from collections.abc import Callable, Sequence
 
 from .files import EnvFile
-from .names import PORTAL
+from .names import CONNECTS, PORTAL
 
 #: How a credential of one of Nora's services begins, as `nora auth service` prints it.
 PREFIX = "nora_service_"
@@ -60,9 +60,24 @@ def pairs(profile: str) -> tuple[tuple[str, str], ...]:
     begin = f"{profile.upper()}_BRIDGE"
     own = tuple((f"{begin}{part}_CREDENTIAL", f"{begin}{part}_RECOGNISER")
                 for part in ("", "_PROJECTION", "_INTAKE"))
-    if profile == "telegram":  # its bridge asks Nora for a token that was given in the web app
-        return *own, ("TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL", "NORA_SERVICE_TELEGRAM_BRIDGE")
-    return own
+    return (*own, connection_pair(profile)) if profile in CONNECTS else own
+
+
+def connection_pair(platform: str) -> tuple[str, str]:
+    """What the bridge asks Nora for its own token with, and the name of its recogniser."""
+    begin = f"{platform.upper()}_BRIDGE"
+    return f"{begin}_CONNECTION_CREDENTIAL", f"NORA_SERVICE_{begin}"
+
+
+def connection_url(platform: str) -> str:
+    return f"{platform.upper()}_BRIDGE_CONNECTION_URL"
+
+
+def given_in_the_web_app(platform: str, env: EnvFile, profiles: Sequence[str]) -> bool:
+    """Whether its token can be given to Nora while she runs, and need not stand in `.env`."""
+    if platform == "discord" and "voice" in profiles:
+        return False  # the audio controller takes the same token from `.env` alone
+    return platform in CONNECTS and PORTAL in profiles and bool(env.get(connection_url(platform)))
 
 
 def account_key(platform: str) -> str:
@@ -93,8 +108,8 @@ def fill_platform(env: EnvFile, platform: str, key: str = "") -> str:
     key = key or (kept if kept != "default" else "") or f"{platform}-acct-1"
     env.set(account_key(platform), key)
     _fill_pairs(env, platform)
-    if platform == "telegram":
-        env.set("TELEGRAM_BRIDGE_CONNECTION_URL", "http://nora:9110")
+    if platform in CONNECTS:
+        env.set(connection_url(platform), "http://nora:9110")
     return key
 
 

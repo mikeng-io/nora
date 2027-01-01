@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 
 KEY, BOT_TOKEN = "key", "token"
 TAVILY, EXA, GOOGLE_MAPS = "tavily", "exa", "google_maps"
-TELEGRAM, WHATSAPP = "telegram", "whatsapp"
+TELEGRAM, DISCORD, WHATSAPP = "telegram", "discord", "whatsapp"
 _CHATS: tuple[tuple[str, str, Way, tuple[str, ...]], ...] = (
-    (TELEGRAM, "Telegram", "paste", (BOT_TOKEN,)), ("discord", "Discord", "paste", (BOT_TOKEN,)),
+    (TELEGRAM, "Telegram", "paste", (BOT_TOKEN,)), (DISCORD, "Discord", "paste", (BOT_TOKEN,)),
     (WHATSAPP, "WhatsApp", "scan", ()), ("signal", "Signal", "scan", ()),
     ("instagram", "Instagram", "host", ()))
 
@@ -24,13 +24,14 @@ _CHATS: tuple[tuple[str, str, Way, tuple[str, ...]], ...] = (
 def known_services(cfg: Config) -> tuple[KnownService, ...]:
     """Each once, in the order they are shown."""
     here = cfg.custody.on
-    # Its bridge has to be registered to ask for it, and takes no second one beside a webhook's.
+    # A bridge has to be registered to ask for it, and takes no second one beside a webhook's.
     asking = {service.connection for service in cfg.api.services.values()}
-    taken = here and TELEGRAM in asking and not cfg.platforms.telegram.webhook
+    taken = {TELEGRAM: here and TELEGRAM in asking and not cfg.platforms.telegram.webhook,
+             DISCORD: here and DISCORD in asking}
     chats = tuple(
         KnownService(name, "chat", called, way, asks, part=f"platform.{name}",
                      enabled=(on := getattr(cfg.platforms, name).enabled),
-                     connects=name == TELEGRAM and taken and on,
+                     connects=taken.get(name, False) and on,
                      relinks=name == WHATSAPP and on)
         for name, called, way, asks in _CHATS)
     search, maps = cfg.search, _maps_keys(cfg)

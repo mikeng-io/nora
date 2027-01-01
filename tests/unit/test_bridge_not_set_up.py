@@ -338,7 +338,6 @@ def test_a_bridge_given_its_credential_still_wants_its_account_key(
     _nothing_given(monkeypatch, tmp_path, 1)
     monkeypatch.setenv(credential, "given")
     with pytest.raises(SystemExit, match="NORA_BRIDGE_ACCOUNT_KEY"):
-        # Discord's entry refuses as it is read, Telegram's as it starts.
         _entry(path).serving(dict(os.environ))
 
 

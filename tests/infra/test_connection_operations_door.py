@@ -111,7 +111,7 @@ class Nora:
         return body["payload"]
 
     async def give(self, service: str, value: str, **more: Any) -> Any:
-        name = "token" if service == "telegram" else "key"
+        name = "token" if service in ("telegram", "discord") else "key"
         return await self.ask("give_credential", service, values={name: value}, **more)
 
     async def read(self, path: str, person: str = EVERYTHING) -> dict[str, Any]:
@@ -170,7 +170,7 @@ async def nora(
     engines = {part: create_sql_engine(logins[part]) for part in ("door", "main")}
     public = make_master_key(tmp_path / "master")
     services = tuple(
-        replace(service, connects=service.id in ("telegram", "tavily"), part=None)
+        replace(service, connects=service.id in ("telegram", "discord", "tavily"), part=None)
         for service in known_services(example_config))
     custody = CredentialCustody(
         engines["main"], instance="nora", keys=[FileMasterKey.read(tmp_path / "master")])

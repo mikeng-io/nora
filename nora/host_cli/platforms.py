@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .credentials import GIVEN, account_key, fill_platform
+from .credentials import GIVEN, account_key, fill_platform, given_in_the_web_app
 from .docker import Compose, Host, need_docker, need_safe_docker
 from .files import EnvFile, Instance
 from .lifecycle import profiles_of, say, take_up
@@ -18,8 +18,8 @@ def ordered(profiles: set[str]) -> str:
 
 def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
     """What only a person can do for it."""
-    if platform == "telegram" and PORTAL in profiles_of(env):
-        return "telegram: give her its bot's token in the web app"
+    if given_in_the_web_app(platform, env, profiles_of(env)):
+        return f"{platform}: give her its bot's token in the web app"
     if name := GIVEN.get(platform):
         what = ("the number of an account that is registered already" if platform == "signal"
                 else "its bot's token")

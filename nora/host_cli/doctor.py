@@ -7,7 +7,15 @@ import stat
 import tomllib
 from dataclasses import dataclass, field
 
-from .credentials import GIVEN, REQUIRED, pairs, recogniser_of
+from .credentials import (
+    GIVEN,
+    REQUIRED,
+    connection_pair,
+    connection_url,
+    given_in_the_web_app,
+    pairs,
+    recogniser_of,
+)
 from .docker import (
     OLD_ENGINE,
     SAFE_ENGINE,
@@ -19,7 +27,7 @@ from .docker import (
 )
 from .files import SETTINGS_FILES, EnvFile, Instance
 from .lifecycle import profiles_of, say
-from .names import PLATFORMS, PORTAL, HostError
+from .names import CONNECTS, PLATFORMS, PORTAL, HostError
 from .platforms import mismatches
 from .settings import Settings
 
@@ -127,7 +135,10 @@ def _values(instance: Instance, env: EnvFile, report: Report) -> None:
     profiles, values = profiles_of(env), env.values
     needed = [*REQUIRED, *(_PORTAL_SECRETS if PORTAL in profiles else ())]
     with_pairs = [name for name in (*PLATFORMS, "voice") if name in profiles]
-    needed += [name for profile in with_pairs for pair in pairs(profile) for name in pair]
+    # An instance from before its bridge could ask Nora for a token has no address for that.
+    unasked = {connection_pair(name) for name in CONNECTS if not values.get(connection_url(name))}
+    needed += [name for profile in with_pairs for pair in pairs(profile)
+               if pair not in unasked for name in pair]
     if empty := [name for name in needed if not values.get(name)]:
         report.fail(f".env has no value for {', '.join(empty)}")
     else:
@@ -138,8 +149,8 @@ def _values(instance: Instance, env: EnvFile, report: Report) -> None:
             report.warn(f"{recogniser} does not recognise {credential}")
     for platform in PLATFORMS:
         name = GIVEN.get(platform)
-        if platform == "telegram" and PORTAL in profiles:
-            continue  # its token can be given in the web app
+        if given_in_the_web_app(platform, env, profiles):
+            continue
         if platform in profiles and name and not values.get(name):
             report.warn(f"{platform} waits for {name} in .env, and hears nothing until then")
     if "embedder" in profiles:

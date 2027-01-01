@@ -12,8 +12,9 @@ from typing import Any
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
+from .credentials import connection_pair
 from .files import write_settings
-from .names import PLATFORMS, HostError, Origin
+from .names import CONNECTS, PLATFORMS, HostError, Origin
 
 #: The settings that the database holds once Nora runs. `up` brings them there from the file and
 #: takes them out of it, because she does not start where the two say different things.
@@ -204,12 +205,12 @@ class Settings:
         if name == "signal":  # both have to be written down where it is on
             self.fill(f"{here}.base_url", "http://signal-bridge:18090")
             self.fill(f"{here}.account", "")
-        if name == "telegram":
-            asks = "api.services.telegram-bridge"
+        if name in CONNECTS:
+            asks = f"api.services.{name}-bridge"
             self.fill(f"{asks}.contracts", ["system"])
             self.fill(f"{asks}.collections", ["system.own-credentials"])
-            self.fill(f"{asks}.connection", "telegram")
-            self.fill(f"{asks}.recogniser_env", "NORA_SERVICE_TELEGRAM_BRIDGE")
+            self.fill(f"{asks}.connection", name)
+            self.fill(f"{asks}.recogniser_env", connection_pair(name)[1])
         # Where the bridges reach her. The port is never published.
         self.set("api.private_host", "0.0.0.0")  # noqa: S104 -- inside her container
 
