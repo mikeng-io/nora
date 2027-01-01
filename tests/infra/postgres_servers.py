@@ -298,7 +298,9 @@ class PgServers:
             container = (
                 PostgresContainer(self._image, username=USER, password=PASSWORD,
                                   dbname=DATABASE, driver="psycopg")
-                .with_tmpfs_mount(DATA, "size=2g")
+                # The most it may hold, not what it takes: twelve million rows for the largest
+                # measurement of `test_graph_query_wall_time`, under 200 MB for the others.
+                .with_tmpfs_mount(DATA, "size=7g")
                 .with_command(list(SETTINGS))
             )
             self._own = container.start()

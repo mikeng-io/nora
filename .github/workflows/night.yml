@@ -11,7 +11,7 @@ on:
       part:
         description: What to run
         type: choice
-        options: [all, web]
+        options: [all, web, speed]
         default: all
 
 permissions:
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'mikeng-io/nora' && inputs.part != 'web'
+    if: github.repository == 'mikeng-io/nora' && inputs.part != 'web' && inputs.part != 'speed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -83,8 +83,27 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  # What the graph's reads cost. It runs by name alone (`NAMED_TEST_FILES`), and on a quiet machine.
+  speed:
+    if: github.repository == 'mikeng-io/nora' && inputs.part != 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # the largest history alone took 82 minutes on a slow machine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-images
+      - uses: ./.github/actions/setup-python-env
+      - run: uv run python -m pytest tests/infra/test_graph_query_wall_time.py --junitxml=speed.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-${{ github.run_attempt }}
+          path: speed.xml # every number that was measured
+          if-no-files-found: error
+
   web:
-    if: github.repository == 'mikeng-io/nora'
+    if: github.repository == 'mikeng-io/nora' && inputs.part != 'speed'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # one file draws every page, which takes about twenty minutes here
     strategy:
@@ -104,8 +123,8 @@ jobs:
           npm run check --prefix portal -- --shard=${{ matrix.part }}/4 --reporter=verbose
 
   report:
-    needs: [plan, backend, web]
-    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' && inputs.part != 'web' }}
+    needs: [plan, backend, web, speed]
+    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' && inputs.part != 'web' && inputs.part != 'speed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -124,6 +143,7 @@ jobs:
           NEEDS: >-
             {"plan": {"result": "${{ needs.plan.result }}"},
             "backend": {"result": "${{ needs.backend.result }}"},
+            "speed": {"result": "${{ needs.speed.result }}"},
             "web": {"result": "${{ needs.web.result }}"}}
           WEBHOOK: ${{ github.event_name == 'schedule' && secrets.DISCORD_CI_HEALTH_WEBHOOK || '' }}
         run: python3 -m scripts.ci_night report

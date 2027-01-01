@@ -264,7 +264,8 @@ async def _timed_background_passes(scenario, *, seed):
     async def review_pass():
         result = await assembler.assemble("review", ReviewInput(guesses=guesses), (), SCOPE, NOW)
         assert result.status in ("ok", "partial")
-        assert {key for key, _ in result.review_due} == set(guesses)
+        # One run reviews one due guess, the first, however many are due.
+        assert [key for key, _ in result.review_due] == [guesses[0]], result.review_due
 
     return {"wake": wake_pass, "review": review_pass}
 
