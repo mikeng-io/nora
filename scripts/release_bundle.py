@@ -21,65 +21,73 @@ from typing import IO, cast
 
 import yaml
 
+# The images, each of one role: its build context and its recipe.
 BUILDS = {
-    'http-egress': ('deploy/http-egress', 'deploy/http-egress/Dockerfile'),
-    'nora': ('.', 'Dockerfile'),
-    'stt': ('deploy/stt', 'deploy/stt/Dockerfile'),
-    'voice-sidecar': ('deploy/voice-sidecar', 'deploy/voice-sidecar/Dockerfile'),
-    'voice-wake': ('deploy/voice-wake', 'deploy/voice-wake/Dockerfile'),
-    'face-recogniser': ('deploy/face-recogniser', 'deploy/face-recogniser/Dockerfile'),
-    'signal-bridge': ('.', 'deploy/signal-bridge/Dockerfile'),
-    'discord-bridge': ('.', 'deploy/discord-bridge/Dockerfile'),
-    'whatsapp-bridge': ('deploy/whatsapp-bridge', 'deploy/whatsapp-bridge/Dockerfile'),
-    'instagram-bridge': ('deploy/instagram-bridge', 'deploy/instagram-bridge/Dockerfile'),
-    'bridge-projection': ('.', 'deploy/bridge-projection/Dockerfile'),
+    'core': ('.', 'Dockerfile'),
+    'bridge': ('.', 'deploy/bridge/Dockerfile'),
     'portal': ('.', 'deploy/portal/Dockerfile'),
-    'telegram-bridge': ('.', 'deploy/telegram-bridge/Dockerfile'),
+    'signal': ('.', 'deploy/signal-bridge/Dockerfile'),
+    'egress': ('deploy/http-egress', 'deploy/http-egress/Dockerfile'),
+    'voice': ('deploy', 'deploy/voice/Dockerfile'),
+    'face-recogniser': ('deploy/face-recogniser', 'deploy/face-recogniser/Dockerfile'),
+}
+# The image of every service of ours, each in a container of its own.
+SERVICE_ARTIFACT = {
+    **dict.fromkeys(('nora', 'presence', 'analytics', 'public-door', 'call-host', 'social-write',
+                     'social-bridge'), 'core'),
+    **dict.fromkeys(('bridge-projection', 'discord-bridge', 'telegram-bridge', 'whatsapp-bridge',
+                     'instagram-bridge'), 'bridge'),
+    **dict.fromkeys(('stt', 'voice-sidecar', 'voice-wake'), 'voice'),
+    'portal': 'portal', 'signal-bridge': 'signal', 'http-egress': 'egress',
+    'face-recogniser': 'face-recogniser',
 }
 # Built and pinned like the rest, but not every installation runs them, so `services` omits them.
 # An operator starts one by its Compose profile; the wrapper starts those of PORTAL_EXTENSION.
-OPT_IN = frozenset({'face-recogniser', 'portal', 'telegram-bridge'})
-# Built, pinned and tagged from a Compose file of its own, and left out of the rendered
+OPT_IN = frozenset({'face-recogniser', 'portal'})
+# Tagged from a Compose file of its own, and left out of `services` and of the rendered
 # compose.json: Komodo reports every service there that does not run.
 OVERLAYS = {'telegram-bridge': 'deploy/telegram-bridge/compose.yaml'}
-# Built for arm64 too, under the public tags alone. Never signal-bridge: its recipe says why.
-MULTI_ARCH = ('nora', 'portal', 'bridge-projection', 'discord-bridge', 'telegram-bridge',
-              'whatsapp-bridge', 'instagram-bridge', 'http-egress')
+# Built for arm64 too, under the public tags alone. Never signal: its recipe says why.
+MULTI_ARCH = ('core', 'bridge', 'portal', 'egress')
 PORTAL_EXTENSION = 'x-nora-portal'
 LIVE_CALL_EXTENSION = 'x-nora-live-call'
-#: Services of the extensions that run Nora's own image.
-OF_NORA = ('public-door', 'call-host')
+# Services that the wrapper adds from an extension, on Nora's own image.
+EXTENDED = frozenset({'public-door', 'call-host', 'social-write', 'social-bridge'})
+# What every release host runs, and `services` pins: the wrapper's own cohort.
+COHORT = {service: artifact for service, artifact in SERVICE_ARTIFACT.items()
+          if artifact not in OPT_IN and service not in EXTENDED and service not in OVERLAYS}
+# One image for each service, as releases up to v8.0.136 have them: read, and never built.
+LEGACY_BUILDS = frozenset({
+    'nora', 'portal', 'face-recogniser', 'http-egress', 'stt', 'voice-sidecar', 'voice-wake',
+    'signal-bridge', 'discord-bridge', 'whatsapp-bridge', 'instagram-bridge', 'bridge-projection',
+    'telegram-bridge'})
+# The image with the verified signal-cli in it, and its names in earlier releases.
+SIGNAL_ARTIFACTS = ('signal', 'signal-bridge', 'signal-cli')
 # Reviewed recipes: pinned external images, locked language dependencies, no
-# inputs outside their context. A changed recipe builds until reviewed here.
+# inputs outside their fingerprint. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
-    'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
-    'stt': 'de2891a8d823a6a5ec5d9dfe68672b79eb5a2cf68dc0d4b6ab6662ec3f452bb6',
-    'voice-sidecar': '75e2c3ffadcac1db1cbcad7a57d29e8d9468b071e7145e8d90b696fd2d4f7532',
-    'voice-wake': '09e4efa2c0f0baaa2ca7b62c355bc52afc3c97d1fc48f13a08194526fbb2af43',
+    'bridge': '79129cf5e3f4ad3b49f9485cfb1406cad3facd3eaeca1bbed8759a0bd92383a6',
+    'signal': '58a3554495d959dcdca52b5c3b37de4074c8d6af0e40d981c0e99181ce33251c',
+    'egress': 'd81487e893baaee3bf2213b9a43e42c7fa3a23c7eb8a23aff0a990bff9b070d4',
+    'voice': 'd23ca157ecb6a196df2cd7bb1c49e845d045fd690ef8959b3145d64bb44bf40c',
     'face-recogniser': 'bc622a810635d53c2d085c34fc7237aa93ec349e9609c1dceb0051927b3158fd',
-    'signal-bridge': '0c7d954e9beb8c171d033ed24676372c1fc444f4a124bc13c42031026d9ccc7e',
-    'discord-bridge': 'ee9080dd1d8b3ebd3b262a54a6718cfb587fa5d1516407f4f2720e75337f31be',
-    'whatsapp-bridge': '666941f37a6238faaea6005cfaad3c0cacada9b28442e42efc10aa7177aa40cc',
-    'instagram-bridge': '50166e262042865efc2198708e8fb953f2a742cf570e93b15994d5d62f8007fd',
-    'bridge-projection': '09bd7f430a1d3c39d7f4132a8de2f43f9d10fc91f7f3e87cbe3bcabc02d7e14a',
-    'telegram-bridge': '587a27051ac19353b0bd9441fc956d2b5cc447936d6886d30457d056e966d6e7',
 }
 
-# Python entrypoints whose images COPY the whole nora tree but execute only a
-# transitive local-import closure. Their build input is that closure (plus the
-# files beside reached modules a package may read at runtime), NOT the whole
-# repo tree — an app-only change must keep these images' digests, which is
-# what lets an app-only release leave the bridge fleet and its containers
-# untouched (design/platform-bridges §05).
+# Entry points whose images COPY the whole nora tree and execute only what these import. That, not
+# the tree, is their input: an app-only change keeps the image, so an app-only release restarts no
+# bridge (design/platform-bridges §05).
 PYTHON_ENTRIES = {
-    'signal-bridge': 'deploy/signal-bridge/wrapper.py',
-    'discord-bridge': 'deploy/discord-bridge/entry.py',
-    'bridge-projection': 'deploy/bridge-projection/entry.py',
-    'telegram-bridge': 'deploy/telegram-bridge/entry.py',
+    'signal': ('deploy/signal-bridge/wrapper.py',),
+    'bridge': ('deploy/bridge-projection/entry.py', 'deploy/discord-bridge/entry.py',
+               'deploy/telegram-bridge/entry.py'),
 }
-# Package roots an entrypoint may reach into. An import under a local root
-# that resolves to nothing is a missing dependency — the fingerprint refuses
-# rather than silently hashing a smaller set.
+# The trees an image copies from: beside that closure, or in place of its whole context.
+INPUT_TREES = {
+    'bridge': ('plugins', 'deploy/whatsapp-bridge', 'deploy/instagram-bridge'),
+    'voice': ('deploy/voice', 'deploy/stt', 'deploy/voice-sidecar', 'deploy/voice-wake'),
+}
+# Package roots an entry point may reach into. An import under one that resolves to nothing is
+# refused, rather than silently hashing a smaller set.
 _LOCAL_ROOTS = ('nora', 'deploy')
 
 UPSTREAM, UPSTREAM_REGISTRY = 'mikeng-io/nora', 'ghcr.io/mikeng-io/nora-'
@@ -106,37 +114,43 @@ def validate_identity(version: str, commit: str, channel: str) -> tuple[int, ...
     return tuple(map(int, match.groups()[:3]))
 
 
-def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
-    validate_identity(manifest['version'], manifest['commit'], manifest.get('channel', 'release'))
-    services = manifest['services']
-    builds = set(BUILDS)
-    if previous and 'http-egress' not in services:
-        builds.remove('http-egress')
-    artifacts = manifest.get('artifacts', {})
-    if previous:  # releases before one of them was built
-        builds -= OPT_IN - set(artifacts)
-    if previous and 'signal-cli' in services:
+def _legacy_builds(services: dict, artifacts: dict) -> set[str]:
+    """What a release before the role groups had to build, by what it says it has."""
+    builds = set(LEGACY_BUILDS) - ({'http-egress'} - set(services))
+    builds -= (OPT_IN | set(OVERLAYS)) - set(artifacts)  # before one of them was built
+    if 'signal-cli' in services:
         builds = builds - {'signal-bridge', 'discord-bridge', 'bridge-projection'} | {'signal-cli'}
-    if previous and 'alert-bridge' in services:
-        builds.add('alert-bridge')
-    if previous:  # releases before the site moved out, and before the old web app went
-        builds |= {'site', 'app'} & set(services)
-    if set(services) != builds - OPT_IN | {'presence', 'analytics'}:
+    # Before the alert bridge, the site and the old web app left.
+    return builds | {'alert-bridge', 'site', 'app'} & set(services)
+
+
+def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
+    """Refuse what is not one whole release. A `previous` one may be from before the role groups."""
+    validate_identity(manifest['version'], manifest['commit'], manifest.get('channel', 'release'))
+    services, artifacts = manifest['services'], manifest.get('artifacts', {})
+    core, owners, apart = 'core', COHORT, set(OPT_IN)
+    if previous and str(services.get('nora')).startswith(f'{REGISTRY}nora@'):
+        core, apart = 'nora', apart | set(OVERLAYS)
+        builds = _legacy_builds(services, artifacts)
+        owners = {**{name: name for name in builds - apart}, 'presence': core, 'analytics': core}
+    else:
+        builds = set(BUILDS) - (apart - set(artifacts) if previous else set())
+    if set(services) != set(owners):
         raise ValueError('deployment service set differs from owned cohort')
-    images = {**{n: a['image'] for n, a in artifacts.items() if n in OPT_IN}, **services}
+    images = {name: artifact['image'] for name, artifact in artifacts.items() if name in apart}
+    for service, image in services.items():
+        if images.setdefault(owners[service], image) != image:
+            raise ValueError(f'services of the {owners[service]} image must use one image')
     for name, image in images.items():
-        owner = 'nora' if name in ('presence', 'analytics') else name
-        prefix = f'{REGISTRY}{owner}@'
+        prefix = f'{REGISTRY}{name}@'
         if not image.startswith(prefix) or not DIGEST.fullmatch(image[len(prefix):]):
             raise ValueError(f'invalid image digest for {name}')
-    if len({services[s] for s in ('nora', 'presence', 'analytics')}) != 1:
-        raise ValueError('shared Nora services must use one image')
     if 'artifacts' in manifest:
         if set(artifacts) != builds:
             raise ValueError('incomplete artifact provenance')
         for name, artifact in artifacts.items():
             validate_artifact(name, artifact, images[name])
-        if any(artifacts['nora'][k] != manifest[k]
+        if any(artifacts[core][k] != manifest[k]
                for k in ('version', 'commit', 'channel')):
             raise ValueError('Nora artifact stamp must match selected release')
 
@@ -153,13 +167,15 @@ def released_services(compose: dict, commit: str = '') -> dict:
 
 
 def validate_builds(compose: dict, commit: str = '') -> None:
-    built = {name: svc['build'] for name, svc in released_services(compose, commit).items()
-             if 'build' in svc}
-    if set(built) != set(BUILDS):
+    services = released_services(compose, commit)
+    built = {name: svc['build'] for name, svc in services.items() if 'build' in svc}
+    # Every service says what builds it but those that run what Nora's own build made.
+    if (set(built) != set(SERVICE_ARTIFACT) - EXTENDED - {'presence', 'analytics'}
+            or not set(COHORT) <= set(services)):
         raise ValueError('release images must cover every build service exactly')
     for name, definition in built.items():
         value = {'context': definition} if isinstance(definition, str) else definition
-        context, dockerfile = BUILDS[name]
+        context, dockerfile = BUILDS[SERVICE_ARTIFACT[name]]
         actual_context = Path(value['context']).as_posix()
         actual_dockerfile = (
             Path(actual_context) / value.get('dockerfile', 'Dockerfile')).as_posix()
@@ -195,11 +211,10 @@ def render(compose: dict, images: dict, tag: str, commit: str,
         if not image.startswith(prefix) or not DIGEST.fullmatch(image[len(prefix):]):
             raise ValueError(f'invalid image digest for {name}')
     result = copy.deepcopy(compose)
-    services = {**images, 'presence': images['nora'], 'analytics': images['nora']}
     for name, svc in released_services(result).items():
         svc.pop('build', None)
-        if name in services or name in OF_NORA:
-            svc['image'] = services.get(name, images['nora'])
+        if name in SERVICE_ARTIFACT:
+            svc['image'] = images[SERVICE_ARTIFACT[name]]
         mounts = []
         for mount in svc.get('volumes', []):
             if not isinstance(mount, str):
@@ -214,7 +229,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
         if 'volumes' in svc:
             svc['volumes'] = mounts
     tell_written_files(result)
-    deployed = {name: image for name, image in services.items() if name not in OPT_IN}
+    deployed = {name: images[artifact] for name, artifact in COHORT.items()}
     return result, {'version': tag, 'commit': commit, 'channel': channel, 'services': deployed}
 
 
@@ -421,36 +436,24 @@ def _bridge_input_blob(tree: _Tree, path: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-def _closure_fingerprint(commit: str, entry: str) -> str:
-    """Content digest of an entrypoint's transitive local-import closure.
-
-    Walks `git show` sources through `nora/` and `deploy/`; every reached file
-    contributes its content hash. Generated application versions are excluded;
-    code and dependency changes still invalidate the image. Importing a.b.c
-    executes the ancestor __init__.py files, so they join the walk too. Non-code inputs are bound
-    to their mechanism, not swept by proximity: a file is an input only when
-    a reached module resolves it relative to `__file__` (the pattern
-    migrations_runner uses for its alembic dir), when it sits in the
-    entrypoint's own deploy dir, or when it is the dependency lock pair
-    `uv sync` reads — an injected-path corpus like nora/doctrine's is data
-    the app hands its loader, not package data these processes read, so it
-    is correctly absent. A local-rooted import that resolves to nothing
-    fails closed: refusing to fingerprint is how a missing dependency
-    becomes a build refusal instead of a silently stale bridge.
-    """
+def _closure_fingerprint(commit: str, *entries: str) -> str:
+    """One digest of what the entry points import, transitively, of `nora/` and `deploy/`."""
+    # A file that is no code counts only where a reached module names it from `__file__`, as the
+    # migrations are, or beside an entry point. Nora's doctrine is handed to her, so it does not.
+    # An import that resolves to nothing stops the build: a smaller digest would hide a stale image.
     tree = _Tree(commit, *_LOCAL_ROOTS, 'pyproject.toml', 'uv.lock')
     try:
-        return _closure_digest(tree, entry)
+        return _closure_digest(tree, entries)
     finally:
         tree.close()
 
 
-def _closure_digest(tree: _Tree, entry: str) -> str:
+def _closure_digest(tree: _Tree, entries: tuple[str, ...]) -> str:
     tracked = set(tree.oids)
-    entry_dir = entry.rsplit('/', 1)[0]
+    entry_dirs = [entry.rsplit('/', 1)[0] for entry in entries]
     reached = set()
-    data_dirs = {entry_dir}
-    queue = [entry]
+    data_dirs = set(entry_dirs)
+    queue = list(entries)
     while queue:
         path = queue.pop()
         if path in reached or path not in tracked:
@@ -478,8 +481,7 @@ def _closure_digest(tree: _Tree, entry: str) -> str:
                     if c in tracked]
             if len(parts) == 1:
                 # A flat script may import a sibling file in its own dir.
-                leaf += [f'{entry_dir}/{base}.py'] * (
-                    f'{entry_dir}/{base}.py' in tracked)
+                leaf += [f for f in (f'{d}/{base}.py' for d in entry_dirs) if f in tracked]
             ancestors = [c for c in (
                 '/'.join(parts[:i]) + '/__init__.py'
                 for i in range(1, len(parts))) if c in tracked]
@@ -496,18 +498,9 @@ def _closure_digest(tree: _Tree, entry: str) -> str:
 
 
 def build_inputs(name: str, commit: str, external: dict | None = None) -> dict:
-    """Complete build-input evidence, scoped to what the image actually consumes.
-
-    Builds consume an archive of this tree, not the dependency-populated checkout.
-    Whole-context components fingerprint the context tree: ignored files count
-    too, false rebuilds are preferable to false reuse. PYTHON_ENTRIES components
-    fingerprint their transitive local-import closure instead — the only nora/
-    bytes their runtime can execute — so an app-only change keeps bridge and
-    publisher digests and leaves their containers running (§05). Remote apt
-    indexes are not a freshness trigger; reuse selects the previously built
-    output of the same reviewed recipe, not a claim of bit-reproducible
-    rebuilding.
-    """
+    """Everything an image is made from, and whether an earlier build of the same may stand for it:
+    its whole context, or only what PYTHON_ENTRIES import and INPUT_TREES hold of a wider one. A
+    remote apt index is no part of it (deploy/komodo/README.md, Incremental artifacts)."""
     context, dockerfile = BUILDS[name]
     # Hash exact bytes (run strips trailing whitespace, unsuitable for this proof).
     recipe_bytes = subprocess.check_output(['git', 'show', f'{commit}:{dockerfile}'])  # noqa: S603,S607 -- fixed Git command
@@ -515,22 +508,22 @@ def build_inputs(name: str, commit: str, external: dict | None = None) -> dict:
     if not SHA.fullmatch(workflow_ref):
         raise ValueError('invalid publisher workflow revision')
     workflow = run('git', 'rev-parse', f'{workflow_ref}:.github/workflows/release-images.yml')
+    parts = []
     if name in PYTHON_ENTRIES:
-        tree = _closure_fingerprint(commit, PYTHON_ENTRIES[name])
-        if b'\nCOPY plugins/ ' in recipe_bytes:
-            # Entry points name a plugin's modules, no import does. The plugin's own imports
-            # are not followed: the image keeps its nora tree, and only the plugin's settings
-            # must match the config.
-            files = [line for line in run('git', 'ls-tree', '-r', commit, 'plugins').splitlines()
-                     if '/tests/' not in line]
-            tree += ':plugins:' + hashlib.sha256('\n'.join(files).encode()).hexdigest()
-    else:
-        tree = run('git', 'rev-parse', f'{commit}:' + ('' if context == '.' else context))
+        parts.append(_closure_fingerprint(commit, *PYTHON_ENTRIES[name]))
+    if name in INPUT_TREES:
+        # Entry points name a plugin's modules, no import does, and a plugin's own imports are not
+        # followed: the image keeps its nora tree, and only its settings must match the config.
+        files = [line for line in run('git', 'ls-tree', '-r', commit, '--', *INPUT_TREES[name]
+                                      ).splitlines() if not re.search(r'\tplugins/.*/tests/', line)]
+        parts.append('trees:' + hashlib.sha256('\n'.join(files).encode()).hexdigest())
+    tree = ':'.join(parts) or run(
+        'git', 'rev-parse', f'{commit}:' + ('' if context == '.' else context))
     return {'context': tree, 'dockerfile': hashlib.sha256(recipe_bytes).hexdigest(),
             'publisher': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             'workflow': workflow, 'platform': AMD64,
             'external': external or {},
-            'reusable': name != 'nora' and REUSE_RECIPES.get(name) == (
+            'reusable': name != 'core' and REUSE_RECIPES.get(name) == (
                 hashlib.sha256(recipe_bytes).hexdigest())}
 
 
@@ -542,11 +535,11 @@ def validate_artifact(name: str, artifact: dict, image: str) -> None:
     if not isinstance(inputs, dict):
         raise ValueError('artifact has no build input evidence')
     external = inputs['external']
-    if not isinstance(external, dict) or (external and name not in ('signal-bridge', 'signal-cli')):
+    if not isinstance(external, dict) or (external and name not in SIGNAL_ARTIFACTS):
         raise ValueError('unexpected external build inputs')
     archives = [f for f in external if f.endswith('.tar.gz')]
-    signal_path = 'deploy/signal-cli/' if name == 'signal-bridge' else ''
-    if name in ('signal-bridge', 'signal-cli') and (len(archives) != 1 or set(external) != {
+    signal_path = '' if name == 'signal-cli' else 'deploy/signal-cli/'
+    if name in SIGNAL_ARTIFACTS and (len(archives) != 1 or set(external) != {
             archives[0], archives[0] + '.asc'} or not all(
             re.fullmatch(signal_path + r'signal-cli-[0-9.]+\.tar\.gz(?:\.asc)?', f)
             and re.fullmatch(r'[0-9a-f]{64}', digest) for f, digest in external.items())):
@@ -557,8 +550,8 @@ def reusable_artifact(name: str, inputs: dict, previous: dict) -> dict | None:
     artifact = previous.get('artifacts', {}).get(name)
     if not artifact or not inputs['reusable'] or artifact.get('inputs') != inputs:
         return None
-    validate_artifact(
-        name, artifact, artifact['image'] if name in OPT_IN else previous['services'][name])
+    pins = [previous['services'][service] for service, of in COHORT.items() if of == name]
+    validate_artifact(name, artifact, pins[0] if pins else artifact['image'])
     # Registry availability is checked before choosing reuse. Failure refuses the
     # job, never turns unknown evidence into a successful skip.
     run('docker', 'buildx', 'imagetools', 'inspect', artifact['image'])
@@ -595,7 +588,7 @@ def publish_image(args, commit: str, previous: dict) -> None:
     name = args.image
     validate_builds(yaml.safe_load(run('git', 'show', f'{commit}:docker-compose.yml')), commit)
     external = {}
-    if name == 'signal-bridge':
+    if name == 'signal':
         run('bash', 'deploy/signal-cli/fetch.sh')
         # The fetch script and Dockerfile both verify the signature. Include the
         # fetched bytes as well, so a replaced signed upstream asset invalidates reuse.
@@ -621,7 +614,7 @@ def publish_image(args, commit: str, previous: dict) -> None:
             with tarfile.open(fileobj=io.BytesIO(archive)) as exported:
                 exported.extractall(destination, filter='data')
             extra = []
-            if name == 'nora':
+            if name == 'core':
                 run('python3', 'scripts/gen_version_manifest.py')
                 stamp = json.loads(Path('nora/version.json').read_text())
                 if (stamp['version'], stamp['commit']) != (args.version, commit):
@@ -630,7 +623,7 @@ def publish_image(args, commit: str, previous: dict) -> None:
                 extra = ['--build-arg', f'NORA_VERSION={args.version}',
                          '--build-arg', f'NORA_GIT_SHA={commit}',
                          '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}']
-            elif name.endswith('-bridge'):
+            elif name in ('bridge', 'signal'):
                 extra = ['--build-arg', f'NORA_VERSION={args.version}']
             elif name == 'portal':
                 box = os.environ.get('NORA_BASEMAP_BBOX') or (

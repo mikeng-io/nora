@@ -71,7 +71,7 @@ services:
   nora:
     <<: *service
     mem_limit: 3g
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}core:${NORA_TAG:-latest}
     stop_grace_period: 75s  # she finishes what she has begun
     networks: [nora, embedder, face-recogniser, firecrawl-front, ory, ory-issuer]
     extra_hosts: ["host.docker.internal:host-gateway"]  # a model served on this computer
@@ -150,7 +150,9 @@ services:
   # Tells each bridge which rooms are allowed, out of policy.toml. It comes with any platform.
   bridge-projection:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge-projection:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
+    entrypoint: ["/app/.venv/bin/python", "/app/bridge-projection/entry.py"]
+    working_dir: /app
     profiles: [discord, telegram, whatsapp, signal, instagram]
     networks: [nora]
     command: ["--config", "/app/config.toml", "--all", "--projection-dir", "/bridge-projection", "--health-port", "8091"]
@@ -182,7 +184,9 @@ services:
 
   discord-bridge:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}discord-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
+    entrypoint: ["/app/.venv/bin/python", "/app/discord-bridge/entry.py"]
+    working_dir: /app
     profiles: [discord]
     networks: [nora]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -219,7 +223,10 @@ services:
 
   telegram-bridge:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}telegram-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
+    entrypoint: ["/app/.venv/bin/python", "/app/telegram-bridge/entry.py"]
+    working_dir: /app
+    command: []
     profiles: [telegram]
     networks: [nora]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -255,7 +262,10 @@ services:
 
   whatsapp-bridge:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}whatsapp-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
+    entrypoint: ["node", "bridge.js"]
+    command: ["--port", "18081", "--session", "/app/session"]
+    working_dir: /opt/whatsapp-bridge
     profiles: [whatsapp]
     networks: [nora]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -283,10 +293,9 @@ services:
       db: {condition: service_healthy}
       whatsapp-storage: {condition: service_completed_successfully}
 
-  # This image makes no folder for its two volumes, so they come up as root's. This hands them to
-  # the bridge's own user, and ends.
+  # Hands the bridge's two volumes to its own user, whichever image they were made under, and ends.
   whatsapp-storage:
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}whatsapp-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
     profiles: [whatsapp]
     network_mode: none
     user: "0:0"
@@ -299,7 +308,7 @@ services:
 
   signal-bridge:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}signal-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}signal:${NORA_TAG:-latest}
     platform: linux/amd64  # the only kind there is
     profiles: [signal]
     networks: [nora]
@@ -336,7 +345,10 @@ services:
 
   instagram-bridge:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}instagram-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
+    entrypoint: ["instagram-bridge"]
+    command: ["--port", "18082", "--session", "/session"]
+    working_dir: /app
     profiles: [instagram]
     networks: [nora]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -374,10 +386,10 @@ services:
       db: {condition: service_healthy}
       instagram-storage: {condition: service_completed_successfully}
 
-  # This image makes no folder for its two volumes, so they come up as root's. This hands them to
-  # the bridge's own user, and ends.
+  # The image makes no folder for the session, so that volume comes up as root's. This hands both
+  # to the bridge's own user, and ends.
   instagram-storage:
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}instagram-bridge:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}bridge:${NORA_TAG:-latest}
     profiles: [instagram]
     network_mode: none
     user: "0:0"
@@ -393,7 +405,7 @@ services:
     <<: *service
     mem_limit: 2g
     pids_limit: 512
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}core:${NORA_TAG:-latest}
     profiles: [portal]
     networks: [nora, face-recogniser, portal, ory, ory-issuer]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -620,7 +632,10 @@ services:
   stt:
     <<: *service
     mem_limit: 8g
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}stt:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice:${NORA_TAG:-latest}
+    entrypoint: ["/app/stt/.venv/bin/python", "server.py"]
+    command: ["--device", "cpu", "--host", "0.0.0.0", "--port", "8000"]
+    working_dir: /app/stt
     platform: linux/amd64  # the only kind there is
     profiles: [voice]
     networks: [nora]
@@ -638,7 +653,10 @@ services:
 
   voice-sidecar:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice-sidecar:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice:${NORA_TAG:-latest}
+    entrypoint: ["node", "src/service.mjs"]
+    command: []
+    working_dir: /opt/voice-sidecar
     platform: linux/amd64  # the only kind there is
     profiles: [voice]
     networks: [nora]
@@ -667,7 +685,10 @@ services:
   voice-wake:
     <<: *service
     mem_limit: 2g
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice-wake:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}voice:${NORA_TAG:-latest}
+    entrypoint: ["/app/voice-wake/.venv/bin/python", "-m", "wakegate"]
+    command: []
+    working_dir: /app/voice-wake
     platform: linux/amd64  # the only kind there is
     profiles: [voice]
     networks: [nora]
@@ -688,7 +709,7 @@ services:
   presence:
     <<: *service
     mem_limit: 512m
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}core:${NORA_TAG:-latest}
     profiles: [presence]
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.presence"]
     command: ["--config", "config.toml"]
@@ -714,7 +735,7 @@ services:
   # ── analytics: daily sums of what was said and where people were ───────────────────────────────
   analytics:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}nora:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}core:${NORA_TAG:-latest}
     profiles: [analytics]
     entrypoint: ["uv", "run", "--no-sync", "python", "-m", "nora.analytics"]
     command: ["--config", "config.toml"]
@@ -780,7 +801,7 @@ services:
   # `http-egress`, which refuses private addresses, and she reaches it through the relay alone.
   http-egress:
     <<: *service
-    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}http-egress:${NORA_TAG:-latest}
+    image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}egress:${NORA_TAG:-latest}
     profiles: [firecrawl]
     networks: [firecrawl, firecrawl-out]
     read_only: true

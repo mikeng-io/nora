@@ -97,8 +97,8 @@ the installed release path is the only deployment.
 ## Container runtime maintenance
 
 Node build/runtime stages use `node:24-trixie-slim`; Python services use
-`python:3.12-slim-trixie`. Instagram keeps `golang:1.27-bookworm` with a Debian
-bookworm runtime. These bases are digest-pinned: update the digest to adopt a
+`python:3.12-slim-trixie`. Instagram's bridge is built on `golang:1.27-bookworm`, as a
+static binary in the bridges' image. These bases are digest-pinned: update the digest to adopt a
 patch; `--pull` alone does not advance it. uv is copied from the official 0.13.4
 image with patched embedded roots, and Periphery explicitly upgrades system CAs
 for its HTTPS Git fetches. Rebuild,
@@ -158,7 +158,8 @@ The services keep no data between restarts and take no API key. They are in the
 The repo-root `docker-compose.yml` defines PostgreSQL, RustFS and embedder
 infrastructure maintained from the persistent runtime root. Komodo owns
 application services through the generated `deployments` Compose manifest;
-their release images are built from subtrees here (`stt/`, `voice-sidecar/`, …).
+their release images are built from subtrees here. [`bridge/`](bridge/Dockerfile) and
+[`voice/`](voice/Dockerfile) hold the recipes of the two images that several of them share.
 The newest:
 
 * **`voice-sidecar/`** — the Node audio-controller (docs/design/voice/README.md):

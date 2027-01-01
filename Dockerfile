@@ -5,7 +5,7 @@ FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6
 
 # ffmpeg is the Discord Music design's playback transcoder (design/discord-music/
 # 01-playback-and-source.md) -- discord.py's FFmpegPCMAudio shells out to whatever
-# `ffmpeg` it finds on PATH, it doesn't bundle one. Same package deploy/stt/Dockerfile
+# `ffmpeg` it finds on PATH, it doesn't bundle one. Same package deploy/voice/Dockerfile
 # already installs it for, for the same underlying reason (a universal decoder for
 # audio this process didn't produce itself).
 RUN apt-get update \

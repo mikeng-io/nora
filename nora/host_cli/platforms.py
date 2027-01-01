@@ -40,12 +40,13 @@ def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
     if platform == "whatsapp" and PORTAL in profiles_of(env):
         return "whatsapp: link her phone in the web app, under Connections in the control panel"
     if platform == "whatsapp":
-        # Out of Docker's logs: the code is as good as a password.
+        # Out of Docker's logs: the code is as good as a password. Compose lists the images of what
+        # the bridge waits for too, in no order, so its own is asked for by name.
         return (f"whatsapp: once she runs, link her with a QR code\n"
                 f"  cd {folder} && docker compose stop whatsapp-bridge\n"
                 f"  docker run --rm -it --log-driver none "
-                f"-v {project}_whatsapp-session:/app/session \\\n"
-                f'    "$(docker compose config --images whatsapp-bridge | grep -m1 whatsapp)" '
+                f"-w /opt/whatsapp-bridge -v {project}_whatsapp-session:/app/session \\\n"
+                f'    "$(docker compose config --images whatsapp-bridge | grep -m1 bridge)" '
                 f"node bridge.js --pair\n"
                 f"  docker compose up -d whatsapp-bridge")
     return (f"{platform}: its bridge waits for a signed-in session, as "

@@ -261,8 +261,8 @@ def test_an_upgrade_saves_everything_before_it_changes_anything(tmp_path, home, 
     assert (folder / "compose.yaml").read_text().startswith("# an older one")
     assert "NORA_TAG=latest" in (folder / ".env").read_text()
     assert json.loads((folder / "release.json").read_text()) == {"tag": "latest", "nora": {
-        "image": "ghcr.io/mikeng-io/nora-nora:latest", "image_id": "sha256:image",
-        "digests": ["ghcr.io/mikeng-io/nora-nora@sha256:published"]}}
+        "image": "ghcr.io/mikeng-io/nora-core:latest", "image_id": "sha256:image",
+        "digests": ["ghcr.io/mikeng-io/nora-core@sha256:published"]}}
     rights = {stat.S_IMODE(path.stat().st_mode) for path in folder.iterdir()}
     assert rights == {0o600} and stat.S_IMODE(folder.stat().st_mode) == 0o700
 

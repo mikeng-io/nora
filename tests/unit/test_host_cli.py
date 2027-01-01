@@ -90,9 +90,9 @@ class FakeHost(Host):
             return {"there": Ended(0), "none": Ended(1, "[]", "Error: get x: no such volume"),
                     "unknown": Ended(1, "[]", "failed to connect to the docker API")}[self.volumes]
         if command[1] == "inspect":
-            return Ended(0, "ghcr.io/mikeng-io/nora-nora:latest sha256:image")
+            return Ended(0, "ghcr.io/mikeng-io/nora-core:latest sha256:image")
         if command[1:3] == ["image", "inspect"]:
-            return Ended(0, "ghcr.io/mikeng-io/nora-nora@sha256:published")
+            return Ended(0, "ghcr.io/mikeng-io/nora-core@sha256:published")
         assert command[1:3] == ["compose", "--project-directory"]
         assert command[command.index("--env-file") + 1] == f"{command[3]}/.env"
         words = command[len(command) - command[::-1].index("-f") + 1:]
@@ -545,6 +545,16 @@ def test_signal_is_linked_by_a_container_that_keeps_no_log(tmp_path, capsys):
     assert f"-v {volume} " in command
     assert step.index("compose stop signal-bridge") < step.index("docker run") < step.index(
         f"nora up{instance.named}") < step.index("SIGNAL_ACCOUNT")
+
+
+def test_whatsapp_is_linked_from_its_own_folder_of_the_bridges_image(tmp_path, capsys):
+    """Compose also lists what the bridge waits for, in no order, so the first line is often the
+    database's image."""
+    made(tmp_path / "nora", "--platforms", "whatsapp")
+    step = capsys.readouterr().out.partition("- whatsapp: ")[2].partition("\n- ")[0]
+    command = step[step.index("docker run"):step.index("--pair") + 6]
+    assert "--log-driver none -w /opt/whatsapp-bridge -v" in command
+    assert command.endswith('| grep -m1 bridge)" node bridge.js --pair')
 
 
 @pytest.mark.parametrize("platform", ["signal", "whatsapp"])

@@ -135,7 +135,9 @@ No `depends_on` — it must outlive the app and publish while the app is
 stopped. The `/app` mount targets mirror `nora`'s so the deploy wrapper's
 config-reload reader detection already includes it.
 
-Release: `scripts/release_bundle.py` builds it as `ghcr.io/mikeng-io/nora-
-bridge-projection` (context `.`, Dockerfile here). Its build input is the
-transitive import closure of `entry.py` — an app-only source change keeps
-its digest and leaves the container running.
+Release: it runs from `ghcr.io/mikeng-io/nora-bridge`, the image of the Discord,
+Telegram, WhatsApp and Instagram bridges too ([`../bridge/Dockerfile`](../bridge/Dockerfile)),
+in a container of its own. The image's build input is what the Python entry points
+import, the plugins and the two bridges that are not Python: an app-only source change
+keeps its digest and leaves the containers running, and a change to one bridge
+recreates all five.

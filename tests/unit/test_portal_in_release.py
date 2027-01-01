@@ -17,6 +17,7 @@ import yaml
 
 from scripts import komodo_deploy, release_bundle, secret_delivery
 from tests.unit.earlier_release import KETO_SECRETS
+from tests.unit.release_manifests import as_before_the_groups
 from tests.unit.test_installed_ory import (
     DOCKER_CLI,
     ISSUER_SECRETS,
@@ -520,6 +521,8 @@ def test_a_wrapper_that_still_wants_keto_refuses_before_it_replaces_anything(
     """v8.0.107's, on a host that has not replaced it: Compose knows no such service."""
     wrapper = _older_wrapper("552f0cee4fcaefb402792903eb651f8135ee416c", tmp_path, monkeypatch)
     host = Host(tmp_path, monkeypatch, wrapper)
+    host.tree, host.manifest["services"] = as_before_the_groups(  # the names it knows
+        host.tree, host.manifest["services"]["nora"])
     host.credentials |= KETO_SECRETS
     host.configure("[identity.managed]\ndeploy_ory = true\n")
 

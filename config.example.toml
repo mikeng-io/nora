@@ -399,7 +399,7 @@ max_chars = 200                # more than this: no model call
 
 [speech.wake]
 threshold = 0.5                    # wake score that starts utterance collection
-model_path = "/app/models/喂Nora.onnx"  # wake model baked into the voice-wake image
+model_path = "/app/models/喂Nora.onnx"  # wake model baked into the voice image
 stt_model = "sensevoice"           # STT engine for the wake path, preloaded by the stt
 vad_enabled = true                 # end an utterance when Silero VAD hears no speech for
 vad_threshold = 0.5                # speech probability at/above this counts as speech

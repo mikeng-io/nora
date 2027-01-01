@@ -119,8 +119,8 @@ do it here. The code is as good as a password, so this keeps it out of Docker's 
 
 ```bash
 docker compose stop whatsapp-bridge
-docker run --rm -it --log-driver none -v nora-public_whatsapp-session:/app/session \
-  "$(docker compose config --images whatsapp-bridge | grep -m1 whatsapp)" node bridge.js --pair
+docker run --rm -it --log-driver none -w /opt/whatsapp-bridge -v nora-public_whatsapp-session:/app/session \
+  "$(docker compose config --images whatsapp-bridge | grep -m1 bridge)" node bridge.js --pair
 docker compose up -d whatsapp-bridge
 ```
 
@@ -209,14 +209,27 @@ provider, can be pasted under Connections once she has a place to seal them:
 
 ## Which computers
 
-The images of `nora`, the web app, `http-egress`, `bridge-projection` and every bridge but Signal's are for amd64
-and arm64. `signal-bridge`, `stt`, `voice-sidecar`, `voice-wake` and `face-recogniser` are for amd64 alone. Docker
-Desktop runs those on an Apple computer by emulation, slowly; an arm64 Linux server needs QEMU for it.
+Seven images run every service of Nora's, each in a container of its own:
+
+| image | services | for |
+|---|---|---|
+| `nora-core` | `nora`, `public-door`, `presence`, `analytics` | amd64, arm64 |
+| `nora-bridge` | `bridge-projection` and every bridge but Signal's | amd64, arm64 |
+| `nora-portal` | the web app | amd64, arm64 |
+| `nora-egress` | `http-egress` | amd64, arm64 |
+| `nora-signal` | `signal-bridge` | amd64 |
+| `nora-voice` | `stt`, `voice-sidecar`, `voice-wake` | amd64 |
+| `nora-face-recogniser` | `face-recogniser` | amd64 |
+
+Releases up to v8.0.136 have an image for each service instead, which this file does not name: keep the
+`compose.yaml` of such a release with its `NORA_TAG`. Docker
+Desktop runs the last three on an Apple computer by emulation, slowly; an arm64 Linux server needs QEMU for it.
 
 ## Afterwards
 
 - **To update,** back up, write the new release in `NORA_TAG`, and run `docker compose pull` and
-  `docker compose up -d --wait`. **There is no way back** past a release that changed the database: an older one
+  `docker compose up -d --wait`. From v8.0.136 or earlier to a later release, take that release's
+  [`compose.yaml`](compose.yaml) too, as its images have other names; `nora upgrade` does that by itself. **There is no way back** past a release that changed the database: an older one
   does not start on it.
 - **To back up,** save the volumes, `.env` and the three settings files. The database by itself, to a folder
   that is outside the repository and only yours, since the file holds everything she knows:

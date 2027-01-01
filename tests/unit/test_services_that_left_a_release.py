@@ -8,19 +8,20 @@ from __future__ import annotations
 
 import pytest
 
-from tests.unit.test_release_deployment import images, load, source
+from tests.unit.release_manifests import legacy_manifest
+from tests.unit.test_release_deployment import load
 
 
 @pytest.mark.parametrize('gone', ['site', 'app'])
 def test_a_release_with_a_service_that_has_left_is_accepted_for_rollback_only(gone):
     bundle = load('release_bundle')
     wrapper = load('komodo_deploy')
-    _, previous = bundle.render(source(), images(bundle), 'v7.20.7', 'b' * 40)
+    previous = legacy_manifest('v7.20.7', artifacts=False)
     previous['services'][gone] = f'ghcr.io/mikeng-io/nora-{gone}@sha256:' + 'c' * 64
     bundle.validate_manifest(previous, previous=True)
     with pytest.raises(ValueError, match='service set'):
         bundle.validate_manifest(previous)
-    assert gone not in bundle.BUILDS
+    assert gone not in bundle.SERVICE_ARTIFACT
     assert gone not in wrapper.expected_images(previous)
     previous['services'][gone] = previous['services']['nora']
     with pytest.raises(ValueError, match=gone):

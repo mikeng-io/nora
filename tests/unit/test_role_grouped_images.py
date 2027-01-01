@@ -12,9 +12,10 @@ from typing import Any
 import pytest
 
 from scripts import release_bundle
+from tests.unit.release_manifests import as_before_the_groups, legacy_manifest
 from tests.unit.test_installed_ory import DOCKER_CLI
 from tests.unit.test_portal_in_release import INSTALLED, WITH_ISSUER, Host
-from tests.unit.test_release_deployment import images, load, source
+from tests.unit.test_release_deployment import load
 
 #: The package each group's services move to. The web app and the recogniser keep their own.
 GROUPS = {
@@ -41,8 +42,7 @@ def grouped(services: dict[str, str]) -> dict[str, str]:
 
 
 def legacy() -> dict[str, Any]:
-    bundle = load('release_bundle')
-    return bundle.render(source(), images(bundle), 'v8.1.0', 'b' * 40)[1]
+    return legacy_manifest(artifacts=False)
 
 
 def test_both_namings_of_a_whole_release_are_accepted() -> None:
@@ -70,7 +70,8 @@ def test_no_service_takes_another_services_image(role: str, group: tuple[str, ..
 @pytest.mark.parametrize('image', [
     f'{release_bundle.REGISTRY}core:latest', f'{release_bundle.REGISTRY}bridge:v8.1.0',
     'ghcr.io/someone/nora-core@sha256:' + 'a' * 64,
-    'example.invalid/nora-bridge@sha256:' + 'a' * 64, pin('core')[:-1]])
+    'example.invalid/nora-bridge@sha256:' + 'a' * 64, pin('core')[:-1], pin('core') + 'a',
+    pin('core') + '\n'])
 @pytest.mark.parametrize('service', ['nora', 'discord-bridge'])
 def test_a_mutable_or_foreign_image_is_refused(service: str, image: str) -> None:
     wrapper, manifest = load('komodo_deploy'), legacy()
@@ -95,18 +96,23 @@ def test_a_group_is_one_image_or_none_of_it_is_on_the_groups(
                 wrapper.expected_images(manifest)
 
 
+@pytest.mark.parametrize('service', GROUPS['core'])
+def test_noras_three_are_one_image_in_the_older_naming_too(service: str) -> None:
+    wrapper, manifest = load('komodo_deploy'), legacy()
+    manifest['services'][service] = pin('nora', 'f')
+    with pytest.raises(ValueError, match='core image group'):
+        wrapper.expected_images(manifest)
+
+
 @DOCKER_CLI
 @pytest.mark.parametrize('naming', ['per-service', 'role-groups'])
 def test_a_release_applies_in_either_naming(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, naming: str) -> None:
     """The web app, Ory, the issuer and both social parts on, read back by the real verifier."""
     host = Host(tmp_path, monkeypatch)
-    if naming == 'role-groups':
-        moved = grouped(host.manifest['services'])
-        tree = json.dumps(host.tree)
-        for service, image in moved.items():
-            tree = tree.replace(host.manifest['services'][service], image)
-        host.tree, host.manifest['services'] = json.loads(tree), moved
+    if naming == 'per-service':  # as a release before the groups, which a rollback applies
+        host.tree, host.manifest['services'] = as_before_the_groups(
+            host.tree, host.manifest['services']['nora'])
     host.answers = INSTALLED
     host.configure(WITH_ISSUER + '[social.actions]\nenabled = true\n'
                    '[social.accounts]\nenabled = true\n')

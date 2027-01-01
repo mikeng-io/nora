@@ -32,7 +32,7 @@ not public](#what-is-still-missing).
 - **An account for each chat platform** you want her on. None is needed: she can also run with the web app alone.
 
 **amd64 or arm64.** Nora, the web app and most bridges are built for both. `signal-bridge`, `face-recogniser` and
-the three images of `voice` are for amd64 alone: an Apple computer emulates them, slowly, and an arm64 Linux
+the image of `voice` are for amd64 alone: an Apple computer emulates them, slowly, and an arm64 Linux
 server needs QEMU.
 
 ## With the `nora` command
@@ -191,8 +191,9 @@ release does not start on a database that a newer one has changed.** What belong
 Before a stranger can follow this page from nothing to an answer
 ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)):
 
-1. **Public images.** `nora` and most others refuse whoever is not signed in to `ghcr.io` with access to them, so
-   `nora up` ends while it fetches them. The owner makes each package public on GitHub.
+1. **Public images.** Most of the [seven](../../deploy/public/README.md#which-computers) refuse whoever is not signed in
+   to `ghcr.io` with access to them, so `nora up` ends while it fetches them. GitHub makes a new package private. The
+   owner makes each one public there.
 2. **The first `nora-cli`.** PyPI and the Homebrew tap do not have it. A release publishes it once the owner has [set up
    both and switched it on](github.md#command-line-publication).
 3. **A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and

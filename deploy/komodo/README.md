@@ -17,12 +17,20 @@ the first-install bootstrap below is not the normal production deploy procedure.
    dispatch can rebuild an already-published stable tag. The separate default-off
    **Deploy master** entry selects current master without a formal release. Both
    entries share the existing complete-bundle publisher and installed route.
-2. Hosted AMD64 runners account for all thirteen artifacts. Twelve are named by the root Compose file:
-   Nora, the web app with its file server, HTTP egress, STT, voice sidecar/wake, the face recogniser,
-   Signal/Discord/WhatsApp/Instagram bridges and the bridge projection publisher,
-   with Signal's signed tarball preparation retained. The thirteenth is the Telegram bridge, from
-   [its own Compose file](../telegram-bridge/compose.yaml). The
-   Nora manifest must name the exact selected source and truthful version. CI gets registry
+2. Hosted AMD64 runners account for all seven artifacts, each an image `ghcr.io/mikeng-io/nora-<artifact>`
+   of one role. A service runs in a container of its own, by the `entrypoint` Compose gives it:
+
+   | artifact | services |
+   |---|---|
+   | `core` | `nora`, `presence`, `analytics`, `public-door`, `call-host`, `social-write`, `social-bridge` |
+   | `bridge` | `bridge-projection`, the Discord, WhatsApp and Instagram bridges, and Telegram's, from [its own Compose file](../telegram-bridge/compose.yaml) |
+   | `signal` | `signal-bridge`, with its signed tarball preparation retained |
+   | `voice` | `stt`, `voice-sidecar`, `voice-wake` |
+   | `egress` | `http-egress` |
+   | `portal` | the web app with its file server |
+   | `face-recogniser` | `face-recogniser` |
+
+   The Nora manifest must name the exact selected source and truthful version. CI gets registry
    publication permission, never deployment-host credentials.
 3. Only after every artifact is built or proven reusable, the publisher writes
    `compose.json` and `release.json` to the `deployments` branch in one Git commit. All owned images
@@ -47,14 +55,16 @@ the first-install bootstrap below is not the normal production deploy procedure.
    a failed check must prevent Komodo recording deployment success.
 
 The owned cohort is every repository-built service, plus `presence` and
-`analytics` sharing Nora's image. Those three share one artifact; other services
-change independently.
+`analytics` sharing Nora's image. Services of one artifact change together, and
+the wrapper refuses a release that gives them different images; the artifacts change
+independently. A release of Nora alone restarts no bridge, while a change to one
+bridge recreates all four that share `bridge`.
 Third-party database, object storage, embedder and monitoring images are excluded
 from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
 behind an opt-in profile (`face-recogniser`) is pinned in
 its Compose file but absent from `services`, so the deploy never pulls, starts or
-verifies it; start it with its profile. The Telegram bridge is pinned in `release.json` alone and is in neither
-list, so [no release host runs it](../../docs/operations/platforms.md#telegram). The separately
+verifies it; start it with its profile. The Telegram bridge is in the published `bridge` image and in neither
+list of services, so [no release host runs it](../../docs/operations/platforms.md#telegram). The separately
 managed computer service is outside this root Compose project.
 
 ## The web app and its door
@@ -144,6 +154,8 @@ exact SHA is required before builds, and checked again before building/promoting
 Missing, pending, failed or unavailable CI stops publication. Every job uses that
 pinned source even if master advances later. Publisher tooling stays pinned to
 the workflow revision, so rebuilding an older source cannot restore old guards.
+It knows its own seven images alone: a tag up to v8.0.136 cannot be built again, and a
+rollback selects its published digests.
 
 The workflow summary records channel, source and `git describe` version, for example
 `v7.11.0-3-gabc1234`. Master images use `sha-<full-source-sha>` labels and immutable
@@ -165,12 +177,15 @@ roll back database schema or host config.
 
 This source requires a one-time reviewed update of `komodo_deploy.py` and
 `verify-deploy.py` together under the shared lock; merging does not update
-`/etc/komodo/nora-deploy`. Preserve receipts, failed
+`/etc/komodo/nora-deploy`. **The seven images need the wrapper that knows their names,
+installed first:** an older one refuses the release before it changes anything. Preserve receipts, failed
 attempts and private diagnostics. Parent/operator installation and live acceptance
 remain separate from local disposable proof. No master-deploy flag change is needed.
 
-The complete manifest contains twelve services and thirteen artifacts: `presence` and `analytics` share
-Nora's, and the face recogniser, the web app and the Telegram bridge are artifacts without a service there. Its top-level
+The complete manifest contains twelve services and seven artifacts; the face recogniser and the web app are
+artifacts without a service there. Releases up to v8.0.136 have thirteen artifacts, one for each service. Such a
+manifest is accepted as the previous one and for a rollback, never as a new release, and the first release of seven
+over it builds all of them. Its top-level
 version/source/channel describes the **selected release**; `artifacts` records each
 immutable image's **original** version/source/channel and build inputs. Reuse copies
 that artifact record verbatim, without a build, new tag or rewritten OCI labels.
@@ -180,7 +195,10 @@ state refuses publication. Preparation pins the previous `deployments` Git commi
 once and all jobs use that immutable baseline, even if the branch later moves.
 
 The fingerprint covers the complete Git context tree (including lockfiles, shared
-COPY inputs, ignore files, Dockerfile, file modes and symlinks), the actual retained
+COPY inputs, ignore files, Dockerfile, file modes and symlinks), or for three images
+only what they hold of a wider context: `signal` and `bridge` what their Python entry
+points import, `bridge` also the plugins and the WhatsApp and Instagram bridges, and
+`voice` its own four folders. It covers too the actual retained
 publisher bytes, workflow blob, fixed platform and verified Signal download bytes.
 Builds use a clean Git tree archive, plus only the generated Nora stamp or verified
 Signal downloads. An untracked checkout file cannot silently enter the artifact.
@@ -200,7 +218,8 @@ selection. See Docker's [Actions cache](https://docs.docker.com/build/ci/github-
 and [registry cache](https://docs.docker.com/build/cache/backends/registry/) documentation.
 Publisher/workflow changes invalidate prior artifact reuse proof once.
 
-WhatsApp installs curl and locked npm dependencies before copying bridge source.
+The bridges' image and the voice image compile and install in stages of their own, so
+neither holds a compiler, and each installs locked dependencies before it copies source.
 Signal verifies/extracts its signed archive in a build stage; runtime retains curl,
 Java 25 and the verified distribution, without the archive or build GPG. Nora's root
 recipe still installs after copying source/stamp, and formal releases change both
@@ -210,11 +229,9 @@ hits for Nora; no manifest normalization or new staging environment is introduce
 The web app's image is built for every release, since it carries the release's number. Its map is a
 layer of its own that is fetched again only when `portal/scripts/basemap.sh` changes or that cache is gone.
 
-The context hash deliberately overcounts ignored files. In particular Nora and the
-bridges built from the repository root have root contexts, so an unrelated root change
-can rebuild them. There is no Dockerfile/ignore parser or list of selected COPY paths.
-This conservative ceiling holds unless measured unnecessary builds justify a narrower
-native context.
+The context hash deliberately overcounts ignored files: an unrelated root change rebuilds
+Nora and the web app. There is no Dockerfile/ignore parser; `INPUT_TREES` in
+`release_bundle.py` names what `bridge` and `voice` copy, and a test holds it to their recipes.
 Nora always rebuilds, because its global version/source/build-time stamp is baked in;
 formal releases that change only Nora therefore also update Nora, presence and analytics.
 
