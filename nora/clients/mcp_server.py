@@ -1,40 +1,28 @@
 """`nora mcp`: an MCP server on standard input and output, the outside models' skin over the client
-engine. It offers one person's MCP grant what Nora's contract opens to it, and holds no rule of
-its own: the door it calls decides every request."""
+engine. It offers one person's MCP grant what Nora's contract opens to it, or the part it is started
+for, and holds no rule of its own: the door it calls decides every request."""
 
 from __future__ import annotations
 
 import argparse
 import contextlib
 import json
-import os
 import sys
 import threading
 import webbrowser
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, BinaryIO, TextIO, TypeGuard
 
 from .. import __version__
 from .contract import MCP_CALLER
-from .engine import (
-    INVALID_ADDRESS,
-    Answer,
-    CallError,
-    Engine,
-    TokenSource,
-    new_operation_id,
-)
-from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_WRONG_USE
-from .issuer import origin_of
-from .mcp_login import CLIENT_NAME, MCP_SIGN_INS, SavedGrant, no_sign_in, run_mcp_login
-from .mcp_tools import Tool, granted_contract, tools_of
+from .engine import Answer, CallError, Engine, new_operation_id
+from .exits import EXIT_OK, EXIT_WRONG_USE, read_exit
+from .mcp_login import CLIENT_NAME, MCP_SIGN_INS, TOKEN_ENV, chosen_grant, run_mcp_login
+from .mcp_tools import Focus, Tool, focus_on, granted_contract, tools_of
 from .output import printable
 from .strict_json import parse_json
-from .transport import may_be_called
 
-TOKEN_ENV = "NORA_MCP_TOKEN"  # noqa: S105 — the name of a variable, not a credential
-_OPERATOR_TOKEN_ENV = "NORA_OPERATOR_TOKEN"  # noqa: S105 — as above
 #: The versions of the protocol whose tools and results are written here, the newest first.
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18")
 #: The longest message that is read, larger than any operation a door takes.
@@ -104,10 +92,11 @@ class _Calls:
 
 
 class McpServer:
-    """Answers the messages of one MCP client, by the tools `engine`'s contract opens."""
+    """Answers the messages of one MCP client, by the tools `engine`'s contract opens, or those of
+    them in `focus`."""
 
-    def __init__(self, engine: Engine, *, notices: TextIO) -> None:
-        self._engine, self._notices = engine, notices
+    def __init__(self, engine: Engine, *, notices: TextIO, focus: Focus | None = None) -> None:
+        self._engine, self._notices, self._focus = engine, notices, focus
         self._writing = threading.Lock()
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
@@ -187,7 +176,7 @@ class McpServer:
                 "instructions": _INSTRUCTIONS}
 
     def _tools(self, *, again: bool = False) -> dict[str, Tool]:
-        return tools_of(granted_contract(self._engine, again=again))
+        return tools_of(granted_contract(self._engine, again=again), self._focus)
 
     def _list(self, _params: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -264,58 +253,45 @@ def _error(identity: Any, code: int, message: str) -> dict[str, Any]:
 
 def run_mcp(
     *, url: str | None = None, instance: str | None = None, token_env: str | None = None,
+    contracts: Sequence[str] | None = None, unit: str | None = None,
     environ: Mapping[str, str] | None = None, stdin: BinaryIO | None = None,
     stdout: BinaryIO | None = None, stderr: TextIO | None = None,
 ) -> int:
-    """Serve MCP on standard input and output until the client closes it, for the server `url` or
-    the one whose MCP sign-in is kept as `instance`. The grant is the token in the variable
-    `token_env` names, else, where none is named, `NORA_MCP_TOKEN`'s or the kept sign-in's."""
+    """Serve MCP on standard input and output until the client closes it, with the grant that
+    `chosen_grant` finds. `contracts` and `unit` narrow what is offered of it."""
     err = sys.stderr if stderr is None else stderr
-    variables = os.environ if environ is None else environ
-    if instance is not None:
-        url = MCP_SIGN_INS.by_name().get(instance)
-        if url is None:
-            err.write(f"wrong use: no MCP sign-in is kept as {instance!r}\n")
-            return EXIT_WRONG_USE
-    if url is None:
-        err.write("wrong use: pass --url or --instance\n")
-        return EXIT_WRONG_USE
-    if not may_be_called(url):
-        err.write(f"wrong use: {INVALID_ADDRESS}; it must be https, or http on this device\n")
-        return EXIT_WRONG_USE
-    operator = variables.get(_OPERATOR_TOKEN_ENV, "").strip()
-    token: str | TokenSource = variables.get(token_env or TOKEN_ENV, "").strip()
-    if token_env == _OPERATOR_TOKEN_ENV or (token and token == operator):
-        err.write("wrong use: the operator credential is never given to an outside model; "
-                  "connect with a person's MCP grant\n")
-        return EXIT_WRONG_USE
-    held = "the grant this process was given"
-    if not token and token_env is not None:
-        # The name is not repeated: a credential may have been given in its place.
-        err.write("not signed in: the variable that --token-env names is unset or empty; put the "
-                  "MCP grant's token in it, or leave --token-env out to use the kept sign-in\n")
-        return EXIT_NOT_SIGNED_IN
-    if not token:
-        record, why = MCP_SIGN_INS.load(origin_of(url) or url)
-        if record is None:
-            err.write(f"not signed in: {why or no_sign_in(url)}, or put a grant's token in "
-                      f"{TOKEN_ENV}\n")
-            return EXIT_NOT_SIGNED_IN
-        token, held = SavedGrant(url, never=operator), "this device's MCP sign-in"
+    try:
+        focus = focus_on(contracts, unit)
+        grant = chosen_grant(url=url, instance=instance, token_env=token_env, environ=environ)
+        engine = Engine(base_url=grant.url, token=grant.token, caller=MCP_CALLER)
+        if focus.contracts:
+            _check_names(engine, focus)
+    except CallError as exc:
+        err.write(f"{exc.outcome.replace('_', ' ')}: {printable(exc.why)}\n")
+        return read_exit(exc.outcome)
     source = sys.stdin.buffer if stdin is None else stdin
     sink = sys.stdout.buffer if stdout is None else stdout
-    engine = Engine(base_url=url, token=token, caller=MCP_CALLER)
-    err.write(f"serving MCP for {url} with {held}\n")
+    err.write(f"serving MCP for {grant.url} with {grant.held}\n")
     with contextlib.redirect_stdout(err):  # whatever is printed must not reach the protocol
-        McpServer(engine, notices=err).serve(source, sink)
+        McpServer(engine, notices=err, focus=focus).serve(source, sink)
     return EXIT_OK
+
+
+def _check_names(engine: Engine, focus: Focus) -> None:
+    """Refuse to start for a contract the grant opens nothing of."""
+    try:
+        contract = granted_contract(engine)
+    except CallError:
+        return  # Nora cannot be asked now; each list and call asks again and tells the model
+    tools_of(contract, focus)
 
 
 def mcp_command(args: argparse.Namespace) -> int:
     """`nora mcp`, `nora mcp login` and `nora mcp logout`, from their parsed arguments."""
-    if args.mcp_command and (args.url or args.instance or args.token_env):
+    if args.mcp_command and any(given is not None for given in (
+            args.url, args.instance, args.token_env, args.contracts, args.unit)):
         sys.stderr.write(f"wrong use: options go after 'nora mcp {args.mcp_command}', which takes "
-                         "neither --url nor --token-env\n")
+                         "none of --url, --token-env, --contract and --unit\n")
         return EXIT_WRONG_USE
     if args.mcp_command == "login":
         return run_mcp_login(
@@ -323,7 +299,8 @@ def mcp_command(args: argparse.Namespace) -> int:
             open_browser=webbrowser.open if args.browser else None)
     if args.mcp_command == "logout":
         return MCP_SIGN_INS.end(args.server)
-    return run_mcp(url=args.url, instance=args.instance, token_env=args.token_env)
+    return run_mcp(url=args.url, instance=args.instance, token_env=args.token_env,
+                   contracts=args.contracts, unit=args.unit)
 
 
 def add_mcp_subcommand(
@@ -344,6 +321,13 @@ def add_mcp_subcommand(
         "--token-env", default=None, metavar="NAME",
         help=f"the environment variable that holds the grant's token (default {TOKEN_ENV}, and "
              "without it the kept MCP sign-in); the token itself is never taken as an argument")
+    command.add_argument(
+        "--contract", action="append", default=None, dest="contracts", metavar="NAME",
+        help="offer only the tools of this contract, such as graph; may be repeated (default: all "
+             "the grant opens). It spares the model tools and limits no right of the grant")
+    command.add_argument(
+        "--unit", default=None, metavar="UNIT",
+        help="ask every tool that takes a unit about this one, and do not ask the model for it")
     command.set_defaults(func=mcp)
     steps = command.add_subparsers(dest="mcp_command", metavar="{login,logout}")
     login = steps.add_parser(

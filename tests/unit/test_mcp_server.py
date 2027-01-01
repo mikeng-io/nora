@@ -7,6 +7,7 @@ import io
 import json
 import re
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,15 +15,15 @@ import jsonschema
 import pytest
 
 from nora.__main__ import build_parser
-from nora.clients import Contract, Engine, McpServer, run_mcp
+from nora.clients import CallError, Contract, Engine, McpServer, mcp_command, run_mcp
 from nora.clients.mcp_server import (
     MAX_MESSAGE_BYTES,
     MAX_WAITING_CALLS,
     PROTOCOL_VERSIONS,
     _Calls,
 )
-from nora.clients.mcp_tools import Tool, tools_of
-from nora.clients.transport import may_be_called
+from nora.clients.mcp_tools import Tool, focus_on, tools_of
+from nora.clients.transport import Reply, may_be_called
 from tests.unit.test_client_sign_in import answering
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,11 +86,13 @@ def _request(method: str, params: Any = None, identity: Any = 1) -> bytes:
                        **({} if params is None else {"params": params})}).encode() + b"\n"
 
 
-def _talk(*lines: bytes, server: str = "http://127.0.0.1:1") -> list[dict[str, Any]]:
+def _talk(*lines: bytes, server: str = "http://127.0.0.1:1", contracts: Sequence[str] = (),
+          unit: str | None = None) -> list[dict[str, Any]]:
     """What the server says to these lines, each answer read as one line of JSON."""
     sink, engine = io.BytesIO(), Engine(base_url=server, token=TOKEN, caller="mcp",
                                         sleep=lambda _: None)
-    McpServer(engine, notices=io.StringIO()).serve(io.BytesIO(b"".join(lines)), sink)
+    McpServer(engine, notices=io.StringIO(), focus=focus_on(contracts, unit)).serve(
+        io.BytesIO(b"".join(lines)), sink)
     assert TOKEN.encode() not in sink.getvalue()
     return [json.loads(line) for line in sink.getvalue().splitlines()]
 
@@ -441,3 +444,196 @@ def test_a_token_given_as_an_argument_is_not_taken_for_its_variables_name() -> N
     with pytest.raises(SystemExit) as refused:
         build_parser().parse_args([*command, "--token", TOKEN])
     assert refused.value.code == 2
+
+
+# ── started for a part of the grant ─────────────────────────────────────────────────────────────
+
+ROOMS = {"list_reader_rooms", "get_reader_rooms"}
+HERE, ELSEWHERE = ({"id": f"r-{unit}", "name": None, "platform": "signal", "unit": unit}
+                   for unit in ("unit-work", "unit-home"))
+
+
+def _opened_to_mcp() -> dict[str, Any]:
+    """Nora's own contract as her public door gives it to an MCP grant of every kind."""
+    document: dict[str, Any] = json.loads((ROOT / "portal/contract/v1.json").read_text())
+    document["paths"] = {path: kept for path, methods in document["paths"].items() if (kept := {
+        method: route for method, route in methods.items()
+        if "mcp" in route.get("x-nora-callers", ())})}
+    return document
+
+
+def _asked_in_focus(
+    name: str, arguments: dict[str, Any], answers: dict[str, Any], **focus: Any,
+) -> tuple[dict[str, Any], list[str]]:
+    with answering({"GET /v1/contract": (200, _opened_to_mcp()), **answers}) as (server, asked):
+        (said,) = _talk(_request("tools/call", {"name": name, "arguments": arguments}),
+                        server=server, **focus)
+    return said, asked[1:]
+
+
+def _offered(*contracts: str, unit: str | None = None) -> dict[str, Tool]:
+    return tools_of(Contract(_opened_to_mcp(), caller="mcp"), focus_on(contracts, unit))
+
+
+def test_named_contracts_offer_their_own_tools_alone() -> None:
+    everything = _offered()
+    assert {tool.contract for tool in everything.values()} == {
+        "files", "graph", "intake", "music", "system"}
+    for named in (("graph",), ("system",), ("intake", "music")):
+        assert set(_offered(*named)) == {
+            name for name, tool in everything.items() if tool.contract in named}
+
+
+@pytest.mark.parametrize("name", [
+    "list_documents", "do_files_archive", "query_music_songs", "list_health"])
+def test_a_tool_outside_the_named_contracts_cannot_be_called_either(name: str) -> None:
+    assert name in _offered()
+    said, asked = _asked_in_focus(name, {}, {}, contracts=["graph"])
+    assert said["error"]["code"] == -32602 and "no such tool" in said["error"]["message"]
+    assert asked == []
+
+
+@pytest.mark.parametrize(("contracts", "unit", "why"), [
+    (["graf"], None, "nothing of contract graf; it opens files, graph, intake"),
+    (["graph", "management"], None, "nothing of contract management"),
+    ([""], None, "--contract must not be blank"), (["graph", " "], None, "must not be blank"),
+    (None, "", "--unit must be"), (None, " ", "--unit must be"), (None, "u" * 129, "--unit must")])
+def test_a_focus_on_nothing_there_is_stops_the_server_before_it_serves(
+    contracts: list[str] | None, unit: str | None, why: str,
+) -> None:
+    out, err = io.BytesIO(), io.StringIO()
+    with answering({"GET /v1/contract": (200, _opened_to_mcp())}) as (server, _):
+        assert run_mcp(url=server, contracts=contracts, unit=unit, environ={
+            "NORA_MCP_TOKEN": TOKEN}, stdin=io.BytesIO(_request("tools/list")), stdout=out,
+            stderr=err) == 2
+    assert why in err.getvalue() and out.getvalue() == b""
+
+
+def test_a_contract_closed_while_the_server_runs_is_an_error_and_never_an_empty_list() -> None:
+    with answering({"GET /v1/contract": (200, _document())}) as (server, _):
+        listed, called = sorted(_talk(
+            _request("tools/list"), _request("tools/call", {"name": "list_widgets"}, 2),
+            server=server, contracts=["graph"]), key=lambda one: one["id"])
+    assert "nothing of contract graph" in listed["error"]["message"]
+    assert called["result"]["structuredContent"]["outcome"] == "wrong_use"
+
+
+def test_a_server_that_cannot_ask_nora_yet_starts_and_says_so_to_the_model() -> None:
+    out = io.BytesIO()
+    with answering({"GET /v1/contract": (502, None)}) as (server, _):
+        assert run_mcp(url=server, contracts=["graf"], environ={"NORA_MCP_TOKEN": TOKEN},
+                       stdin=io.BytesIO(_request("tools/list")), stdout=out,
+                       stderr=io.StringIO()) == 0
+    assert "unavailable" in json.loads(out.getvalue())["error"]["message"]
+
+
+def test_a_bound_unit_is_asked_of_no_tool_and_every_other_argument_stays() -> None:
+    free, bound = _offered(), _offered(unit=" unit-work ")
+    taking = {name for name, tool in free.items() if "unit" in tool.input_schema["properties"]}
+    assert {"list_threads", "query_music_songs", "list_skills", "do_intake_stop"} <= taking
+    assert set(bound) == set(free)  # documents still need a room, so the rooms are there too
+    for name, tool in bound.items():
+        told, before = tool.described()["inputSchema"], free[name].input_schema
+        assert set(told["properties"]) == set(before["properties"]) - {"unit"}
+        assert told["required"] == [one for one in before["required"] if one != "unit"]
+
+
+@pytest.mark.parametrize(("name", "arguments", "asked"), [
+    ("list_threads", {}, "GET /v1/graph/threads?unit=unit-work"),
+    ("list_threads", {"unit": None, "room": "r"}, "GET /v1/graph/threads?room=r&unit=unit-work"),
+    ("list_skills", {}, "GET /v1/system/skills?unit=unit-work"),
+    ("list_documents", {"room": "r"}, "GET /v1/files/documents?room=r")])
+def test_a_bound_unit_is_filled_in_where_it_is_taken(
+    name: str, arguments: dict[str, Any], asked: str,
+) -> None:
+    said, requests = _asked_in_focus(
+        name, arguments, {asked: (200, {"outcome": "ok"})}, unit="unit-work")
+    assert not said["result"]["isError"] and requests == [asked]
+
+
+def test_a_bound_unit_is_in_the_body_of_a_query_and_of_an_operation() -> None:
+    sent: list[dict[str, Any]] = []
+
+    class Keeping(Engine):
+        def contract(self, *, again: bool = False) -> Contract:
+            return Contract(_opened_to_mcp(), caller="mcp")
+
+        def _call(self, *_: Any, json_body: Any = None, **__: Any) -> Any:
+            sent.append(json_body)
+            return Reply(200, {"outcome": "complete"}, None)
+
+    McpServer(Keeping(base_url="http://127.0.0.1:1", token=TOKEN, caller="mcp"),
+              notices=io.StringIO(), focus=focus_on((), "unit-work")).serve(io.BytesIO(
+        _request("tools/call", {"name": "query_music_songs", "arguments": {"words": "x"}})
+        + _request("tools/call", {"name": "do_intake_stop", "arguments": {"subject": "s"}}, 2)),
+        io.BytesIO())
+    assert len(sent) == 2 and {one["unit"] for one in sent} == {"unit-work"}
+
+
+@pytest.mark.parametrize("unit", ["unit-home", "unit-work", 3])
+@pytest.mark.parametrize("name", ["list_threads", "do_music_pause"])
+def test_a_unit_given_where_one_is_bound_is_refused(name: str, unit: Any) -> None:
+    said, asked = _asked_in_focus(name, {"unit": unit}, {}, unit="unit-work")
+    assert said["result"]["structuredContent"]["outcome"] == "wrong_use"
+    assert "no argument unit" in said["result"]["structuredContent"]["why"] and asked == []
+
+
+def test_a_bound_unit_is_refused_also_of_a_kind_that_takes_any_field() -> None:
+    document = _opened_to_mcp()
+    del document["components"]["schemas"]["music_operations.pause"]["additionalProperties"]
+    tool = tools_of(Contract(document, caller="mcp"), focus_on((), "u"))["do_music_pause"]
+    tool.check({"more": 1})
+    with pytest.raises(CallError, match="no argument unit"):
+        tool.check({"unit": "another"})
+
+
+@pytest.mark.parametrize(("contracts", "unit", "there"), [
+    ((), None, True), (("graph",), None, True), (("graph",), "unit-work", False),
+    (("music",), None, False), (("music", "system"), "unit-work", False),
+    (("files",), None, True), (("files",), "unit-work", True),
+    (("graph", "files"), "unit-work", True), ((), "unit-work", True)])
+def test_the_rooms_are_offered_while_a_tool_needs_one_and_else_only_without_a_unit(
+    contracts: tuple[str, ...], unit: str | None, there: bool,
+) -> None:
+    assert ROOMS & set(_offered(*contracts, unit=unit)) == (ROOMS if there else set())
+
+
+@pytest.mark.parametrize("contracts", [["files"], ["graph", "files"], []])
+def test_the_rooms_told_are_those_of_the_bound_unit_alone(contracts: list[str]) -> None:
+    body = {"outcome": "ok", "payload": {
+        "items": [ELSEWHERE, HERE], "order": "id", "complete": True}}
+    asked = {"GET /v1/graph/rooms": (200, body)}
+    said, _ = _asked_in_focus("list_reader_rooms", {}, asked, contracts=contracts, unit="unit-work")
+    assert said["result"]["structuredContent"] == {
+        "outcome": "ok", "payload": {"items": [HERE], "order": "id", "complete": True}}
+    assert "unit-home" not in json.dumps(said)
+    whole, _ = _asked_in_focus("list_reader_rooms", {}, asked, contracts=contracts)
+    assert whole["result"]["structuredContent"] == body
+
+
+def test_a_room_of_another_unit_is_one_that_does_not_exist() -> None:
+    answers = {f"GET /v1/graph/rooms/{room['id']}": (200, {"outcome": "ok", "payload": room})
+               for room in (HERE, ELSEWHERE)}
+    mine, other = (_asked_in_focus("get_reader_rooms", {"id": room["id"]}, answers,
+                                   contracts=["files"], unit="unit-work")[0]["result"]
+                   for room in (HERE, ELSEWHERE))
+    assert mine["structuredContent"]["payload"] == HERE
+    assert other["structuredContent"] == {"outcome": "nothing_found", "payload": None}
+
+
+@pytest.mark.parametrize("payload", [{"items": [{"id": "r"}]}, {"items": None}, {"id": "r"}, 3])
+def test_a_room_that_does_not_say_its_unit_makes_the_answer_unavailable(payload: Any) -> None:
+    said, _ = _asked_in_focus("list_reader_rooms", {}, {
+        "GET /v1/graph/rooms": (200, {"outcome": "ok", "payload": payload})},
+        contracts=["files"], unit="unit-work")
+    assert said["result"]["isError"]
+    assert said["result"]["structuredContent"]["outcome"] == "unavailable"
+
+
+def test_the_command_takes_a_focus_and_hands_it_on(capsys: pytest.CaptureFixture[str]) -> None:
+    args = build_parser().parse_args([
+        "mcp", "--url", "https://nora.example", "--contract", "graph", "--contract", " ",
+        "--unit", "unit-work"])
+    assert (args.contracts, args.unit) == (["graph", " "], "unit-work")
+    assert mcp_command(args) == 2
+    assert "--contract must not be blank" in capsys.readouterr().err

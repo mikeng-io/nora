@@ -3,6 +3,8 @@ speaks to it over standard input and output, and it calls Nora's public door ove
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import signal
 import subprocess
@@ -19,9 +21,19 @@ import pytest
 from aiohttp import web
 from mcp import ClientSession, MCPError
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from pydantic import BaseModel
 
 from nora.app.api import build_public_door
-from nora.domain.api import CallerKind, OperationOutcome
+from nora.conversation import reader_rooms_route
+from nora.domain.api import (
+    PEOPLE_AND_MCP,
+    CallerKind,
+    ContractName,
+    OperationOutcome,
+    Page,
+    Read,
+    ReadRequest,
+)
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.infra.ory import HydraClient
 from nora.obs.health import serve
@@ -29,15 +41,33 @@ from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from nora.web.v1 import CollectionRoute, OperationRoute
+from nora.web.v1 import CollectionRoute, OperationRoute, open_to_mcp
 from tests.hang_guard import ends
 from tests.web.test_client_sign_ins_v1 import HydraAnswers
-from tests.web.test_command_line_v1 import NORA, Desk
+from tests.web.test_command_line_v1 import NORA, Desk, Widget, _read
 
 ROOT = Path(__file__).resolve().parents[2]
 GRANTED = "files.rename"
 #: In the process's environment too, where it must be left alone.
 OPERATOR = "synthetic-operator-token-001"
+
+
+@open_to_mcp("unit", "room")
+class MatterFilter(BaseModel):
+    unit: str
+    room: str | None = None
+
+
+@open_to_mcp("unit", "words")
+class MatterWords(BaseModel):
+    unit: str
+    words: str
+
+
+async def viewed(_person: str) -> list[Any]:
+    """A room in each of the two units the person is in."""
+    return [SimpleNamespace(id=f"r-{unit}", name=None, platform="signal", unit=unit)
+            for unit in ("unit-home", "unit-work")]
 
 
 class OpenedDesk(Desk):
@@ -53,9 +83,29 @@ class OpenedDesk(Desk):
             for spec in route.kinds)) for route in super().operations())
 
 
+class DeskOfUnits(OpenedDesk):
+    """The opened desk beside a collection of `graph` read by its unit, and Nora's own rooms."""
+
+    async def matters(self, request: ReadRequest) -> Read[Any]:
+        self.asked.append(request)
+        return _read(Page(items=(Widget(id="m-1", label="plan"),), order="id"))
+
+    def routes(self) -> tuple[CollectionRoute[Any], ...]:
+        return (*super().routes(), reader_rooms_route(viewed), CollectionRoute(
+            contract=ContractName.GRAPH, collection="matters", stable_name="matters",
+            summary="List the matters.", item_type=Widget, callers=PEOPLE_AND_MCP, paged=True,
+            list_handler=self.matters, query_type=MatterFilter, query_body_type=MatterWords,
+            query_handler=self.matters))
+
+
+#: Gives a test, and the door it calls, the desk of units in place of the plain one.
+of_units = pytest.mark.parametrize("desk", [DeskOfUnits], indirect=True, ids=["of-units"])
+
+
 @pytest.fixture
-def desk() -> OpenedDesk:
-    return OpenedDesk()
+def desk(request: pytest.FixtureRequest) -> OpenedDesk:
+    made: OpenedDesk = getattr(request, "param", OpenedDesk)()
+    return made
 
 
 @pytest.fixture
@@ -83,10 +133,12 @@ async def door(desk: OpenedDesk, aiohttp_server: Any) -> AsyncIterator[SimpleNam
 
 
 @asynccontextmanager
-async def connected(url: str, token: str, errors: Path) -> AsyncIterator[ClientSession]:
+async def connected(
+    url: str, token: str, errors: Path, *focus: str,
+) -> AsyncIterator[ClientSession]:
     """A session of the SDK's client with `nora mcp`, already begun."""
     command = StdioServerParameters(
-        command=sys.executable, args=["-m", "nora", "mcp", "--url", url], cwd=ROOT,
+        command=sys.executable, args=["-m", "nora", "mcp", "--url", url, *focus], cwd=ROOT,
         env={"NORA_MCP_TOKEN": token, "NORA_OPERATOR_TOKEN": OPERATOR})
     with errors.open("w") as errlog:
         async with stdio_client(command, errlog=errlog) as (reads, writes), \
@@ -163,6 +215,76 @@ async def test_a_token_nora_does_not_know_opens_no_tool(
             said = await session.call_tool("list_gadgets", {})
             assert said.is_error and said.structured_content["outcome"] == "not_signed_in"
     assert "unknown-token" not in (tmp_path / "errors").read_text() and desk.asked == []
+
+
+@of_units
+async def test_a_server_for_one_contract_and_unit_offers_and_asks_only_about_those(
+    desk: OpenedDesk, door: SimpleNamespace, tmp_path: Path,
+) -> None:
+    with ends(120):
+        async with connected(door.url, door.token, tmp_path / "errors", "--contract", "graph",
+                             "--unit", "unit-work") as session:
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            listed = await session.call_tool("list_matters", {})
+            found = await session.call_tool("query_matters", {"words": "plan"})
+            given = await session.call_tool("list_matters", {"unit": "unit-home"})
+            for hidden in ("list_gadgets", "do_files_rename", "list_reader_rooms"):
+                with pytest.raises(MCPError, match="no such tool"):
+                    await session.call_tool(hidden, {})
+    assert {name: set(tool.input_schema["properties"]) for name, tool in tools.items()} == {
+        "list_matters": {"room", "cursor", "limit"}, "query_matters": {"words", "cursor", "limit"}}
+    assert "unit" not in json.dumps([tool.input_schema for tool in tools.values()])
+    assert not listed.is_error and not found.is_error
+    assert given.is_error and given.structured_content["outcome"] == "wrong_use"
+    assert [asked.params.unit for asked in desk.asked] == ["unit-work", "unit-work"]
+
+
+@of_units
+async def test_a_server_whose_tools_need_a_room_tells_the_rooms_of_its_unit(
+    door: SimpleNamespace, tmp_path: Path,
+) -> None:
+    with ends(120):
+        async with connected(door.url, door.token, tmp_path / "errors", "--contract", "files",
+                             "--unit", "unit-work") as session:
+            names = {tool.name for tool in (await session.list_tools()).tools}
+            rooms = await session.call_tool("list_reader_rooms", {})
+            own = await session.call_tool("get_reader_rooms", {"id": "r-unit-work"})
+            other = await session.call_tool("get_reader_rooms", {"id": "r-unit-home"})
+    assert names == {"list_gadgets", "get_gadgets", "query_gadgets", "do_files_rename",
+                     "list_reader_rooms", "get_reader_rooms"}
+    assert [room["id"] for room in rooms.structured_content["payload"]["items"]] == ["r-unit-work"]
+    assert own.structured_content["payload"]["unit"] == "unit-work"
+    assert other.structured_content["outcome"] == "nothing_found"
+    assert "unit-home" not in rooms.model_dump_json() + other.model_dump_json()
+
+
+async def _command(*words: str, env: dict[str, str]) -> tuple[int | None, str, str]:
+    """`nora` as a hook starts it: its exit code, standard output and standard error."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nora", *words, cwd=ROOT, env={**os.environ, **env},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = await process.communicate()
+    return process.returncode, out.decode(), err.decode()
+
+
+@of_units
+async def test_a_hook_reads_a_list_and_a_query_with_its_grant_and_never_as_the_operator(
+    desk: OpenedDesk, door: SimpleNamespace, tmp_path: Path,
+) -> None:
+    read = ("get", "--mcp", "--url", door.url, "matters", "--unit", "unit-work", "--json")
+    env = {"NORA_MCP_TOKEN": door.token, "NORA_OPERATOR_TOKEN": OPERATOR,
+           "NORA_SIGN_IN_DIR": str(tmp_path / "a"), "NORA_MCP_SIGN_IN_DIR": str(tmp_path / "b")}
+    with ends(120):
+        listed, found, without = await asyncio.gather(
+            _command(*read, env=env), _command(*read, "--filter", "words=plan", env=env),
+            _command(*read, env={**env, "NORA_MCP_TOKEN": ""}))
+    for code, out, err in (listed, found):
+        assert code == 0 and json.loads(out)["payload"]["items"][0]["id"] == "m-1", err
+        assert door.token not in out + err and OPERATOR not in out + err
+    assert {request.caller.kind for request in desk.asked} == {CallerKind.MCP}
+    assert sorted(url.split("?")[0] for url in desk.urls if "contract" not in url) == [
+        "GET /v1/graph/matters", "POST /v1/graph/queries"]
+    assert without[:2] == (4, "") and "nora mcp login" in without[2]
 
 
 def test_an_interrupt_ends_a_server_that_waits_for_its_client() -> None:

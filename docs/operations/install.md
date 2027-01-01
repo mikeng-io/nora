@@ -19,8 +19,8 @@ Nora runs on a computer of your own from her published images, with Docker Compo
 the same containers: the `nora` command writes every file and runs Compose for you, or you use the Compose file
 by itself. PostgreSQL comes with her and holds all she knows.
 
-**Not everybody can do this yet.** The images and the command are built with every release, and [most of them are
-not public](#what-is-still-missing).
+**This is not proven yet.** Every release publishes the images and the command, but [nobody has walked this page on a
+clean machine](#what-is-still-missing).
 
 ## What you need
 
@@ -44,8 +44,8 @@ nora up                             # starts her, and waits until she answers
 nora doctor                         # says what is wrong, if anything is
 ```
 
-To try it without installing it, write `uvx --from nora-cli nora` in place of `nora`. Until `nora-cli` [is
-published](#what-is-still-missing), install it from a checkout of this repository: `uv tool install ./packages/nora-cli`.
+To try it without installing it, write `uvx --from nora-cli nora` in place of `nora`. To install the command of a
+checkout of this repository instead: `uv tool install ./packages/nora-cli`.
 
 `nora init` makes the folder `~/.nora/instances/default` with `.env`, `config.toml`, `identity.toml`, `policy.toml` and
 `compose.yaml`, and ends with the steps that only you can do. With the web app, `nora up` then prints a link that
@@ -188,16 +188,9 @@ release does not start on a database that a newer one has changed.** What belong
 
 ## What is still missing
 
-Before a stranger can follow this page from nothing to an answer
-([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)):
-
-1. **Public images.** Most of the [seven](../../deploy/public/README.md#which-computers) refuse whoever is not signed in
-   to `ghcr.io` with access to them, so `nora up` ends while it fetches them. GitHub makes a new package private. The
-   owner makes each one public there.
-2. **The first `nora-cli`.** PyPI and the Homebrew tap do not have it. A release publishes it once the owner has [set up
-   both and switched it on](github.md#command-line-publication).
-3. **A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and
-   silence in any other, a restart, an upgrade and a restore.
+**A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and
+silence in any other, a restart, an upgrade and a restore. Until somebody has done it, nobody knows that a stranger can
+follow this page from nothing to an answer ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
 
 Two checks help meanwhile, and neither asks whether a model answers or a platform takes its token:
 
