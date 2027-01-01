@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.schema import ROLLUP_BUILD
@@ -105,6 +106,7 @@ async def test_a_message_that_is_only_a_picture_is_that_picture(door, scenario):
         "aggregate:talk": ("aggregate:talk", "a picture: item:picture")}
 
 
+@pytest.mark.beside_closed_rows("query_engine_holdings.note_ids")
 async def test_a_conversation_is_called_by_the_newest_live_note_its_reader_may_see(door, scenario):
     await message(scenario, "item:one", "friday then?", at=ago(minutes=9))
     await message(scenario, "item:two", "friday it is", at=ago(minutes=8))

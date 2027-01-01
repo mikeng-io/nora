@@ -108,6 +108,21 @@ PG_IMAGE = (
     Path(__file__).resolve().parents[1] / "deploy/postgres/image"
 ).read_text(encoding="utf-8").strip()
 
+@pytest.fixture(autouse=True)
+def _beside_closed_rows(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Runs a marked test beside rows that are kept back."""
+    marked = request.node.get_closest_marker("beside_closed_rows")
+    if marked is None:
+        yield
+        return
+    from tests.infra.nothing_lost import watched
+
+    with watched(request.getfixturevalue("monkeypatch")) as what:
+        yield
+    for reader in marked.args:
+        what.met(reader)
+
+
 @pytest.fixture
 def unused_tcp_port() -> int:
     """In place of pytest-asyncio's, whose port anybody can take before the test does."""

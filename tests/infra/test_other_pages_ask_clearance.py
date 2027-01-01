@@ -169,6 +169,10 @@ def _of(cases: dict[str, tuple[Any, Iterable[str]]], who: str) -> set[str]:
     return {key for key, (_, open_to) in cases.items() if who in open_to}
 
 
+@pytest.mark.beside_closed_rows(
+    "query_engine_holdings.window_rows",
+    "query_engine_matches.exact_matches",
+)
 async def test_holdings_and_a_change_of_them_follow_the_private_chat(world) -> None:
     await _keep(world)
     for who in PEOPLE:
@@ -178,6 +182,7 @@ async def test_holdings_and_a_change_of_them_follow_the_private_chat(world) -> N
         assert shown == await _told(world, who, CLAIM), who
 
 
+@pytest.mark.beside_closed_rows("query_engine_holdings.open_rows_range")
 async def test_threads_and_a_change_of_them_follow_the_private_chat(world) -> None:
     await _intend(world)
     for who in PEOPLE:
@@ -239,6 +244,7 @@ async def test_a_deed_and_a_link_are_asked_about_themselves(world) -> None:
         assert {row.edge.target for row in edges.values} == seen, who
 
 
+@pytest.mark.beside_closed_rows("query_engine_sightings.sighted_people")
 async def test_who_is_in_a_post_is_told_by_a_link_that_may_be_known(world) -> None:
     await world.scenario.social("post", BEN)
     for name, origin in ((BEN, None), (ANNA, G)):
@@ -279,6 +285,7 @@ async def test_a_conversation_has_no_picture_by_a_link_that_is_closed(world) -> 
         assert (found.status, {asked for asked, _, _ in found.values}) == ("ok", seen), who
 
 
+@pytest.mark.beside_closed_rows("query_engine_member.newest_media")
 async def test_a_picture_by_a_closed_link_takes_no_place_of_one_that_may_be_shown(world) -> None:
     older = await world.scenario.exchange(
         "talk", "look", room=FRIENDS, person=ANNA, exposure="external")
@@ -294,6 +301,7 @@ async def test_a_picture_by_a_closed_link_takes_no_place_of_one_that_may_be_show
         assert (found.status, [one.graph_id for _, _, one in found.values]) == ("ok", [first]), who
 
 
+@pytest.mark.beside_closed_rows("query_engine_member.anchor_candidates")
 async def test_hidden_rows_take_no_place_of_those_that_may_be_shown(world) -> None:
     hidden = {f"hidden-{n:02}": ({"origin_room": G}, set()) for n in range(30)}
     await _keep(world, hidden)

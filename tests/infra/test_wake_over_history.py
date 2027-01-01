@@ -99,6 +99,7 @@ async def _gathering_wake(scenario, post, *, direct, historical):
 @pytest.mark.parametrize("reason", ["old", "forgotten", "foreign"])
 @pytest.mark.parametrize("historical", [False, True], ids=["live", "at-clock"])
 @pytest.mark.parametrize("direct", [False, True], ids=["unit", "direct"])
+@pytest.mark.beside_closed_rows("pass_anchors.gathering")
 async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, historical, direct):
     post = await _gathering_with_peer(scenario)
     build = await _gathering_build(scenario)

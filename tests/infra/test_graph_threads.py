@@ -392,6 +392,7 @@ async def test_an_anchor_only_another_may_see_does_not_exist_for_the_viewer(worl
         assert result.outcome is ReadOutcome.NOTHING_FOUND
 
 
+@pytest.mark.beside_closed_rows("query_engine_member.deed_accounts")
 async def test_deeds_show_only_from_a_room_the_viewer_may_view(world, scenario):
     plan = await world.intention(ROOM, content="Water the plants")
     await world.deed(None, plan, "pass-reflection")
@@ -406,8 +407,7 @@ async def test_deeds_show_only_from_a_room_the_viewer_may_view(world, scenario):
             graph_id="forget-deed", unit=UNIT, author=A, delete_now=False, targets=[deed],
             asserted_at=AT))
     reads = _reads(_Graph(scenario))
-    thread = (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload
-    assert thread.happened == ()
+    assert (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload.happened == ()
     await world.deed(ROOM, plan, "pass-shown")
     thread = (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload
     assert len(thread.happened) == 1

@@ -65,6 +65,7 @@ def _keys(result) -> list[str]:
     return [key for _, key in result.get("keys", ())]
 
 
+@pytest.mark.beside_closed_rows("query_engine_matches.ranked_matches")
 async def test_a_note_in_other_words_is_found_and_named_as_near(scenario):
     await _claim(scenario, "claim:near", 0.45)
     await _claim(scenario, "claim:far", 0.55)

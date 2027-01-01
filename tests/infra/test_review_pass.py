@@ -468,6 +468,7 @@ async def test_review_grades_a_guess_and_evidence_older_than_its_default_window(
 
 
 @pytest.mark.parametrize("has_home", [True, False])
+@pytest.mark.beside_closed_rows("review_anchors.review_anchors", "review_anchors._review_page")
 async def test_one_review_covers_the_unit(scenario, has_home):
     rooms = tuple(replace(room, home_room=has_home and room.primary_id == ROOM)
                   for room in scenario.policy.rooms())

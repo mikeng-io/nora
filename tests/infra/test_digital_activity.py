@@ -198,6 +198,7 @@ async def test_bounded_immutable_milestones(world):
     assert (await world.rows(HEAD))[0].observed_at == at(51)
 
 
+@pytest.mark.beside_closed_rows("query_engine_session.activity_rows")
 async def test_third_source_coalesces_and_cites_scoped_coplay(world):
     for person in "ab":
         await world.feed(

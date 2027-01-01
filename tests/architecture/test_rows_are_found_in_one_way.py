@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 
 from nora.memory.adapters import query_engine
+from tests.infra.nothing_lost import NOTHING_CLOSED
 
 _HERE = Path(query_engine.__file__).parent
 #: The two owners; and what a row is at all, which admission asks of every one.
@@ -96,3 +97,27 @@ def _writers(module: str) -> set[str]:
 
 def test_only_the_two_owners_say_who_may_read_and_cut():
     assert set().union(*map(_writers, READERS)) == set(LEFT)
+
+
+def _parts(text: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    return [part for top in ast.parse(text).body
+            for part in (top.body if isinstance(top, ast.ClassDef) else [top])
+            if isinstance(part, ast.FunctionDef | ast.AsyncFunctionDef)]
+
+
+def _called(part: ast.AST, name: str) -> list[ast.Call]:
+    return [node for node in ast.walk(part) if isinstance(node, ast.Call)
+            and name == (getattr(node.func, "id", None) or getattr(node.func, "attr", None))]
+
+
+def test_every_reader_is_asked_beside_rows_that_are_kept_back():
+    readers = {f"{path.stem}.{part.name}" for path in _HERE.rglob("*.py")
+               if "query_engine_find import" in (text := path.read_text())
+               for part in _parts(text) if any(
+                   isinstance(call.func, ast.Name) for call in _called(part, "find"))}
+    asked = {name.value for path in Path(__file__).parents[1].rglob("test_*.py")
+             if path != Path(__file__) and "beside_closed_rows" in (text := path.read_text())
+             for part in _parts(text) for mark in part.decorator_list
+             for call in _called(mark, "beside_closed_rows") for name in call.args}
+    assert asked == readers, "each reader has one test with the mark `beside_closed_rows`"
+    assert NOTHING_CLOSED.keys() <= readers

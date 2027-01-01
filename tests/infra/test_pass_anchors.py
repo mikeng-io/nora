@@ -109,6 +109,7 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
     ))
 
 
+@pytest.mark.beside_closed_rows("pass_anchors._matters")
 async def test_a_wake_is_told_of_no_matter_its_room_may_not_know(scenario) -> None:
     """Eighty that end sooner and are not for it take no place of one that is."""
     await scenario.item("stimulus-item", room=DM, dm=True, person=OTHER)

@@ -42,6 +42,12 @@ from tests.infra.test_wake_questions import (
 )
 
 
+@pytest.mark.beside_closed_rows(
+    "query_engine_entities.nearest_entities",
+    "query_engine_entities.notes_about",
+    "query_engine_matches.claim_seeds",
+    "query_engine_matches.exchange_rows",
+)
 async def test_a_few_entities_near_to_what_came_in_are_shown_with_their_newest_notes(home):
     await home.entity("oven", name="the <oven>", aliases=["焗爐"])
     await _note(home, "secret", about=("oven",), text="a surprise", asserted_at=NOW,

@@ -182,6 +182,7 @@ async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario
     assert "fixture-unnamed-member" not in lines(result.rows)["generated-unnamed-home"]
 
 
+@pytest.mark.beside_closed_rows("query_engine_places._member_places")
 async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> None:
     share(scenario)
     built = await build(scenario)
@@ -261,6 +262,7 @@ async def _homes_and_workplaces(scenario) -> tuple[GraphStimulus, ...]:
             await _post_by(scenario, "generated-their-post", OTHER))
 
 
+@pytest.mark.beside_closed_rows("pass_anchors.places")
 async def test_a_wake_prefetches_its_peoples_most_confident_homes_and_workplaces(scenario):
     posts = await _homes_and_workplaces(scenario)
     model = WakeModel([])

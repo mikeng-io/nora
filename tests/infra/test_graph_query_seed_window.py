@@ -100,6 +100,7 @@ async def _items(scenario, keys, at, *, body=QUERY, embedding=None, model=MODEL)
 
 
 @pytest.mark.parametrize("approximate", (False, True), ids=("exact", "approximate"))
+@pytest.mark.beside_closed_rows("query_engine_session._current")
 async def test_vector_window_precedes_count_and_global_shortlist(
     scenario, monkeypatch, approximate,
 ):
@@ -273,6 +274,7 @@ async def test_a_search_of_the_newest_alone_still_tells_of_the_row_it_could_not_
     (10, (1, 2, 3, 4, 8), 3, "unproved"),
     (6, (1, 2, 3, 4, 5), 3, "none"),
 ])
+@pytest.mark.beside_closed_rows("query_engine_evidence.later_evidence")
 async def test_what_came_after_a_note_says_where_it_lies_outside_the_time_asked_for(
     scenario, noted, said, looks_at, outside,
 ):

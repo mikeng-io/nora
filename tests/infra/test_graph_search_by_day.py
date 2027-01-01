@@ -52,6 +52,7 @@ async def _deed(scenario, key: str) -> None:
             "lineage": Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json()}))
 
 
+@pytest.mark.beside_closed_rows("query_engine_matches.time_matches")
 async def test_a_time_alone_lists_every_kind_of_memory_of_it(scenario):
     await scenario.claim("claim:that-day")
     await scenario.claim("claim:before", asserted_at=BEFORE)

@@ -130,6 +130,7 @@ async def _learned(scenario, checker, citations, **changes) -> Any:
     return outcome
 
 
+@pytest.mark.beside_closed_rows("query_engine_skills.grounded_skills")
 async def test_a_skill_is_told_to_whoever_may_view_the_room_it_was_learned_in(
     scenario, checker, told,
 ):

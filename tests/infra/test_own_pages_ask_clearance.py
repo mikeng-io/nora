@@ -261,6 +261,7 @@ async def test_a_page_needs_somebody_who_signed_in(world) -> None:
             unit=UNIT, viewer=ANNA, viewer_rooms=[("signal", FRIENDS)])
 
 
+@pytest.mark.beside_closed_rows("subject_claims._evidence", "subject_claims._read")
 async def test_a_cited_message_is_quoted_only_to_whom_it_may_be_shown(world) -> None:
     """A room is named, and what was said there quoted, only where the viewer is among its people
     now; a line of it that is held of them before they joined, or rests on more, is not."""
