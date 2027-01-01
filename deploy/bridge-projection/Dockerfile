@@ -6,7 +6,7 @@
 #
 # Same base + uv bootstrap + uid 1000 convention as Dockerfile and
 # deploy/stt/Dockerfile.
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # curl: the compose healthcheck curls /health when NORA_BRIDGE_PROJECTION_PORT
 # is set.

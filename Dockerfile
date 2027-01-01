@@ -1,7 +1,7 @@
 # python:3.12-slim-trixie matches the host's default interpreter (requires-python >=3.11 in
 # pyproject.toml; the dev .venv happened to be built with 3.13, but 3.12 is what the
 # host actually runs, so that's what we validate the container against).
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # ffmpeg is the Discord Music design's playback transcoder (design/discord-music/
 # 01-playback-and-source.md) -- discord.py's FFmpegPCMAudio shells out to whatever
