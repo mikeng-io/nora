@@ -1,77 +1,217 @@
 ---
 class: operations
-subject: what works for installing Nora today and what blocks a clean-host first install
+subject: how Nora is installed on a computer of one's own, and what is still missing before everybody can
 owns:
-  - "installation readiness: what paths exist to run Nora today and the exact gaps that block a stranger's clean-host first install"
+  - "self-hosted installation: the two ways to run Nora's published images on a computer of one's own, what each needs, and what is still missing before everybody can"
 links:
   - {to: docs/design/system/README.md, rel: uses}
+  - {to: docs/operations/backup-and-upgrade.md, rel: uses}
   - {to: docs/operations/configuration.md, rel: uses}
   - {to: docs/operations/exposure.md, rel: uses}
+  - {to: docs/operations/mcp-and-cli.md, rel: uses}
+  - {to: docs/operations/platforms.md, rel: uses}
   - {to: docs/operations/work-door.md, rel: uses}
 ---
 
 # Install Nora
 
-A stranger cannot yet follow one clean-host guide from zero to a working Nora ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)). This page lists what works today and the exact code and Compose gaps that block a minimal first install, including a Telegram-only install.
+Nora runs on a computer of your own from her published images, with Docker Compose. There are two ways to
+the same containers: the `nora` command writes every file and runs Compose for you, or you use the Compose file
+by itself. PostgreSQL comes with her and holds all she knows.
 
-## What exists today
+**Not everybody can do this yet.** The images and the command are built with every release, and [most of them are
+not public](#what-is-still-missing).
 
-| path | what it does | where it lives |
-|---|---|---|
-| Published images with Compose (`deploy/public/compose.yaml`) | runs PostgreSQL and Nora, and each platform or extra that you name by its profile | [deploy/public/README.md](../../deploy/public/README.md) |
-| Local Compose (`docker-compose.yml`) | runs PostgreSQL, RustFS, bridges, Nora, portal, voice, and optional `embedder`, `face-recogniser`, and `firecrawl-*` profiles once all required variables and account sessions exist | [deploy/README.md](../../deploy/README.md) |
-| Release deployment with Komodo *(optional)* | deploys published `deployments` bundles onto an **already-installed** runtime root; Komodo is one deployment option, not required to run Compose | [deploy/komodo/README.md](../../deploy/komodo/README.md) |
-| AWS CDK lane | provisions Nora's files, Ory sign-in, and web API (`nora public-door`, `nora work-door`) in your own AWS account | [deploy/aws/README.md](../../deploy/aws/README.md) |
-| Clockless mode (`nora work-door`) | runs Nora without background clocks for webhook / queue triggers | [work-door.md](work-door.md) |
+## What you need
 
-Memory and the Cognitive Graph live inside PostgreSQL (`db`), so no separate memory backend is needed.
+- **macOS or Linux, with Docker Engine 24 and Compose 2.23.1**, or later. The extra `firecrawl` runs on Engine 28 or
+  later alone. Take 28 as well where you share the network with others: before it, another machine there [could
+  reach her two ports](../../deploy/public/README.md#what-is-reachable).
+- **Python 3.11** or later for the `nora` command, which Homebrew, `pipx` and `uv` see to.
+- **A model**, and a second one that checks what she learns ([below](#the-models)).
+- **An account for each chat platform** you want her on. None is needed: she can also run with the web app alone.
 
-## What blocks a clean-host first install
+**amd64 or arm64.** Nora, the web app and most bridges are built for both. `signal-bridge`, `face-recogniser` and
+the three images of `voice` are for amd64 alone: an Apple computer emulates them, slowly, and an arm64 Linux
+server needs QEMU.
 
-These blockers are verified against the repository's code and `docker-compose.yml`:
-
-1. **Per-service bridge credentials are not enforced by Compose.** Each enabled bridge needs three pairs from `nora auth service`: `<PLATFORM>_BRIDGE_CREDENTIAL` and `<PLATFORM>_BRIDGE_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER`, plus `<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL` and `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER` ([configuration](configuration.md#consumer-and-delivery-map)), and `[api] private_host = "0.0.0.0"` for containerized bridges. `docker compose config --quiet` passes without them, yet Nora raises `StartupError` if her own `<PLATFORM>_BRIDGE_CREDENTIAL` or `<PLATFORM>_BRIDGE_INTAKE_RECOGNISER` is missing. `.env.example` ships placeholder values only.
-2. **Signal onboarding is incomplete.** The repository has no verified procedure for registering or linking a new Signal account into `./state/signal-cli` or for reading Signal group IDs in bridge mode.
-3. **Telegram is outside the root Compose file.** `telegram-bridge` is in the overlay [deploy/telegram-bridge/compose.yaml](../../deploy/telegram-bridge/compose.yaml), and in the [public Compose file](../../deploy/public/README.md) behind the profile `telegram`. Every release publishes its image, but a Komodo host's Compose model does not carry the service. The `nora work-door` webhook path ([work-door.md](work-door.md), [deploy/aws/README.md](../../deploy/aws/README.md)) does not need Signal or a bridge.
-4. **Optional `embedder` needs external model files.** `embedder` sits behind `profiles: [embedder]` in `docker-compose.yml` and expects two model files not supplied by the repository under `./models/embedder` (or `EMBEDDER_MODELS_DIR`): `Qwen3-VL-Embedding-2B.Q4_K_M.gguf` and `Qwen3-VL-Embedding-2B.mmproj-f16.gguf`.
-5. **A fork's release needs settings of its own.** The repository variables `NORA_IMAGE_REGISTRY` (the beginning of its images' names, such as `ghcr.io/<owner>/nora-`) and `RELEASE_IMAGES_ENABLED` let it publish images. `scripts/komodo_deploy.py` still accepts upstream's images alone, so a fork runs its own with the [public Compose file](../../deploy/public/README.md).
-6. **`deploy/komodo/README.md` assumes an existing host.** It describes adopting and operating an existing runtime root and server, not provisioning Komodo Core, Periphery, PostgreSQL, or account sessions from scratch.
-7. **Preflight validation covers schema only.** `uv run nora config validate --config <path>` checks `config.toml` syntax and fields; it exits `0` with no `identity.toml` and no `policy.toml`, and does not test model reachability, database readiness, platform accounts, or bind-mount ownership (`Dockerfile` runs as UID/GID `1000`).
-8. **Docker Engine 28 or later is required.** `docker-compose.yml` declares `gateway_mode_ipv4: isolated` on two networks (`deploy/README.md`).
-
-## Requirements for the runtime root
-
-Plain Compose needs four private, gitignored files beside `docker-compose.yml` ([configuration](configuration.md)):
-
-- `config.toml` (from [config.example.toml](../../config.example.toml)) — endpoints, models, limits, platform switches (every platform is off until enabled; set a container-reachable `[llm] base_url`, and put a real model id in place of each `your-...-model-id`)
-- `identity.toml` (from [identity.example.toml](../../identity.example.toml)) — people and platform accounts
-- `policy.toml` (from [policy.example.toml](../../policy.example.toml)) — deny-by-default rooms and grants (where nothing is allowed, Nora answers nobody)
-- `.env` — environment variables for Compose interpolation
-
-`secret.toml` (from [secret.example.toml](../../secret.example.toml), mode `0600`) is **not** mounted by `docker-compose.yml`; it is used by installations running `scripts/secret_delivery.py` and when running Nora from source.
-
-You also need an OpenAI-compatible model endpoint and an account for each platform you enable. Keep the platform session folders under `./state`.
-
-Bind-mounted state directories (`./data` or `NORA_DATA_HOST_ROOT`, `./state`, and per-bridge folders under `./state/bridge/`) must be writable by UID/GID `1000` (`Dockerfile`). Entry points and network exposure are in [exposure](exposure.md).
-
-## Checks that work today
-
-Run these before starting services:
+## With the `nora` command
 
 ```bash
-# 1. Validate config.toml schema (does not check identity.toml, policy.toml or live services)
-uv run nora config validate --config config.toml
-
-# 2. Validate Compose variable interpolation
-docker compose --env-file .env config --quiet
+brew install mikeng-io/tap/nora     # or: pipx install nora-cli, or: uv tool install nora-cli
+nora init                           # asks what you want, and makes every password and key
+nora up                             # starts her, and waits until she answers
+nora doctor                         # says what is wrong, if anything is
 ```
 
-Once Nora is running, `curl -fsS http://127.0.0.1:9100/health` reports health and dependency status on loopback port `9100`. For platform operations and troubleshooting, see [runbook.md](runbook.md).
+To try it without installing it, write `uvx --from nora-cli nora` in place of `nora`. Until `nora-cli` [is
+published](#what-is-still-missing), install it from a checkout of this repository: `uv tool install ./packages/nora-cli`.
 
-## What a supported Telegram-only install needs first
+`nora init` makes the folder `~/.nora/instances/default` with `.env`, `config.toml`, `identity.toml`, `policy.toml` and
+`compose.yaml`, and ends with the steps that only you can do. With the web app, `nora up` then prints a link that
+works once. Whoever opens it first looks after this Nora, so give it to nobody; the web app leads on from there.
 
-Before promising a clean-host Telegram-only install ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)):
+| command | does |
+|---|---|
+| `nora init --platforms telegram,discord --portal` | the same without those questions; `--non-interactive` asks none at all |
+| `nora platform add whatsapp`, `nora platform remove whatsapp` | adds a platform, or takes one away and keeps its session |
+| `nora status`, `nora logs nora --follow` | what runs, and what it writes |
+| `nora upgrade --tag vX.Y.Z` | saves the database and the settings, then takes that release up |
+| `nora down` | stops her; what she knows stays in Docker's volumes |
 
-1. Make the published images pullable by everybody: the [public Compose file](../../deploy/public/README.md) has `telegram-bridge`, and pulls from GitHub's registry without signing in.
-2. Keep `.env.example` valid for `docker compose --env-file .env.example config --quiet` (or supply a minimal example env file).
-3. Walk and record a clean-Linux install end to end (migrate, allowed-room reply, denied-room silence, restart persistence, upgrade, and isolated restore).
+After a change to a file in that folder run `nora up`. `--instance <name>` makes and means another Nora on the same
+computer. The two publish the same ports, so give the second others: `NORA_HEALTH_PORT` in `.env`, and for a web app the port
+in `--origin http://localhost:<port>`, or `NORA_PORTAL_PORT` where its address is https.
+
+## With Compose alone
+
+[deploy/public](../../deploy/public/README.md) has the [Compose file](../../deploy/public/compose.yaml) and every step:
+you fill in `.env` and the three settings files yourself. It is the file that `nora init` brings, so all below holds
+for both.
+
+## The chat platforms
+
+Any of them, or none. No platform needs another, and one without its account waits, healthy, and hears nothing.
+
+| platform | how she gets her account |
+|---|---|
+| Discord, Telegram | paste the bot's token in the web app, under Connections in the control panel. Without the web app it goes into `.env`, and so does Discord's with the extra `voice` |
+| WhatsApp | scan a code with the phone of an account that is hers alone, under Connections in the control panel, or [in a terminal](../../deploy/public/README.md#whatsapp-and-signal) |
+| Signal | link her to the Signal app of a phone whose account is hers alone, [in a terminal](../../deploy/public/README.md#whatsapp-and-signal). `nora init` and `nora platform add signal` print the commands for your instance |
+| Instagram | a signed-in session, [put into its bridge's volume](platforms.md#instagram) |
+
+What each bot has to be allowed at its platform is in [Connect a platform](platforms.md).
+
+**Who may talk to her.** She answers only where it is allowed. With the web app you decide that there; without it, in
+`identity.toml` and `policy.toml`.
+
+## The models
+
+- **With the web app,** give her a provider's key under Connections and choose the models under Behaviour. `openai`,
+  `openrouter`, `gemini` and `anthropic` are there [with their addresses](configuration.md#model-endpoints).
+- **Without it,** write them in `config.toml` before `nora up`, and the key in `.env` as `OMNIROUTE_API_KEY`:
+
+  ```toml
+  [llm]
+  base_url = "https://api.example.com/v1"
+  model = "…"                # answers people
+
+  [judge]
+  model = "…"                # the second model, below
+
+  [media]
+  vision_model = "…"         # describes pictures; the first one again, if it can see
+  ```
+
+  Put each line into the table that is there already. **`nora up` refuses a model without one for pictures.** Where none of
+  yours can see, add `[media.describe.image]` with `enabled = false` instead. Any OpenAI-compatible address will do, those of
+  the four included. The Compose file hands her no `OPENAI_API_KEY` or the like, so a provider chosen by its name finds its
+  key only in the web app.
+- **A model on this computer,** with Ollama or vLLM: the same, with `base_url = "http://host.docker.internal:<port>/v1"`, for
+  `localhost` would be her container. It has to listen on more than `127.0.0.1` on Linux. **If it takes no key, set
+  `OMNIROUTE_API_KEY` to any word**, such as `none`: without it `nora up` stops, or she starts and every answer fails.
+- **Amazon Bedrock** takes [a table of its own](configuration.md#amazon-bedrock) and AWS's own sign-in. Hand her its
+  variables in a `compose.override.yaml` beside `compose.yaml`, under `services.nora.environment`.
+- **The second model** checks what she learns and has to be another than the one she reflects with. It is `model` under
+  `[judge]`, or a choice in the web app. Until it answers, nothing that has to be checked is kept.
+
+Without a model she runs and answers nobody.
+
+## Where the web app is
+
+Sign-in is by passkey, and a passkey belongs to one address for good. So choose it before the first `nora init`:
+
+- **On this computer alone,** to try her: `http://localhost:3401`, which is what `nora init` offers.
+- **On a server, for others too:** `nora init --portal --origin https://nora.example`, and a tunnel or a reverse proxy of
+  yours that sends that name, over https, to `127.0.0.1:3401`. A plain `http://` address or a number is refused, since no
+  browser makes a passkey there.
+
+Nothing else has to be reachable. [Exposure](exposure.md) has every way in and who can use it.
+
+[The command line and MCP clients](mcp-and-cli.md) sign in at the same address.
+
+## Keep a copy
+
+`nora upgrade` saves the database and the settings in `~/.nora/backups/` first. Three things are not in that copy:
+
+- **the master key**, which opens the credentials given in the web app. `nora up` says how to copy it, once;
+- **her files**, in the volume of the extra `rustfs`;
+- **the linked sessions** of WhatsApp, Signal and Instagram, each in a volume of its bridge.
+
+**To bring her back,** begin where she has no volumes: on another computer, or after `docker compose down -v`, which deletes
+all of them, the linked sessions and her files too. Each copy is a folder `~/.nora/backups/<project>/<time>`.
+
+1. Copy everything in it, `.env` and `nora.sql` included, into the instance's folder, and go there:
+
+   ```bash
+   mkdir -p -m 700 ~/.nora/instances/default
+   cp -R ~/.nora/backups/<project>/<time>/. ~/.nora/instances/default/
+   cd ~/.nora/instances/default
+   chmod 644 config.toml identity.toml policy.toml
+   ```
+
+   The last line is needed: a copy is readable by you alone, and she reads these three as user 1000 inside her container. The
+   folder stays closed to others, and `.env` stays `0600`.
+
+2. Bring the database back. It complains that the role and the database `nora` exist already, which is right:
+
+   ```bash
+   docker compose up -d --wait db
+   docker compose exec -T db psql -U nora -d postgres < nora.sql
+   ```
+
+3. Put the master key back, here from `~/nora-master-key`. This writes it as her own user, for her alone:
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint sh nora \
+     -c 'umask 077 && cat > /app/state/master-key' < ~/nora-master-key
+   ```
+
+   **If you kept no copy,** take the whole table `[custody]` out of `config.toml` instead. `nora up` then makes a new key,
+   and every credential that was given in the web app has to be given there again. With the table and without its key she does
+   not start, and `nora init --force` does not change that.
+4. Run `nora up`, then delete `nora.sql` from that folder: it holds everything she knows.
+
+`NORA_TAG` in `.env` has to name the release that made the copy, which `release.json` tells, or a later one: **an older
+release does not start on a database that a newer one has changed.** What belongs together, and why, is in
+[backup](backup-and-upgrade.md#what-belongs-to-the-set).
+
+## Extras
+
+`nora init --capabilities`, or `COMPOSE_PROFILES`, takes `rustfs`, `voice`, `presence`, `analytics`, `embedder`,
+`face-recogniser` and `firecrawl`. [What each is for](../../deploy/public/README.md#what-you-can-choose). Three need more:
+
+- **`embedder`** needs two model files that do not come with her, in `models/embedder` of the instance's folder:
+  `Qwen3-VL-Embedding-2B.Q4_K_M.gguf` and `Qwen3-VL-Embedding-2B.mmproj-f16.gguf`.
+- **`firecrawl`** needs Engine 28, and `[search]` enabled with a provider and its key.
+- **`voice`** needs Discord. She hears with it; to speak she also takes [`[speech.tts]`](platforms.md#discord-voice).
+
+## What is still missing
+
+Before a stranger can follow this page from nothing to an answer
+([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)):
+
+1. **Public images.** `nora` and most others refuse whoever is not signed in to `ghcr.io` with access to them, so
+   `nora up` ends while it fetches them. The owner makes each package public on GitHub.
+2. **The first `nora-cli`.** PyPI and the Homebrew tap do not have it. A release publishes it once the owner has [set up
+   both and switched it on](github.md#command-line-publication).
+3. **A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and
+   silence in any other, a restart, an upgrade and a restore.
+
+Two checks help meanwhile, and neither asks whether a model answers or a platform takes its token:
+
+- `nora doctor` looks at Docker, the files and who may read them, the passwords, and how she is while she runs.
+- `docker compose exec nora uv run --no-sync python -m nora config validate` checks the keys and values of `config.toml` alone.
+
+## Other ways to run her
+
+| way | for | guide |
+|---|---|---|
+| a release host with Komodo | taking up each release by itself, on a host that runs her already; not a first install | [deploy/komodo](../../deploy/komodo/README.md) |
+| the root `docker-compose.yml` | building her from source, with settings kept as in [configuration](configuration.md); needs Engine 28 | [deploy](../../deploy/README.md) |
+| an AWS account | her files, sign-in, web app and work on AWS | [deploy/aws](../../deploy/aws/README.md) |
+| without clocks | work only when something calls her | [work door](work-door.md) |
+
+**A fork publishes images of its own** with the repository variables `RELEASE_IMAGES_ENABLED` and `NORA_IMAGE_REGISTRY`,
+the beginning of their names, such as `ghcr.io/<owner>/nora-`. Run them with `nora init --registry`, or the same variable
+in `.env`. The Komodo wrapper takes upstream's images alone.

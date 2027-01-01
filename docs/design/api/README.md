@@ -92,8 +92,8 @@ Areas and layers are [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depen
 | a collection or an operation kind of the shared runtime | the runtime package that does the work |
 | who a caller is, sessions, grants and proof | `people/` |
 | gathering the areas' routes and opening the doors | `app/`, the composition root |
-| the shared client engine driving the command line and the MCP server | `clients/`, which imports nothing of Nora's |
-| the command line's offline commands for the host | `app/` |
+| the shared client engine driving the command line and the MCP server | `clients/`, which imports nothing of Nora's but her version |
+| the command line's offline commands for the host | `host_cli/`, which runs her with Docker and imports nothing of Nora's; `app/` for what needs her code |
 
 ## Why this shape
 

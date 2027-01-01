@@ -237,16 +237,17 @@ in Nora's own colours. `src/map/` is that drawing and knows nothing of people; `
 puts one moment of the room's week on it.
 
 The tiles, the hills and the letters are served from the portal's own origin, so no map
-provider learns who looks where. A release's [image](../deploy/portal/README.md) has them, for Hong Kong. They
-are not in git; for your own build, fetch them once with
+provider learns who looks where. A release's [image](../deploy/portal/README.md) has them: this repository's own holds Hong Kong's
+streets, and a fork's the outline of the world alone. `scripts/release_bundle.py` takes another box from the environment
+variable `NORA_BASEMAP_BBOX`, which the release workflow does not set. They
+are not in git; for your own build, fetch them once with a `west,south,east,north` box around your city:
 
 ```
-scripts/basemap.sh
+scripts/basemap.sh 113.80,22.12,114.52,22.60
 ```
 
-(it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
-city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
-outside it is the outline of the world. The script puts them in a folder named after what is in it and tells the
+(it needs the go-pmtiles command or Docker). Inside the box is everything down to each building;
+outside it, and everywhere without a box, is the outline of the world alone. The script puts them in a folder named after what is in it and tells the
 build by `area.json`, so they are kept for good, and a map fetched anew needs a new build. `src/map/pieces.ts` keeps
 each tile that was read on the device. `mapper.js` asks for the first of it as Circle opens. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.

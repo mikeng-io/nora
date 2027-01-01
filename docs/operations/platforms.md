@@ -13,7 +13,7 @@ links:
 
 # Connect a platform
 
-This guide is for an operator whose Nora already runs from a release through the installed wrapper ([Komodo procedure](../../deploy/komodo/README.md), [configuration](configuration.md)) and who wants to add one chat platform or Discord voice. For a computer of your own, see [deploy/public](../../deploy/public/README.md). A first install from scratch is not covered here ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
+This guide is for an operator whose Nora already runs from a release through the installed wrapper ([Komodo procedure](../../deploy/komodo/README.md), [configuration](configuration.md)) and who wants to add one chat platform or Discord voice. For a computer of your own, see [deploy/public](../../deploy/public/README.md). To install her first, see [Install Nora](install.md).
 
 Each chat platform runs in its own bridge container on the private `nora` Docker network. The bridge holds the platform session and speaks Nora's `platform` contract. How bridges queue events, emit telemetry and are replaced together with Nora lives in [bridge operations](bridge-operations.md).
 
@@ -23,7 +23,7 @@ Do these for every platform you connect.
 
 ### 1. Turn on what you use
 
-No platform needs another, and Nora starts with none. A bridge without its credential or account (`SIGNAL_ACCOUNT`, a bot token, a linked session) waits: it is healthy, its health says `not_set_up`, and it starts nothing of the platform's. Once it is given one and restarted, Nora finds it without a restart of her own.
+No platform needs another, and Nora starts with none. A bridge without its credential or account (a bot token, a linked account or session) waits: it is healthy, its health says `not_set_up`, and it starts nothing of the platform's. Once it is given one and restarted, Nora finds it without a restart of her own.
 
 ### 2. Create per-service credentials
 
@@ -81,7 +81,7 @@ Confirm both:
 ### What you need
 
 - A dedicated Signal account stored in `./state/signal-cli` (owned by UID/GID `1000`, mode `700`). Never re-register or unlink a live account without an explicit decision.
-- A verified procedure to register or link a new Signal account is **missing** from the runbook; do not invent or improvise one against a live store.
+- The first account is [linked to a phone](#link-the-first-account). Registering a new number is not covered here.
 - Building `signal-bridge` from source downloads the `signal-cli` archive and checks its pinned SHA-256 and signature (`deploy/signal-bridge/Dockerfile`). An archive that `bash deploy/signal-cli/fetch.sh` has already put there is used instead.
 - Writable `./state/bridge/signal` for the capture journal and attachments.
 
@@ -93,7 +93,7 @@ In `secret.toml` (`[credentials]`):
 
 In `.env`:
 
-- `SIGNAL_ACCOUNT` (the registered phone number)
+- `SIGNAL_ACCOUNT` (the account's phone number), needed only where the store holds more than one account. Left empty, the bridge runs the one that is linked, and with none or several it waits as `not_set_up`. A number that stands here always wins.
 - `SIGNAL_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
@@ -115,6 +115,19 @@ credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
 ### Start
 
 Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `signal-bridge` listens on private port `18090` and publishes no host port.
+
+### Link the first account
+
+Only where `./state/signal-cli` holds no account yet, and while no deployment runs. In the runtime root:
+
+```bash
+docker stop signal-bridge
+docker run --rm -it --log-driver none -v "$PWD/state/signal-cli:/data/signal-cli" \
+  "$(docker inspect --format '{{.Config.Image}}' signal-bridge)" --link
+docker start signal-bridge
+```
+
+In the Signal app of the phone that has the account, open Settings, then Linked devices, and scan the code. Whoever reads it can link themselves, so it stays out of Docker's logs. `--device-name` names her in that list; without it she is `Nora`. For a computer of your own, the commands are in [deploy/public](../../deploy/public/README.md#whatsapp-and-signal).
 
 ### How to see it works
 

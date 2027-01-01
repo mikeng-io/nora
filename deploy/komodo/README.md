@@ -17,10 +17,11 @@ the first-install bootstrap below is not the normal production deploy procedure.
    dispatch can rebuild an already-published stable tag. The separate default-off
    **Deploy master** entry selects current master without a formal release. Both
    entries share the existing complete-bundle publisher and installed route.
-2. Hosted AMD64 runners account for all twelve artifacts named by the root Compose file:
+2. Hosted AMD64 runners account for all thirteen artifacts. Twelve are named by the root Compose file:
    Nora, the web app with its file server, HTTP egress, STT, voice sidecar/wake, the face recogniser,
    Signal/Discord/WhatsApp/Instagram bridges and the bridge projection publisher,
-   with Signal's signed tarball preparation retained. The
+   with Signal's signed tarball preparation retained. The thirteenth is the Telegram bridge, from
+   [its own Compose file](../telegram-bridge/compose.yaml). The
    Nora manifest must name the exact selected source and truthful version. CI gets registry
    publication permission, never deployment-host credentials.
 3. Only after every artifact is built or proven reusable, the publisher writes
@@ -52,7 +53,8 @@ Third-party database, object storage, embedder and monitoring images are exclude
 from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
 behind an opt-in profile (`face-recogniser`) is pinned in
 its Compose file but absent from `services`, so the deploy never pulls, starts or
-verifies it; start it with its profile. The separately
+verifies it; start it with its profile. The Telegram bridge is pinned in `release.json` alone and is in neither
+list, so [no release host runs it](../../docs/operations/platforms.md#telegram). The separately
 managed computer service is outside this root Compose project.
 
 ## The web app and its door
@@ -167,7 +169,8 @@ This source requires a one-time reviewed update of `komodo_deploy.py` and
 attempts and private diagnostics. Parent/operator installation and live acceptance
 remain separate from local disposable proof. No master-deploy flag change is needed.
 
-The complete manifest contains thirteen services and thirteen artifacts. Its top-level
+The complete manifest contains twelve services and thirteen artifacts: `presence` and `analytics` share
+Nora's, and the face recogniser, the web app and the Telegram bridge are artifacts without a service there. Its top-level
 version/source/channel describes the **selected release**; `artifacts` records each
 immutable image's **original** version/source/channel and build inputs. Reuse copies
 that artifact record verbatim, without a build, new tag or rewritten OCI labels.
@@ -315,6 +318,9 @@ its contents. `.komodo.env` is a separate generated file containing only the
 runtime-root setting; it must never replace the existing private `.env`.
 
 ## First-install bootstrap: installation and activation
+
+This puts Komodo in charge of a host that **runs Nora already**. To install her on a computer of your own, see
+[Install Nora](../../docs/operations/install.md).
 
 These are operator actions after reviewing the final code and disposable test.
 They are not performed by the publisher or by merging its PR.

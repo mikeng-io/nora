@@ -98,8 +98,9 @@ To tell "quiet" from "broken":
    `not_set_up`, `disabled`; also `nora_platform_state{platform,state}`). `not_set_up` is a bridge
    that waits for its credential or account, on a platform that never was up: no fault. Nora asks it
    again every 15 s, and `/health` is `200` when nothing is set up. A platform that **was** up and is
-   told it has no credential any more (a lost session folder, a deleted `cookies.json`, a token or
-   `SIGNAL_ACCOUNT` gone from `.env`) is a fault: `degraded`, signed out, `detail` `account_lost`
+   told it has no credential any more (a lost session folder, a deleted `cookies.json`, a token gone
+   from `.env`, a Signal store with no account, or with several and no `SIGNAL_ACCOUNT`) is a fault:
+   `degraded`, signed out, `detail` `account_lost`
    (`account_unread` where her record could not be read). It stays so until somebody connects it
    again or switches the platform off. A platform whose
    identity could not be resolved (a logged-out or still-starting bridge) is
