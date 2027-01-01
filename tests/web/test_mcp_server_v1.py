@@ -71,21 +71,11 @@ async def viewed(_person: str) -> list[Any]:
 
 
 class OpenedDesk(Desk):
-    """The desk with its collection and all of its kinds opened to MCP, beside a collection of
-    `graph` that is read by its unit and Nora's own list of rooms."""
-
-    async def matters(self, request: ReadRequest) -> Read[Any]:
-        self.asked.append(request)
-        return _read(Page(items=(Widget(id="m-1", label="plan"),), order="id"))
+    """The desk with its collection and all of its kinds opened to MCP."""
 
     def routes(self) -> tuple[CollectionRoute[Any], ...]:
-        return (*(replace(route, callers=route.callers | {CallerKind.MCP})
-                  for route in super().routes()),
-                reader_rooms_route(viewed), CollectionRoute(
-                    contract=ContractName.GRAPH, collection="matters", stable_name="matters",
-                    summary="List the matters.", item_type=Widget, callers=PEOPLE_AND_MCP,
-                    paged=True, list_handler=self.matters, query_type=MatterFilter,
-                    query_body_type=MatterWords, query_handler=self.matters))
+        return tuple(replace(route, callers=route.callers | {CallerKind.MCP})
+                     for route in super().routes())
 
     def operations(self) -> tuple[OperationRoute, ...]:
         return tuple(replace(route, kinds=tuple(
@@ -93,9 +83,29 @@ class OpenedDesk(Desk):
             for spec in route.kinds)) for route in super().operations())
 
 
+class DeskOfUnits(OpenedDesk):
+    """The opened desk beside a collection of `graph` read by its unit, and Nora's own rooms."""
+
+    async def matters(self, request: ReadRequest) -> Read[Any]:
+        self.asked.append(request)
+        return _read(Page(items=(Widget(id="m-1", label="plan"),), order="id"))
+
+    def routes(self) -> tuple[CollectionRoute[Any], ...]:
+        return (*super().routes(), reader_rooms_route(viewed), CollectionRoute(
+            contract=ContractName.GRAPH, collection="matters", stable_name="matters",
+            summary="List the matters.", item_type=Widget, callers=PEOPLE_AND_MCP, paged=True,
+            list_handler=self.matters, query_type=MatterFilter, query_body_type=MatterWords,
+            query_handler=self.matters))
+
+
+#: Gives a test, and the door it calls, the desk of units in place of the plain one.
+of_units = pytest.mark.parametrize("desk", [DeskOfUnits], indirect=True, ids=["of-units"])
+
+
 @pytest.fixture
-def desk() -> OpenedDesk:
-    return OpenedDesk()
+def desk(request: pytest.FixtureRequest) -> OpenedDesk:
+    made: OpenedDesk = getattr(request, "param", OpenedDesk)()
+    return made
 
 
 @pytest.fixture
@@ -148,8 +158,7 @@ async def test_an_outside_model_reads_and_changes_nora_within_its_grant(
             await session.send_ping()
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}
             assert set(tools) == {
-                "list_gadgets", "get_gadgets", "query_gadgets", "do_files_rename",
-                "list_matters", "query_matters", "list_reader_rooms", "get_reader_rooms"}
+                "list_gadgets", "get_gadgets", "query_gadgets", "do_files_rename"}
             hints = {name: tool.annotations for name, tool in tools.items()}
             assert all(hint is not None and hint.read_only_hint is (name != "do_files_rename")
                        for name, hint in hints.items())
@@ -208,6 +217,7 @@ async def test_a_token_nora_does_not_know_opens_no_tool(
     assert "unknown-token" not in (tmp_path / "errors").read_text() and desk.asked == []
 
 
+@of_units
 async def test_a_server_for_one_contract_and_unit_offers_and_asks_only_about_those(
     desk: OpenedDesk, door: SimpleNamespace, tmp_path: Path,
 ) -> None:
@@ -229,6 +239,7 @@ async def test_a_server_for_one_contract_and_unit_offers_and_asks_only_about_tho
     assert [asked.params.unit for asked in desk.asked] == ["unit-work", "unit-work"]
 
 
+@of_units
 async def test_a_server_whose_tools_need_a_room_tells_the_rooms_of_its_unit(
     door: SimpleNamespace, tmp_path: Path,
 ) -> None:
@@ -256,6 +267,7 @@ async def _command(*words: str, env: dict[str, str]) -> tuple[int | None, str, s
     return process.returncode, out.decode(), err.decode()
 
 
+@of_units
 async def test_a_hook_reads_a_list_and_a_query_with_its_grant_and_never_as_the_operator(
     desk: OpenedDesk, door: SimpleNamespace, tmp_path: Path,
 ) -> None:

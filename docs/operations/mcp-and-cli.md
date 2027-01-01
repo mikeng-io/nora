@@ -127,8 +127,8 @@ nora mcp --url https://nora.example --contract graph --unit <unit>
 - **`--contract`** offers the tools of that contract alone; repeat it for more. A name the grant opens nothing of is refused.
 - **`--unit`** asks every tool that takes a unit about that one, and the model is not asked for it. The list of rooms goes
   away, unless a tool still needs a room; then it tells that unit's.
-- **`--unit` reaches only the tools that take a unit.** Documents, what the computer made, and anything read by its id
-  still come from every unit the grant can read.
+- **`--unit` reaches only the tools that take a unit.** Documents, drafts, what the computer made, and anything read by
+  its id still come from every unit the grant can read.
 - **It is a focus and no lock.** The grant still reaches all it was given. To allow less, give a smaller grant.
 
 ### One read for a hook
