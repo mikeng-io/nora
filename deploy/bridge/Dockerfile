@@ -47,26 +47,28 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f
 RUN groupadd --gid 1000 nora \
  && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nora \
     --shell /usr/sbin/nologin nora \
- && install -d -o nora -g nora /app /app/session /bridge-projection /data /data/bridge
+ && install -d -o nora -g nora /app/session /bridge-projection /data /data/bridge
 
 COPY --from=node-deps /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-deps --chown=nora:nora /opt/whatsapp-bridge /opt/whatsapp-bridge
+# What runs is root's, and the services cannot change it. Only the folders above are theirs.
+COPY --from=node-deps /opt/whatsapp-bridge /opt/whatsapp-bridge
 COPY --from=go-build /out/instagram-bridge /usr/local/bin/instagram-bridge
 # Both come from other base images: a library that is missing here stops the build, not a host.
 RUN node --version && instagram-bridge --help
 
-USER nora
 WORKDIR /app
 
-COPY --chown=nora:nora pyproject.toml uv.lock ./
-COPY --chown=nora:nora nora/ ./nora/
-COPY --chown=nora:nora plugins/ ./plugins/
+COPY pyproject.toml uv.lock ./
+COPY nora/ ./nora/
+COPY plugins/ ./plugins/
 # The plugin too: the publisher and Discord's bridge validate the same config.toml as Nora, and a
 # config that enables a plugin does not load where the plugin is not installed.
 RUN uv sync --frozen --no-dev --extra hk
-COPY --chown=nora:nora deploy/bridge-projection/entry.py ./bridge-projection/entry.py
-COPY --chown=nora:nora deploy/discord-bridge/entry.py ./discord-bridge/entry.py
-COPY --chown=nora:nora deploy/telegram-bridge/entry.py ./telegram-bridge/entry.py
+COPY deploy/bridge-projection/entry.py ./bridge-projection/entry.py
+COPY deploy/discord-bridge/entry.py ./discord-bridge/entry.py
+COPY deploy/telegram-bridge/entry.py ./telegram-bridge/entry.py
+
+USER nora
 
 # `node bridge.js --pair` by hand names no session, and has to write where the volume is.
 ENV NORA_BRIDGE_SESSION_DIR=/app/session

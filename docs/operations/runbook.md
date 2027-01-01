@@ -366,7 +366,7 @@ docker run --rm -it --log-driver none --user "$(id -u):$(id -g)" -w /opt/whatsap
   -v "$PWD/state/whatsapp-new:/app/session" "$IMG" node bridge.js --pair
 ```
 
-On v8.0.135 or earlier leave `-w /opt/whatsapp-bridge` out: there the bridge has an image of its own.
+On v8.0.136 or earlier leave `-w /opt/whatsapp-bridge` out: there the bridge has an image of its own.
 
 It draws a QR, a fresh one about every 20 s. On the bot number's phone:
 Settings → Linked Devices → Link a device, then scan it. The phone-number

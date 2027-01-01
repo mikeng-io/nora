@@ -9,8 +9,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -38,17 +36,6 @@ def base_bundler(revision: str, directory: Path) -> Iterator[tuple[ModuleType, s
         (directory / overlay).write_text(_file(revision, overlay))
     with contextlib.chdir(directory):
         yield bundler, _file(revision, "docker-compose.yml")
-
-
-def base_wrapper(revision: str, manifest: dict, directory: Path) -> ModuleType:
-    """Its wrapper. One from before the role groups refuses them, and the one that knows them is
-    installed before a release that names them."""
-    wrapper = base_script("komodo_deploy", revision, directory)
-    if isinstance(wrapper.COHORT["nora"], str):
-        with pytest.raises(ValueError, match="invalid pinned image"):
-            wrapper.expected_images(manifest)
-        wrapper = base_script("komodo_deploy", "HEAD", directory)
-    return wrapper
 
 
 def allow_role_grouped_images(old: dict, new: dict, before: dict, manifest: dict) -> None:

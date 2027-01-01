@@ -44,7 +44,7 @@ def test_a_config_reader_installs_every_plugin_that_nora_installs(name):
     dockerfile = BUILDS[name][1]
     assert plugins & _extras("Dockerfile") == plugins & _extras(dockerfile) != set()
     recipe = (ROOT / dockerfile).read_text(encoding="utf-8")
-    assert "\nCOPY --chown=nora:nora plugins/ ./plugins/\n" in recipe
+    assert "\nCOPY plugins/ ./plugins/\n" in recipe
 
 
 def test_a_changed_plugin_rebuilds_only_the_images_that_install_it(tmp_path, monkeypatch):

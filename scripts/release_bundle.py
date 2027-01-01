@@ -56,7 +56,7 @@ EXTENDED = frozenset({'public-door', 'call-host', 'social-write', 'social-bridge
 # What every release host runs, and `services` pins: the wrapper's own cohort.
 COHORT = {service: artifact for service, artifact in SERVICE_ARTIFACT.items()
           if artifact not in OPT_IN and service not in EXTENDED and service not in OVERLAYS}
-# One image for each service, as releases up to v8.0.135 have them: read, and never built.
+# One image for each service, as releases up to v8.0.136 have them: read, and never built.
 LEGACY_BUILDS = frozenset({
     'nora', 'portal', 'face-recogniser', 'http-egress', 'stt', 'voice-sidecar', 'voice-wake',
     'signal-bridge', 'discord-bridge', 'whatsapp-bridge', 'instagram-bridge', 'bridge-projection',
@@ -66,10 +66,10 @@ SIGNAL_ARTIFACTS = ('signal', 'signal-bridge', 'signal-cli')
 # Reviewed recipes: pinned external images, locked language dependencies, no
 # inputs outside their fingerprint. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
-    'bridge': '8c059bffed24d76f34ddd1c3f7ca5c46e5f194398260fea679b6efdf4a6294a1',
+    'bridge': '79129cf5e3f4ad3b49f9485cfb1406cad3facd3eaeca1bbed8759a0bd92383a6',
     'signal': '58a3554495d959dcdca52b5c3b37de4074c8d6af0e40d981c0e99181ce33251c',
     'egress': 'd81487e893baaee3bf2213b9a43e42c7fa3a23c7eb8a23aff0a990bff9b070d4',
-    'voice': '07c1b8544283c30a3aa14db81c63d51454401988492ecabe7d80c059d3b2430e',
+    'voice': 'd23ca157ecb6a196df2cd7bb1c49e845d045fd690ef8959b3145d64bb44bf40c',
     'face-recogniser': 'bc622a810635d53c2d085c34fc7237aa93ec349e9609c1dceb0051927b3158fd',
 }
 
@@ -169,8 +169,9 @@ def released_services(compose: dict, commit: str = '') -> dict:
 def validate_builds(compose: dict, commit: str = '') -> None:
     services = released_services(compose, commit)
     built = {name: svc['build'] for name, svc in services.items() if 'build' in svc}
-    if (not set(COHORT) <= set(services) or not set(built) <= set(SERVICE_ARTIFACT)
-            or {SERVICE_ARTIFACT[name] for name in built} != set(BUILDS)):
+    # Every service says what builds it but those that run what Nora's own build made.
+    if (set(built) != set(SERVICE_ARTIFACT) - EXTENDED - {'presence', 'analytics'}
+            or not set(COHORT) <= set(services)):
         raise ValueError('release images must cover every build service exactly')
     for name, definition in built.items():
         value = {'context': definition} if isinstance(definition, str) else definition

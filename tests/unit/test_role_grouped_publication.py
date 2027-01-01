@@ -100,7 +100,7 @@ def test_the_made_up_release_has_the_parts_that_the_last_of_thirteen_had():
     assert set(LEGACY_SERVICES) == set(bundle.COHORT)
 
 
-@pytest.mark.parametrize('fault', ['unmapped', 'left-out', 'other-recipe'])
+@pytest.mark.parametrize('fault', ['unmapped', 'left-out', 'no-build', 'other-recipe'])
 def test_a_service_outside_the_seven_images_is_refused(fault):
     bundle, compose = load('release_bundle'), source()
     services = compose['services']
@@ -108,6 +108,8 @@ def test_a_service_outside_the_seven_images_is_refused(fault):
         services['another-bridge'] = copy.deepcopy(services['whatsapp-bridge'])
     elif fault == 'left-out':  # the image is still built by the other two
         del services['voice-wake']
+    elif fault == 'no-build':  # and so is what it would run
+        del services['voice-wake']['build']
     else:
         services['whatsapp-bridge']['build'] = copy.deepcopy(services['stt']['build'])
     with pytest.raises(ValueError, match='build'):

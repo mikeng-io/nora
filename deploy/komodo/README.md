@@ -154,7 +154,7 @@ exact SHA is required before builds, and checked again before building/promoting
 Missing, pending, failed or unavailable CI stops publication. Every job uses that
 pinned source even if master advances later. Publisher tooling stays pinned to
 the workflow revision, so rebuilding an older source cannot restore old guards.
-It knows its own seven images alone: a tag up to v8.0.135 cannot be built again, and a
+It knows its own seven images alone: a tag up to v8.0.136 cannot be built again, and a
 rollback selects its published digests.
 
 The workflow summary records channel, source and `git describe` version, for example
@@ -183,7 +183,7 @@ attempts and private diagnostics. Parent/operator installation and live acceptan
 remain separate from local disposable proof. No master-deploy flag change is needed.
 
 The complete manifest contains twelve services and seven artifacts; the face recogniser and the web app are
-artifacts without a service there. Releases up to v8.0.135 have thirteen artifacts, one for each service. Such a
+artifacts without a service there. Releases up to v8.0.136 have thirteen artifacts, one for each service. Such a
 manifest is accepted as the previous one and for a rollback, never as a new release, and the first release of seven
 over it builds all of them. Its top-level
 version/source/channel describes the **selected release**; `artifacts` records each

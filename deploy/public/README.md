@@ -221,14 +221,15 @@ Seven images run every service of Nora's, each in a container of its own:
 | `nora-voice` | `stt`, `voice-sidecar`, `voice-wake` | amd64 |
 | `nora-face-recogniser` | `face-recogniser` | amd64 |
 
-Releases up to v8.0.135 have an image for each service instead, which this file does not name: keep the
+Releases up to v8.0.136 have an image for each service instead, which this file does not name: keep the
 `compose.yaml` of such a release with its `NORA_TAG`. Docker
 Desktop runs the last three on an Apple computer by emulation, slowly; an arm64 Linux server needs QEMU for it.
 
 ## Afterwards
 
 - **To update,** back up, write the new release in `NORA_TAG`, and run `docker compose pull` and
-  `docker compose up -d --wait`. **There is no way back** past a release that changed the database: an older one
+  `docker compose up -d --wait`. From v8.0.136 or earlier to a later release, take that release's
+  [`compose.yaml`](compose.yaml) too, as its images have other names; `nora upgrade` does that by itself. **There is no way back** past a release that changed the database: an older one
   does not start on it.
 - **To back up,** save the volumes, `.env` and the three settings files. The database by itself, to a folder
   that is outside the repository and only yours, since the file holds everything she knows:

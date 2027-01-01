@@ -70,7 +70,8 @@ def test_no_service_takes_another_services_image(role: str, group: tuple[str, ..
 @pytest.mark.parametrize('image', [
     f'{release_bundle.REGISTRY}core:latest', f'{release_bundle.REGISTRY}bridge:v8.1.0',
     'ghcr.io/someone/nora-core@sha256:' + 'a' * 64,
-    'example.invalid/nora-bridge@sha256:' + 'a' * 64, pin('core')[:-1]])
+    'example.invalid/nora-bridge@sha256:' + 'a' * 64, pin('core')[:-1], pin('core') + 'a',
+    pin('core') + '\n'])
 @pytest.mark.parametrize('service', ['nora', 'discord-bridge'])
 def test_a_mutable_or_foreign_image_is_refused(service: str, image: str) -> None:
     wrapper, manifest = load('komodo_deploy'), legacy()
@@ -93,6 +94,14 @@ def test_a_group_is_one_image_or_none_of_it_is_on_the_groups(
             manifest['services'] = services
             with pytest.raises(ValueError, match=f'{role} image group'):
                 wrapper.expected_images(manifest)
+
+
+@pytest.mark.parametrize('service', GROUPS['core'])
+def test_noras_three_are_one_image_in_the_older_naming_too(service: str) -> None:
+    wrapper, manifest = load('komodo_deploy'), legacy()
+    manifest['services'][service] = pin('nora', 'f')
+    with pytest.raises(ValueError, match='core image group'):
+        wrapper.expected_images(manifest)
 
 
 @DOCKER_CLI

@@ -1,4 +1,4 @@
-"""A release as they were before the role groups, one image for each service: v8.0.135 is the last.
+"""A release as they were before the role groups, one image for each service: v8.0.136 is the last.
 
 Its shape is that of the `deployments` branch's own `release.json`; the digests are made up.
 """
@@ -18,7 +18,7 @@ LEGACY_ARTIFACTS = (
     "face-recogniser", "portal", "telegram-bridge")
 
 
-def legacy_manifest(version: str = "v8.0.135", commit: str = "b" * 40, channel: str = "release",
+def legacy_manifest(version: str = "v8.0.136", commit: str = "b" * 40, channel: str = "release",
                     *, artifacts: bool = True) -> dict[str, Any]:
     pins = {name: f"{release_bundle.REGISTRY}{name}@sha256:{number:064x}"
             for number, name in enumerate(LEGACY_ARTIFACTS, 1)}

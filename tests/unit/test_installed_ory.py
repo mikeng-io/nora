@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
 from scripts.instance.postgres import _READABLE
-from tests.unit.base_release import allow_role_grouped_images, base_bundler, base_wrapper
+from tests.unit.base_release import allow_role_grouped_images, base_bundler, base_script
 from tests.unit.earlier_release import KETO_SECRETS, give_keto
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -315,7 +315,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     revision = base_sha()
     with base_bundler(revision, tmp_path) as (bundler, source):
         old_path, old_manifest = rendered(tmp_path / "old", source, revision, bundler)
-    old_wrapper = base_wrapper(revision, manifest, tmp_path)
+    old_wrapper = base_script("komodo_deploy", revision, tmp_path)
     env = write_env(tmp_path / "base-only.env", variables)
     project = "ory-key-off"
 

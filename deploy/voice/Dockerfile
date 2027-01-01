@@ -52,30 +52,30 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f
 RUN groupadd --gid 1000 stt \
     && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/stt \
        --shell /usr/sbin/nologin stt \
-    && install -d -o stt -g stt /app /app/stt /app/voice-wake /var/lib/audio-controller \
+    && install -d -o stt -g stt /var/lib/audio-controller \
        /home/stt/.cache /home/stt/.cache/modelscope /home/stt/.cache/huggingface
 
+# What runs is root's, and the services cannot change it. Only the folders above are theirs.
 COPY --from=llama-build /out/ /opt/llama/
 COPY --from=sidecar-build /usr/local/bin/node /usr/local/bin/node
-COPY --from=sidecar-build --chown=stt:stt /opt/voice-sidecar /opt/voice-sidecar
+COPY --from=sidecar-build /opt/voice-sidecar /opt/voice-sidecar
 # Both were built on another base image: what does not load here stops the build, not a host.
 RUN node --version && cd /opt/voice-sidecar && node -e "require('@discordjs/opus')"
 
-USER stt
-
 # torch comes from the CPU index that pyproject.toml names: no CUDA, and some GB less.
 WORKDIR /app/stt
-COPY --chown=stt:stt stt/pyproject.toml stt/uv.lock ./
+COPY stt/pyproject.toml stt/uv.lock ./
 RUN uv sync --frozen --no-dev
-COPY --chown=stt:stt stt/server.py stt/config_toml.py stt/log_line.py stt/qwen.py ./
+COPY stt/server.py stt/config_toml.py stt/log_line.py stt/qwen.py ./
 
 # The wake model, and the clip its self-test hears at each start, are part of the image. The model
 # is at /app/models, where config.toml's `[speech.wake] model_path` has it.
 WORKDIR /app/voice-wake
-COPY --chown=stt:stt voice-wake/pyproject.toml voice-wake/uv.lock ./
+COPY voice-wake/pyproject.toml voice-wake/uv.lock ./
 RUN uv sync --frozen --no-dev
-COPY --chown=stt:stt voice-wake/wakegate ./wakegate
-COPY --chown=stt:stt voice-wake/selftest ./selftest
-COPY --chown=stt:stt voice-wake/models /app/models
+COPY voice-wake/wakegate ./wakegate
+COPY voice-wake/selftest ./selftest
+COPY voice-wake/models /app/models
 
 WORKDIR /app
+USER stt
