@@ -12,7 +12,7 @@ links:
 
 What Nora does has mostly been met before, under another name. Each row is a way in for the next
 search, never a claim that the two are the same. A [discovery](README.md#discovery) reads this page
-first and adds to it. A lesson here is what the authors say about their own system; it
+first and adds to it. A lesson here is what the authors say they found; it
 is a reason to look at ours and no proof about it.
 
 | ours | called elsewhere | closest works | what they learned |

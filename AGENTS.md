@@ -148,7 +148,7 @@ order of the commands and the check after each; a new skill adds both at once.
 | putting merged code or config live on `nora-host`, or checking it is live | `nora-deploy` |
 | cutting a release: the release-please PR, the `vX.Y.Z` tag, the GitHub Release | `nora-release` |
 | reading a trace, a metric, a row or a log as evidence | `nora-readback` |
-| a new mechanism before its design, a second repair in one area, or finding who has nearly the same under another name | `nora-discovery` |
+| a new mechanism before its design, a second repair in one area once the harm is stopped, or finding who has nearly the same under another name | `nora-discovery` |
 | finding out what nobody here knows and nobody can look up: which way is better, what could be done, also midway through a build | `nora-study` |
 | investigating a failure to its root cause, or an architecture verdict | `nora-diagnose` |
 | checking model behavior on real data or comparing authorized eval runs | `nora-eval` |

@@ -8,7 +8,8 @@ description: Runs a discovery, before anybody knows what to ask, of what this is
 [Research](../../../docs/research/README.md#discovery) owns what a discovery is.
 A search in our own words finds what uses our words. What is nearly the same as
 ours mostly goes by another name, so the name is found first. Start, run and close
-one without asking Mike; it grants no spend and no access of its own.
+one without asking Mike; it grants no spend and no access of its own. It holds up no
+repair: find the cause and stop the harm first.
 
 1. **Look at what is known here.** Of something large, such as a whole design, take three to five
    parts that are mechanisms of their own. Set the limit of searches and pages now. Read
@@ -36,8 +37,9 @@ one without asking Mike; it grants no spend and no access of its own.
    in summary or only remembered.
 7. **Keep it.** A name that somebody would need again goes into the names page. What it
    makes doubtful is checked against today's code before anybody calls it a fault. A
-   question worth an answer becomes a [study](../nora-study/SKILL.md). "Nothing found" is
-   written down with the words that were searched.
+   question worth an answer becomes a [study](../nora-study/SKILL.md). The note itself,
+   "nothing found" and the words searched included, is a comment on the work issue, opened
+   if there is none: it may speak of our faults, and the names page is public.
 
 A search goes out to others: no name of a person, a room or this project, and nothing anybody said.
 For something large, two sessions that do not know of each other go separately: what both
