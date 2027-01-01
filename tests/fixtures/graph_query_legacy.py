@@ -202,7 +202,7 @@ async def _read_legacy_requests():
             async with old.open_retrieval(READ, frozenset(), None, narrow, NOW) as read:
                 await read.resolve_exact_seeds(("measure-head",))
                 result = await read.fresh_items({"measure-head": 0})
-            return "time_window" in result.reasons and not result.links
+            return result.outside_window and not result.links
 
         async def load():
             async with old.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as read:
@@ -262,8 +262,10 @@ async def _read_legacy_requests():
 
 
 async def _legacy_consumer_cases(world):
-
+    # This runs on the source of `_LEGACY_REVISION`: every name here is the one it had there.
     import sqlalchemy as sa
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.testing.memory_index import FakeQueryEmbedder
 
     from nora.access import IdentityAccess
     from nora.agent.lineage import LineagePolicy
@@ -271,13 +273,11 @@ async def _legacy_consumer_cases(world):
     from nora.domain.models import Quote
     from nora.engagement.context import TranscriptInjection
     from nora.engagement.graph_context import EngagementGraph
-    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
     from nora.memory import ActAuthority, act_pass, wire
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
     from nora.obs.metrics import Metrics
-    from nora.testing.query_embedder import FakeQueryEmbedder
     from tests.infra import test_called_pass_context as called_path
     from tests.infra.test_cognitive_graph_admission import PASS
     from tests.infra.test_pass_anchors import NOW, SCOPE, reader
@@ -296,7 +296,7 @@ async def _legacy_consumer_cases(world):
     people = replace(world.persons, index=index)
     access = IdentityAccess.for_files(people, world.policy)
     context_reader = TranscriptInjection(
-        record_store=SqlRecordStore(world.engine), persons=people, context_window=10,
+        audit=SqlRecordStore(world.engine), persons=people, context_window=10,
         metrics=Metrics(), policy=world.policy, access=access,
     )
     incoming = replace(

@@ -154,6 +154,11 @@ def _plan_receipt(plan, *, compare_counter=False):
         "index_descents": dict(descents),
         "relation_scans": [(node['Relation Name'], node['Node Type'], _visit(node))
                            for node in _nodes(plan) if node.get('Relation Name')],
+        # Each row that holds a word of the query, found through the index of words.
+        "word_visits": sum(
+            _visit(node) for node in _nodes(plan) if node["Node Type"] == "Bitmap Heap Scan"
+            and any(part.get("Index Name") == _WORD_INDEX for part in _nodes(node))
+        ),
         "join_filter_removals": sum(
             node["Actual Loops"] * node.get("Rows Removed by Join Filter", 0)
             for node in _nodes(plan)
@@ -345,6 +350,7 @@ def _assert_portable_plan(plan):
     assert plan["temp_read"] == plan["temp_written"] == 0, plan
 
 
+_WORD_INDEX = "idx_graph_search_words"
 _LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
 _SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
 
@@ -358,7 +364,8 @@ def _assert_portable_lexical(plan, room_keys):
     key_visits = plan["lexical_key_visits"]
     assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
     graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
-    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
+    # How many rows hold a word is no part of the scope; only its growth is held.
+    assert graph_visits - key_visits - plan["word_visits"] <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def _executed_plan(conn, sql, args):

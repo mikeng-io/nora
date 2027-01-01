@@ -66,6 +66,9 @@ _LEGACY_RE_RANK_CANDIDATES = 50
 DENSE_RETRIEVAL_BOUNDS = declaration("called").bounds(REVIEW_PROBE_NOW)
 _ROOMS = {"main": READ, "small_room": ReadingRoom("signal", OTHER_ROOM),
           "dm": ReadingRoom("signal", DM)}
+#: What each room finds: what was said in one room is not told in another.
+_ROOM_TARGETS = {"main": "fixture-guess:1", "small_room": "fixture-target:small_room",
+                 "dm": "fixture-target:dm"}
 
 
 async def fixture_vector_index_ddl(conn, statement):
@@ -89,6 +92,32 @@ def _dense_seed_query():
     return _full_recall_vector(_normal([rng.gauss(0, 1) for _ in range(_RECALL_WIDTH)]))
 
 
+async def _seed_room_targets(conn):
+    """Give each other room the first guess as its own: the same words, at the same distance."""
+    for label, target in _ROOM_TARGETS.items():
+        if label == "main":
+            continue
+        named = {"unit": UNIT, "first": _ROOM_TARGETS["main"], "target": target,
+                 "room": f"signal:{_ROOMS[label].conversation_id}"}
+        for statement in (
+            "INSERT INTO registry(id, unit, kind, table_name)"
+            " VALUES (:target, :unit, 'claim', 'claim')",
+            """INSERT INTO claim(id, unit, origin_room, kind, basis, state, writer, part, reasoning,
+                                 confidence, exposure, content, prediction, asserted_at, window_end)
+               SELECT :target, unit, :room, kind, basis, state, writer, part, reasoning,
+                      confidence, exposure, content, prediction, asserted_at, window_end
+                 FROM claim WHERE unit = :unit AND id = :first""",
+            """UPDATE graph_search AS target
+                  SET embedding = source.embedding, embedding_model = source.embedding_model
+                 FROM graph_search AS source
+                WHERE target.unit = :unit AND target.graph_id = :target
+                  AND source.unit = :unit AND source.graph_id = :first""",
+        ):
+            done = await conn.execute(sa.text(statement), {
+                key: value for key, value in named.items() if f":{key}" in statement})
+            assert done.rowcount == 1, (label, statement)
+
+
 async def _seed_request_vectors(engine, size, after, multiplier, *, dense, real_unit_growth=False):
     await seed_request_history(
         engine, UNIT, size, after=after, multiplier=multiplier, vectors=True,
@@ -98,6 +127,7 @@ async def _seed_request_vectors(engine, size, after, multiplier, *, dense, real_
         async with engine.begin() as conn:
             await seed_ann_probe(conn, UNIT, diverse=True)
             await cluster_foreground_vectors(conn, UNIT)
+            await _seed_room_targets(conn)
             if dense:
                 queries = await seed_distinguishable_recall(conn, UNIT)
                 assert queries[0] == _dense_seed_query()
@@ -231,7 +261,7 @@ async def vector_growth(
     for scale, builds_at_size in results.items():
         for per_room in builds_at_size:
             for label in _ROOMS:
-                _assert_exact_scope(per_room[label], ["fixture-guess:1"], tenfold=scale == 10)
+                _assert_exact_scope(per_room[label], [_ROOM_TARGETS[label]], tenfold=scale == 10)
             if exact_query:
                 _assert_exact_scope(
                     per_room["extended_exact_retrieval"], expected[scale], tenfold=scale == 10,
