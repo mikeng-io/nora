@@ -757,17 +757,17 @@ def link(device_name: str) -> int:
     # signal-cli draws the address as a QR code too, but only for a terminal.
     ours, its = pty.openpty() if sys.stdout.isatty() else os.pipe()
     with subprocess.Popen([SIGNAL_CLI, "--scrub-log", "link", "-n", device_name],  # noqa: S603
-                          stdout=its) as child:
+                          stdout=its, stderr=its) as child:
         os.close(its)
         # A terminal whose other end has closed is an OSError on Linux, not an end of file.
         with open(ours, encoding="utf-8", errors="replace") as said, \
                 contextlib.suppress(OSError, KeyboardInterrupt):
             for line in said:
-                if not line.startswith("Associated with"):  # the whole number follows
-                    print(line.rstrip("\r\n"), flush=True)
+                # `--scrub-log` leaves whole numbers in what signal-cli says to the person.
+                print(_NUMBER.sub(lambda m: f"…{m[0][-4:]}", line.rstrip("\r\n")), flush=True)
     linked = linked_accounts() if child.returncode == 0 else []
     if not linked:
-        print("No Signal account is ready.", file=sys.stderr)
+        print("Signal linking did not succeed.", file=sys.stderr)
         return 1
     print("Saved: the Signal account that ends in", ", ".join(one[-4:] for one in linked))
     print("Now run: nora up" if len(linked) == 1 else

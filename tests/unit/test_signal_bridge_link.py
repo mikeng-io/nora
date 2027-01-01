@@ -22,14 +22,19 @@ ADDRESS = "sgnl://linkdevice?uuid=generated&pub_key=generated"
 ONE, OTHER = "+85290000123", "+85290000145"
 #: signal-cli's `link`: the address, then a wait for the phone, then the whole number.
 SIGNAL_CLI = f"""#!{sys.executable}
-import json, os, sys
+import json, os, sys, time
 home = {{home!r}}
 json.dump(sys.argv[1:], open(os.path.join(home, "asked.json"), "w"))
 if sys.stdin.isatty() and sys.stdout.isatty():
     print("[QR code]")
 print({ADDRESS!r}, flush=True)
-if {{code}}:
-    sys.exit("Link request timed out, please try again.")
+if {{fails!r}}:
+    sys.exit({{fails!r}})
+late = time.monotonic() + 30
+while {{waits}} and not os.path.exists(os.path.join(home, "scanned")):
+    if time.monotonic() > late:
+        sys.exit("nobody saw the address")
+    time.sleep(0.01)
 os.makedirs(os.path.join(home, "signal-cli", "data"), exist_ok=True)
 json.dump({{kept}}, open(os.path.join(home, "signal-cli", "data", "accounts.json"), "w"))
 print("Associated with: {ONE}", flush=True)
@@ -55,9 +60,12 @@ def wrapper(monkeypatch, tmp_path) -> ModuleType:
     return module
 
 
-def _signal_cli(home: Path, *, code: int = 0, kept: dict | None = None) -> None:
+def _signal_cli(home: Path, *, fails: str = "", waits: bool = False,
+                kept: dict | None = None) -> None:
+    """One that `fails` says so on stderr; one that `waits` ends once `scanned` is there."""
     path = home / "signal-cli-stub"
-    path.write_text(SIGNAL_CLI.format(home=str(home), code=code, kept=kept or _kept(ONE)))
+    path.write_text(SIGNAL_CLI.format(
+        home=str(home), fails=fails, waits=waits, kept=kept or _kept(ONE)))
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
@@ -65,6 +73,16 @@ def _write(home: Path, text: str) -> None:
     folder = home / "signal-cli" / "data"
     folder.mkdir(parents=True)
     (folder / "accounts.json").write_text(text)
+
+
+def _linking(home: Path, **streams: int) -> subprocess.Popen[bytes]:
+    """`--link` as a process of its own."""
+    start = ("import runpy, sys; wrapper = runpy.run_path(sys.argv[1]); "
+             "wrapper['link'].__globals__['SIGNAL_CLI'] = sys.argv[2]; "
+             "wrapper['main'](['--link'])")
+    return subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", start, str(WRAPPER), str(home / "signal-cli-stub")],
+        env={**os.environ, "XDG_DATA_HOME": str(home)}, **streams)
 
 
 def _ended(wrapper: ModuleType, *words: str) -> object:
@@ -106,15 +124,35 @@ def test_link_with_a_second_account_asks_for_the_number_of_hers(wrapper, tmp_pat
 
 
 @pytest.mark.parametrize("stub", [
-    pytest.param({"code": 3}, id="signal-cli-fails"),
+    pytest.param({"fails": "Link request timed out, please try again."}, id="signal-cli-fails"),
     pytest.param({"kept": _kept()}, id="no-account-is-saved"),
 ])
 def test_link_that_saved_no_account_ends_with_an_error(wrapper, tmp_path, capfd, caplog, stub):
     _signal_cli(tmp_path, **stub)
     assert _ended(wrapper, "--link") == 1
     said = capfd.readouterr()
-    assert "Saved" not in said.out and "No Signal account is ready." in said.err
+    assert "Saved" not in said.out and "Signal linking did not succeed." in said.err
     assert ADDRESS not in said.err + caplog.text
+
+
+def test_a_number_that_signal_cli_says_on_stderr_is_shown_by_its_end_alone(
+    wrapper, tmp_path, capfd,
+):
+    _signal_cli(tmp_path, fails=f'The user {ONE} already exists\nDelete "{ONE}" first.')
+    assert _ended(wrapper, "--link") == 1
+    said = capfd.readouterr()
+    assert ONE not in said.out and ONE not in said.err
+    assert "The user …0123 already exists" in said.out
+
+
+def test_the_address_is_shown_while_signal_cli_still_waits_for_the_phone(tmp_path):
+    _signal_cli(tmp_path, waits=True)
+    with _linking(tmp_path, stdout=subprocess.PIPE) as linking:
+        assert linking.stdout is not None
+        assert linking.stdout.readline().decode().strip() == ADDRESS
+        (tmp_path / "scanned").touch()
+        rest = linking.stdout.read().decode()
+    assert linking.returncode == 0 and "ends in 0123" in rest
 
 
 @pytest.mark.parametrize("name", ["", "  ", "two\nlines", "bell\a", "n" * 65, "\udcff", "-n"])
@@ -126,15 +164,9 @@ def test_a_device_name_that_is_none_is_refused(wrapper, tmp_path, name):
 
 def test_a_terminal_gets_the_qr_code_that_signal_cli_draws(tmp_path):
     _signal_cli(tmp_path)
-    start = ("import runpy, sys; wrapper = runpy.run_path(sys.argv[1]); "
-             "wrapper['link'].__globals__['SIGNAL_CLI'] = sys.argv[2]; "
-             "wrapper['main'](['--link'])")
     ours, its = pty.openpty()
     said = b""
-    with subprocess.Popen(  # noqa: S603
-        [sys.executable, "-c", start, str(WRAPPER), str(tmp_path / "signal-cli-stub")],
-        stdin=its, stdout=its, env={**os.environ, "XDG_DATA_HOME": str(tmp_path)},
-    ) as linking:
+    with _linking(tmp_path, stdin=its, stdout=its) as linking:
         os.close(its)
         with contextlib.suppress(OSError):  # how Linux says that the other end has closed
             while read := os.read(ours, 4096):

@@ -69,7 +69,6 @@ def doctor(instance: Instance, host: Host) -> int:
     settings = _settings(instance, report)
     if env:
         _values(instance, env, report)
-        _signal(instance, host, env, report)
         if settings:
             for text in mismatches(env, settings):
                 report.warn(text)
@@ -160,13 +159,12 @@ def _values(instance: Instance, env: EnvFile, report: Report) -> None:
             report.warn(f"embedder waits for {', '.join(missing)} in {folder}")
 
 
-def _signal(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
+def _signal(compose: Compose, env: EnvFile, report: Report) -> None:
     """Without a number in `.env` its bridge starts signal-cli only for the one linked account."""
     if "signal" not in profiles_of(env) or env.get(GIVEN["signal"]):
         return
-    if host.has("docker") and instance.compose.is_file() and not Compose(host, instance).ask(
-            "exec", "-T", "signal-bridge", "curl", "-fsS", "-m", "5",
-            "http://127.0.0.1:18080/api/v1/check").code:
+    if compose.ask("exec", "-T", "signal-bridge", "curl", "-fsS", "-m", "5",
+                   "http://127.0.0.1:18080/api/v1/check").code == 0:
         report.fine("signal runs with the account that is linked")
     else:
         report.warn("signal does not run with a linked account: it waits for one, or, where "
@@ -187,6 +185,7 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
     if not runs:
         report.fine(f"she does not run now; to start her: nora up{instance.named}")
         return
+    _signal(compose, env, report)
     up = set(compose.ask("ps", "--services", "--status", "running").out.split())
     if away := [name for name in compose.lasting(profiles_of(env)) if name not in up]:
         report.warn(f"not running, or starting again and again: {', '.join(away)}")

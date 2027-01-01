@@ -6,6 +6,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -546,10 +547,17 @@ def test_signal_is_linked_by_a_container_that_keeps_no_log(tmp_path, capsys):
         f"nora up{instance.named}") < step.index("SIGNAL_ACCOUNT")
 
 
+@pytest.mark.parametrize("platform", ["signal", "whatsapp"])
+def test_the_command_that_links_takes_a_folder_of_any_name(tmp_path, capsys, platform):
+    instance = made(tmp_path / "it's her nora & co", "--platforms", platform)
+    line = next(line for line in capsys.readouterr().out.splitlines() if "compose stop" in line)
+    assert shlex.split(line)[:3] == ["cd", str(instance.folder), "&&"]
+
+
 def test_doctor_asks_for_no_number_where_an_account_is_linked(tmp_path, capsys):
     instance = made(tmp_path / "nora", "--platforms", "signal")
-    code, said = examined(instance, capsys)
-    assert code == 1 and "for SIGNAL_ACCOUNT in .env" in said
+    for unknown in (FakeHost(), FakeHost(engine=None)):  # she is stopped, or Docker is
+        assert "SIGNAL_ACCOUNT" not in examined(instance, capsys, unknown)[1]
     up = {"db", "nora", "bridge-projection", "signal-bridge"}
     code, said = examined(instance, capsys, FakeHost(running=up))
     assert code == 1 and "for SIGNAL_ACCOUNT in .env" in said
