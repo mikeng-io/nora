@@ -36,6 +36,12 @@ Launch a long run as the Bash command itself with `run_in_background`, never
 run looks dead. The notice's exit code is the last command's (a trailing `echo`
 or `tee`), so write `RC=$?` to a file and read the file, not the notice.
 
+## Two kinds of search
+
+`WebSearch` finds by words. The Exa tools (`mcp__exa__web_search_exa`), where they are
+connected, find by meaning: give them a whole sentence that describes the page. Use both
+in a discovery; where Exa is missing, say so and go on with the one.
+
 ## Commits
 
 Claude Code commits end with a `Claude-Session:` footer.

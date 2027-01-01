@@ -32,6 +32,9 @@ occasion *is*) makes it architecture, and the bundle changes in the same PR.
 When only *how* a part does its job moves (including a performance fix), do not
 touch `docs/design/`.
 
+A change that brings a **new mechanism** starts with a [discovery](../nora-discovery/SKILL.md),
+before the design is written: who has it already, under which name, and what they learned.
+
 Check: the PR's «Architecture» section is filled as
 [the template](../../../.github/pull_request_template.md) asks.
 
