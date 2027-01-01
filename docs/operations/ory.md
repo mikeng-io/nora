@@ -121,10 +121,17 @@ needs no new credential.
 
 It stands on a network of its own, `ory-issuer`, with Nora and the database: whoever reaches its admin
 port can answer for anybody, and so can whoever reaches Kratos's, so neither is on the other's network.
-It keeps to the `hydra` role and database, and nobody but you registers a client at it.
+It keeps to the `hydra` role and database.
+
+**The command line and MCP clients register themselves** at it, which is how `nora login` and
+`nora mcp login` begin. A registration grants nothing until a person approves it in the browser. One that
+names an address on a private network, for the issuer to fetch its keys or its request from, is refused. An
+[app](#letting-an-app-know-who-somebody-is) is registered by you alone.
 
 1. **Update the installed wrapper first**, `komodo_deploy.py` with `secret_delivery.py`, as
-   [Komodo's page](../../deploy/komodo/README.md) says. An older one leaves the issuer out without a word.
+   [Komodo's page](../../deploy/komodo/README.md) says. An older one leaves the issuer out without a word,
+   or does not tell it where clients register, and then `nora login` and `nora mcp login` say that the
+   issuer offers no registration endpoint.
 2. **Add its credentials** to `secret.toml`, each made on its own with `openssl rand -hex 32`:
    `ORY_HYDRA_DB_PASSWORD`, `ORY_HYDRA_SECRET_SYSTEM`, `ORY_HYDRA_SECRET_COOKIE` and
    `ORY_HYDRA_PAIRWISE_SALT`. The apply refuses a missing or short one before it pulls anything.
@@ -151,11 +158,15 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    issuer and opens [the way to it](../../deploy/portal/README.md#the-way-to-the-issuer) at its
    address. A `nora public-door` you run yourself you join to `ory-issuer` yourself.
 5. **Check it** from outside, at the issuer's address: your origin, or `issuer_url` where that is
-   [another](#two-addresses). The first line it prints must be that same address, and nothing more:
+   [another](#two-addresses). The first line it prints must be that same address, and nothing more, and the
+   other two begin with it:
 
    ```bash
-   curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer
+   curl -s https://nora.example/.well-known/oauth-authorization-server \
+     | jq -r '.issuer, .registration_endpoint, .device_authorization_endpoint'
    ```
+
+   Then sign in once: `nora login https://nora.example`, and `nora logout https://nora.example`.
 
 Back up the `hydra` database with the other three; to move it, set `ORY_HYDRA_DSN` as for theirs.
 
@@ -185,11 +196,12 @@ issuer_url = "https://auth.example"
 | name | is | send it to |
 |---|---|---|
 | `portal.example` | the web app, its sign-in pages, Nora's API | `127.0.0.1:3401` |
-| `auth.example` | the issuer alone: five addresses, and a 404 for all others | `127.0.0.1:3401` |
+| `auth.example` | the issuer alone: [what a sign-in uses](../../deploy/portal/README.md#the-way-to-the-issuer), and a 404 for all others | `127.0.0.1:3401` |
 
 - **Both go to the same port**, and the tunnel passes on the host as the browser asked for it: the file
   server tells the two apart by nothing else. Kratos and Hydra's admin port get no name.
-- **The wrapper writes the rest**: Hydra's own address, and the portal's pages that it sends people to.
+- **The wrapper writes the rest**: Hydra's own address, where clients register at it, and the portal's pages
+  that it sends people to.
   It refuses an `issuer_url` that is not `https`, has a path, or is on the host of either other address.
 - **Update the installed wrapper before you set it.** One that knows one address alone sends people to
   sign-in pages on the issuer's host, where nobody can sign in.

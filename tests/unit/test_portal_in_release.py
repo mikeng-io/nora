@@ -269,7 +269,12 @@ def test_an_issuer_on_a_host_of_its_own_is_the_same_but_for_what_the_file_server
     assert {name: value for name, value in apart["portal"]["environment"].items()
             if "ISSUER" in name} == {"NORA_ISSUER_ROUTES": "/etc/caddy/issuer-host.caddy",
                                      "NORA_ISSUER_HOST": "auth.example"}
-    assert apart["hydra"]["environment"]["URLS_SELF_ISSUER"] == "https://auth.example"
+    told = apart["hydra"]["environment"]
+    assert told["URLS_SELF_ISSUER"] == "https://auth.example"
+    # People stay with the portal's pages, and clients register where the issuer is.
+    assert told["URLS_DEVICE_VERIFICATION"] == f"{ORIGIN}/sign-in/issuer/code"
+    assert (told["WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL"]
+            == "https://auth.example/oauth2/register")
     for name in ("portal", "hydra"):
         del beside[name]["environment"], apart[name]["environment"]
     assert apart == beside
@@ -289,6 +294,17 @@ def test_a_release_whose_file_server_has_no_way_to_a_separate_issuer_is_refused_
     with pytest.raises(ValueError, match="cannot serve the issuer on a host of its own"):
         host.deploy()
     assert not host.stage("pull") and not host.stage("recreate")
+
+
+@pytest.mark.parametrize("url", [ORIGIN, f"{ORIGIN}/"])
+def test_clients_register_below_the_issuers_address_however_that_ends(url: str):
+    issuer = komodo_deploy.installed_issuer({
+        "identity": {"managed": {"hydra_admin_url": "http://hydra:4445"}},
+        "api": {"public": {"url": url, "portal_origin": ORIGIN}}})
+    assert issuer is not None
+    told = issuer.environment()
+    assert (told["URLS_SELF_ISSUER"], told["WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL"]
+            ) == (url, f"{ORIGIN}/oauth2/register")
 
 
 @pytest.mark.parametrize("public", [

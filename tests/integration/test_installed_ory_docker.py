@@ -498,9 +498,14 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         async with http.get(f"{public}/.well-known/jwks.json") as resp:
             keys = jwt.PyJWKSet.from_dict(await resp.json())
         async with http.post(f"{public}/oauth2/register", json={"client_name": "x"}) as resp:
-            assert resp.status == 404  # nobody but the operator registers a client
-    assert (said["issuer"], said["token_endpoint"], said["authorization_endpoint"]) == (
-        ISSUER, f"{ISSUER}/oauth2/token", f"{ISSUER}/oauth2/auth")
+            assert resp.status == 201 and (await resp.json())["scope"] == "offline_access"
+    assert {name: said[name] for name in said if name in (
+        "issuer", "token_endpoint", "authorization_endpoint", "registration_endpoint",
+        "device_authorization_endpoint")} == {
+            "issuer": ISSUER, "token_endpoint": f"{ISSUER}/oauth2/token",
+            "authorization_endpoint": f"{ISSUER}/oauth2/auth",
+            "registration_endpoint": f"{ISSUER}/oauth2/register",
+            "device_authorization_endpoint": f"{ISSUER}/oauth2/device/auth"}
     key = keys[jwt.get_unverified_header(got["id_token"])["kid"]]
     claims: dict = jwt.decode(got["id_token"], key, algorithms=["RS256"],
                               audience="example-game", issuer=ISSUER, leeway=5)

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.komodo_deploy import Issuer
 from scripts.release_bundle import BUILDS, MULTI_ARCH, released_services
 from tests.unit.test_installed_ory import DOCKER_CLI
 
@@ -158,6 +159,13 @@ def test_orys_files_are_the_root_models_word_for_word():
         for name, one in model[part]["services"].items():
             if "image" in one:
                 assert written()["services"][name]["image"] == one["image"], name
+
+
+def test_the_issuer_is_told_the_same_addresses_as_on_a_release_host():
+    told = {name: value.replace("${NORA_PORTAL_HOST:-nora.example}", "nora.example")
+            for name, value in written()["services"]["hydra"]["environment"].items()
+            if name.startswith(("URLS_", "WEBFINGER_"))}
+    assert told == Issuer("https://nora.example", "https://nora.example").environment()
 
 
 def test_the_root_model_keeps_its_project_and_its_clock_where_the_host_names_none():

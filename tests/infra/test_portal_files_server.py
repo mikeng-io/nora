@@ -98,7 +98,15 @@ class _Answer(BaseHTTPRequestHandler):
         self.server.half.set()
         rest = self.rfile.read(int(self.headers["Content-Length"]) - 4)
         self._start("application/json")
-        self.wfile.write(json.dumps({"body": (first + rest).decode()}).encode())
+        self.wfile.write(json.dumps({
+            "body": (first + rest).decode(), "path": self.path,
+            "headers": {k.lower(): v for k, v in self.headers.items()}}).encode())
+
+    def do_PUT(self) -> None:
+        self.do_GET()
+
+    def do_DELETE(self) -> None:
+        self.do_GET()
 
 
 def released(section: str = "x-nora-portal") -> dict:
@@ -306,7 +314,9 @@ def test_a_missing_file_of_the_app_is_missing_and_never_kept(portal, path):
 
 
 @pytest.mark.parametrize("path", ["/v1", "/v1/", "/v1/no/such?cursor=a%2Fb", "//v1/graph/threads",
-                                  "/.well-known/oauth-protected-resource"])
+                                  "/.well-known/oauth-protected-resource",
+                                  # The issuer's own, where there is none.
+                                  "/.well-known/oauth-authorization-server"])
 def test_an_address_of_the_api_reaches_the_door_and_never_the_page(portal, path):
     answer = portal.get(path)
     assert json.loads(answer.body)["path"].endswith(path.lstrip("/"))
@@ -361,7 +371,7 @@ def test_an_upload_reaches_the_door_while_it_is_being_sent(portal):
     connection.send(b"half")
     assert portal.door.half.wait(WAIT), "the first half waited for the second"
     connection.send(b"more")
-    assert json.loads(connection.getresponse().read()) == {"body": "halfmore"}
+    assert json.loads(connection.getresponse().read())["body"] == "halfmore"
     connection.close()
 
 

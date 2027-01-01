@@ -139,9 +139,7 @@ def test_rendered_ory_config_uses_the_committed_schema(release, tmp_path, monkey
 
 
 @DOCKER_CLI
-def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(
-    release, tmp_path, monkeypatch,
-):
+def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(release, tmp_path):
     path, _, _, variables = release
     env = write_env(tmp_path / "compose.env", variables | ORY_SECRETS | ISSUER_SECRETS)
     prefix = compose(path, env, "ory-issuer-model")
@@ -158,13 +156,15 @@ def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(
                           'portal_origin = "https://nora.example"\n')
     without, installed = model(None), model(
         komodo_deploy.installed_issuer(tomllib.loads(WITH_ISSUER)))
+    pages = {"LOGIN": "login", "CONSENT": "consent", "ERROR": "error",
+             "DEVICE_VERIFICATION": "code", "DEVICE_SUCCESS": "approved"}
     for told, issuer in ((installed, ISSUER), (
             model(komodo_deploy.installed_issuer(apart)), "https://auth.example")):
-        assert {name: value for name, value in told["services"]["hydra"]["environment"].items()
-                if name.startswith("URLS_")} == {
-                    "URLS_SELF_ISSUER": issuer, "URLS_LOGIN": f"{ISSUER}/sign-in/issuer/login",
-                    "URLS_CONSENT": f"{ISSUER}/sign-in/issuer/consent",
-                    "URLS_ERROR": f"{ISSUER}/sign-in/issuer/error"}
+        said = told["services"]["hydra"]["environment"]
+        assert {name: said[name] for name in said if "URL" in name} == {
+            "URLS_SELF_ISSUER": issuer,
+            "WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL": f"{issuer}/oauth2/register",
+            **{f"URLS_{name}": f"{ISSUER}/sign-in/issuer/{at}" for name, at in pages.items()}}
     hydra = installed["services"]["hydra"]
     assert hydra["environment"]["DSN"].startswith("postgres://hydra:generated-hydra-db@db:5432/")
     development = yaml.safe_load((ROOT / "deploy/ory/compose.yaml").read_text())["services"]

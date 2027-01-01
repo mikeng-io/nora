@@ -171,12 +171,14 @@ class _World:
 
 @asynccontextmanager
 async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PORTAL,
-                 told: dict[str, str] | None = None, routes: tuple[Any, ...] = (),
+                 told: dict[str, str] | None = None, hydra_config: Path | None = None,
+                 routes: tuple[Any, ...] = (),
                  operations: tuple[Any, ...] = ()) -> AsyncIterator[_World]:
     """`told` is what a release tells Hydra; `routes` and `operations` are served beside Nora's."""
     cfg_dir = tmp_path / "kratos-cfg"
     _write_test_kratos_config(cfg_dir)
-    with kratos_service(config_dir=cfg_dir) as kratos, hydra_service(told) as hydra:
+    with kratos_service(config_dir=cfg_dir) as kratos, hydra_service(
+            told, hydra_config) as hydra:
         bindings = FakeBindingStore()
         async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as http:
             for person, name in (("person_alpha", "alpha"), ("person_beta", "beta")):
