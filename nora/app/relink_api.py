@@ -100,32 +100,36 @@ def relink_operations_route(
         return OperationAnswer(outcome=outcome, payload=payload, observed_at=datetime.now(UTC),
                                source=_SOURCE, scope=_SELF)
 
-    async def _asked_by(caller: Caller) -> tuple[OperationOutcome | None, bool]:
-        """Why `caller` may not have one linked, or None, and whether it would be her first."""
+    async def _asked_by(caller: Caller) -> tuple[OperationOutcome | None, bool, bool]:
+        """Why `caller` may not, or None; if it would be her first; if they may do everything."""
         refused, everything = await asked_of(caller, who)
         if refused is not None:
-            return refused, False
+            return refused, False, False
         try:
             first = not (await facts()).get(WHATSAPP, ConnectionFacts()).had_account
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
             log.error("whether WhatsApp had an account is unavailable: %s", type(exc).__name__)
-            return OperationOutcome.UNAVAILABLE, False
-        return (OperationOutcome.DENIED if first and not everything else None), first
+            return OperationOutcome.UNAVAILABLE, False, False
+        refused = OperationOutcome.DENIED if first and not everything else None
+        return refused, first, everything
 
     async def _refused_first(request: OperationRequest) -> OperationAnswer[RelinkItem] | None:
-        refused, _ = await _asked_by(request.caller)
+        refused, *_ = await _asked_by(request.caller)
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[RelinkItem]:
         body, person = request.payload, request.caller.person_id
         if not isinstance(body, RelinkOperation):
             raise TypeError("unexpected relink payload")
-        refused, first = await _asked_by(request.caller)
+        refused, first, everything = await _asked_by(request.caller)
         if refused is not None or person is None:
             return _answer(refused or OperationOutcome.DENIED)
         found = await store.ask_relink(body.id, person_id=person, key=body.key, first=first)
         if found is None:
             return _answer(OperationOutcome.REJECTED)
+        if found.first and not everything:
+            # It was asked for as her first, and its code is not for who lost a right since.
+            return _answer(OperationOutcome.DENIED)
         return _answer(_outcome(found.state), _item(found))
 
     async def _get(request: ReadRequest) -> Read[RelinkItem]:

@@ -422,23 +422,40 @@ async def test_what_cannot_be_discords_token_is_never_sent(
     assert (tried.end, discord_there.asked) == ("turned_away", [])
 
 
-@pytest.mark.parametrize("chat", [DISCORD, TELEGRAM])
-@pytest.mark.parametrize(("without", "connects"), [
-    (None, True), ("custody", False), ("api", False), ("platform", False)])
-def test_a_bots_token_is_taken_where_it_is_sealed_asked_for_and_used(
-    example_config: Any, tmp_path: Path, chat: str, without: str | None, connects: bool,
-) -> None:
+def _takes_a_token(
+    example_config: Any, tmp_path: Path, chat: str, *, without: str | None = None,
+) -> Any:
+    """Settings with which `chat` is given its bot's token here, but for the part `without`."""
     changes = {
-        "platform": {f"platforms.{chat}.enabled": True},
+        "platform": {f"platforms.{chat}.enabled": True, f"platforms.{chat}.mode": "bridge"},
         "custody": {"custody": CustodyConfig(instance="nora", public_key="made-up",
                                              master_key_file=tmp_path / "master")},
         "api": {"api": example_config.api.model_copy(update={"services": {
             f"{chat}-bridge": ServiceConfig(
                 contracts=("system",), collections=("system.own-credentials",), connection=chat,
                 recogniser_env="NOBODY_SET")}})}}
-    cfg = override_config(example_config, {
+    return override_config(example_config, {
         key: value for part, change in changes.items() if part != without
         for key, value in change.items()})
+
+
+@pytest.mark.parametrize("chat", [DISCORD, TELEGRAM])
+@pytest.mark.parametrize(("without", "connects"), [
+    (None, True), ("custody", False), ("api", False), ("platform", False)])
+def test_a_bots_token_is_taken_where_it_is_sealed_asked_for_and_used(
+    example_config: Any, tmp_path: Path, chat: str, without: str | None, connects: bool,
+) -> None:
+    cfg = _takes_a_token(example_config, tmp_path, chat, without=without)
     assert [s.id for s in known_services(cfg)
             if s.use == "chat" and s.connects] == ([chat] if connects else [])
     assert chat in trials(cfg)
+
+
+@pytest.mark.parametrize(("mode", "connects"), [("bridge", True), ("direct", False)])
+def test_discords_token_is_taken_only_where_a_bridge_is_there_to_ask_for_it(
+    example_config: Any, tmp_path: Path, mode: str, connects: bool,
+) -> None:
+    cfg = override_config(_takes_a_token(example_config, tmp_path, DISCORD),
+                          {"platforms.discord.mode": mode})
+    [discord] = [s for s in known_services(cfg) if s.id == DISCORD]
+    assert (discord.enabled, discord.connects) == (True, connects)

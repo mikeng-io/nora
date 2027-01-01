@@ -32,7 +32,7 @@ T = TypeVar("T")
 
 # ponytail: a page's posts with some 40 people named in each; past that, names are left out.
 _BUDGET = GraphReadBudget(
-    anchors=2000, candidates=2000, revision_hops=1, edges=1, rows=2000, seconds=4.0)
+    anchors=2000, candidates=2000, edges=1, rows=2000, seconds=4.0)
 
 
 class _Standing(Protocol):

@@ -135,7 +135,7 @@ async def _opened(world: Any, place: str, *kept: str, guest: bool = False) -> se
     async with wire.graph_query_engine(
         world.db.engine, world.access, world.lineage(),
     ).open_audience(reading, frozenset(), GraphReadTime(NOW + timedelta(days=1)),
-                    GraphReadBudget(32, 32, 1, 32, 32, 10)) as read:
+                    GraphReadBudget(32, 32, 32, 32, 10)) as read:
         page = await read.open_rows(kept)
     return {row.graph_id for row in page.values}
 

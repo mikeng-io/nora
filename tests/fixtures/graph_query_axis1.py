@@ -22,7 +22,7 @@ from tests.infra.test_retrieval_scope import BOUNDS, READ, ROOM, UNIT
 
 LEXICAL_QUERY = "Synthetic orbital calibration announcement"
 _VECTOR = [1.0, *([0.0] * 2047)]
-_SEARCH_BUDGET = GraphReadBudget(12, 12, 4, 12, 12, 12)
+_SEARCH_BUDGET = GraphReadBudget(12, 12, 12, 12, 12)
 
 
 async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):

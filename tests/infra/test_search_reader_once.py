@@ -54,7 +54,7 @@ from tests.infra.test_retrieval_scope import (
 
 STAYS, LEAVES = "generated-stays", "generated-leaves"
 WORDS = "Generated telescope alignment"
-_BUDGET = GraphReadBudget(anchors=32, candidates=128, revision_hops=8, edges=256, rows=32,
+_BUDGET = GraphReadBudget(anchors=32, candidates=128, edges=256, rows=32,
                           seconds=12)
 _FACTS = tuple(RoomFacts("signal", frozenset({key}), UNIT, None, primary_id=key)
                for key in (ROOM, OTHER_ROOM))

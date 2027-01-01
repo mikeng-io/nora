@@ -53,7 +53,7 @@ class SqlReplayReceipts:
         """Pending inputs in `since <= t <= until` read in `room` (a room key), with
         the unprovable ones split by those bounds. Reads stay bounded by `until` only."""
         time = GraphReadTime(until, event_ceiling=until)
-        budget = GraphReadBudget(256, 256, 1, 1, 256, 120)
+        budget = GraphReadBudget(256, 256, 1, 256, 120)
         pending: list[tuple[ReplayItem, str | None]] = []
         _, keys, direct = await self._access.unit_room_index(unit)
         excluded: dict[str, NotObservable] = {}

@@ -28,6 +28,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.subject import sandbox_as_of
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -52,7 +53,7 @@ _AFTER = "revision-after"
 _CONTROL = "unrelated-claim"
 _DEPENDENT = "separate-dependent-claim"
 _SENTINEL = {"text": "generated forgotten claim content"}
-_BUDGET = GraphReadBudget(anchors=20, candidates=40, revision_hops=4, edges=20, rows=20, seconds=10)
+_BUDGET = GraphReadBudget(anchors=20, candidates=40, edges=20, rows=20, seconds=10)
 
 
 @pytest.fixture(params=["sql", "fake"])
@@ -219,7 +220,7 @@ async def _append_revision(scenario, backend, prior, successor, recorded_at):
         await _revise(scenario, prior, successor)
 
 
-async def test_exact_revision(query_backend, scenario):
+async def test_exact_revision(query_backend, scenario, monkeypatch):
     await _put(scenario, query_backend, "predecessor")
     cut = await scenario.now()
     await _append_revision(
@@ -247,14 +248,14 @@ async def test_exact_revision(query_backend, scenario):
         assert held.status == "ok"
         assert [(row.graph_id, row.state) for row in held.values] == [("predecessor", "live")]
     await _put(scenario, query_backend, "beside")
-    budget = replace(_BUDGET, revision_hops=1)
-    async with query_backend.open_audience(READ, frozenset(), GraphReadTime(cut), budget) as read:
+    follow_at_most(monkeypatch, 1)
+    async with query_backend.open_audience(READ, frozenset(), GraphReadTime(cut), _BUDGET) as read:
         incomplete = await read.resolve_rows(("predecessor", "beside"))
         assert (incomplete.status, incomplete.cause) == ("partial", REVISIONS_UNREAD)
         assert incomplete.stop is None, "nobody knows which one stands: that is no bound"
         assert [row.graph_id for row in incomplete.values] == ["beside"], "only its own row is cut"
     async with query_backend.open_audience(
-            READ, frozenset(), GraphReadTime(cut), replace(budget, anchors=1)) as read:
+            READ, frozenset(), GraphReadTime(cut), replace(_BUDGET, anchors=1)) as read:
         both = await read.resolve_rows(("predecessor", "beside"))
         assert both.reasons == ("revisions_anchors", REVISIONS_UNREAD)
 

@@ -138,6 +138,7 @@
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
 | discover | Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes |  | [design/cognition/story.md](design/cognition/story.md) |
+| discovery | work that finds what nobody here knew to ask for: what a thing is called elsewhere, who has nearly the same and what they learned |  | [research/README.md](research/README.md) |
 | display name | descriptive text reported by a platform for a person, room or space |  | [design/identity/identity.md](design/identity/identity.md) |
 | display name cache | the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope |  | [design/identity/identity.md](design/identity/identity.md) |
 | display name capture | observing platform names by stable account, room or space id on first sight and on change |  | [design/platform/observations.md](design/platform/observations.md) |
@@ -181,6 +182,7 @@
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | followed face | one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture |  | [design/voice/live-call.md](design/voice/live-call.md) |
+| foreign name | the word another field uses for a problem or a mechanism that Nora has too |  | [research/names.md](research/names.md) |
 | fresh proof | a proof of control made moments ago, required before an act that a borrowed device must not perform |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |

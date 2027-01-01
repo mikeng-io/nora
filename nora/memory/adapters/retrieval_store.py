@@ -89,7 +89,6 @@ class SqlRetrieval:
         budget = GraphReadBudget(
             anchors=frontier,
             candidates=max(128, frontier),
-            revision_hops=8,
             edges=2 * frontier * (bounds.fan_out + 1),
             rows=frontier,
             seconds=RETRIEVAL_TIMEOUT_SECONDS,

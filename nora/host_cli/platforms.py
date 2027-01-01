@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shlex
+
 from .credentials import GIVEN, account_key, fill_platform, given_in_the_web_app
 from .docker import Compose, Host, need_docker, need_safe_docker
 from .files import EnvFile, Instance
@@ -20,18 +22,27 @@ def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
     """What only a person can do for it."""
     if given_in_the_web_app(platform, env, profiles_of(env)):
         return f"{platform}: give her its bot's token in the web app"
+    project, folder = env.get("COMPOSE_PROJECT_NAME"), shlex.quote(str(instance.folder))
+    if platform == "signal":
+        # Out of Docker's logs, as below; `docker compose run` cannot turn them off.
+        return (f"signal: once she runs, link her to the Signal app of a phone "
+                f"(Settings, Linked devices)\n"
+                f"  cd {folder} && docker compose stop signal-bridge\n"
+                f"  docker run --rm -it --log-driver none --platform linux/amd64 "
+                f"-v {project}_signal-account:/data/signal-cli \\\n"
+                f'    "$(docker compose config --images signal-bridge | grep -m1 signal)" --link\n'
+                f"  nora up{instance.named}\n"
+                f"  Where several accounts are linked, first put the number of hers in "
+                f"{instance.env_file} as {GIVEN[platform]}")
     if name := GIVEN.get(platform):
-        what = ("the number of an account that is registered already" if platform == "signal"
-                else "its bot's token")
-        return (f"{platform}: put {what} in {instance.env_file} as {name}, "
+        return (f"{platform}: put its bot's token in {instance.env_file} as {name}, "
                 f"and run: nora up{instance.named}")
     if platform == "whatsapp" and PORTAL in profiles_of(env):
         return "whatsapp: link her phone in the web app, under Connections in the control panel"
     if platform == "whatsapp":
-        project = env.get("COMPOSE_PROJECT_NAME")
         # Out of Docker's logs: the code is as good as a password.
         return (f"whatsapp: once she runs, link her with a QR code\n"
-                f"  cd {instance.folder} && docker compose stop whatsapp-bridge\n"
+                f"  cd {folder} && docker compose stop whatsapp-bridge\n"
                 f"  docker run --rm -it --log-driver none "
                 f"-v {project}_whatsapp-session:/app/session \\\n"
                 f'    "$(docker compose config --images whatsapp-bridge | grep -m1 whatsapp)" '

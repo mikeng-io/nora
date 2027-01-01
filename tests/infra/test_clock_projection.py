@@ -43,7 +43,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 HKT = timezone(timedelta(hours=8))
 MODEL = "fixture-model"
 WHEREABOUTS = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json()
-BUDGET = GraphReadBudget(20, 128, 4, 20, 20, 12)
+BUDGET = GraphReadBudget(20, 128, 20, 20, 12)
 
 
 @pytest.fixture(autouse=True)
@@ -541,7 +541,7 @@ async def test_history_search_never_ranks_an_exchange_changed_after_the_clock(sc
     near = [0.0] * 2048
     near[0], near[1] = 0.96, 0.28
     await _embed(scenario, {"generated-provable": near, "generated-edited": _axis(1)})
-    tight = GraphReadBudget(20, 1, 4, 20, 1, 12)
+    tight = GraphReadBudget(20, 1, 20, 1, 12)
 
     before = (await _ranked(scenario, clock, query, budget=tight),
               await _ranked(scenario, clock, query, vector=_axis(0), budget=tight))

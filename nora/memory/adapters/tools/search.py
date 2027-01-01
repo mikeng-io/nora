@@ -258,7 +258,7 @@ class GraphReadTools:
             anchors = RetrievalAnchors(exact_terms=(words,), kind="message", this_room=True)
             time = GraphReadTime(now, clock, historical, SeedWindow(start, now))
             budget = GraphReadBudget(
-                anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,
+                anchors=32, candidates=128, edges=256, rows=128,
                 seconds=RETRIEVAL_TIMEOUT_SECONDS,
             )
             async with self._engine.request_snapshot():
@@ -318,7 +318,7 @@ class GraphReadTools:
         held: ReaderAuthority,
     ) -> str | None:
         async with self._engine.open_audience(
-            reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12), held=held,
+            reading, concerns, time, GraphReadBudget(1, 16, 8, 1, 12), held=held,
         ) as read:
             result = await read.entity_keys((("identity", identity),))
         if not result.whole:

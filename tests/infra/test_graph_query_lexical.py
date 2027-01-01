@@ -20,7 +20,7 @@ from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 QUERY = "zebra quartz harmonica needle"
-BUDGET = GraphReadBudget(20, 40, 4, 20, 1, 10)
+BUDGET = GraphReadBudget(20, 40, 20, 1, 10)
 
 
 async def _fill(scenario, count, *, varied=False, spaced=False):

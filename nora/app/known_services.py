@@ -24,10 +24,11 @@ _CHATS: tuple[tuple[str, str, Way, tuple[str, ...]], ...] = (
 def known_services(cfg: Config) -> tuple[KnownService, ...]:
     """Each once, in the order they are shown."""
     here = cfg.custody.on
-    # A bridge has to be registered to ask for it, and takes no second one beside a webhook's.
+    # A bridge has to be there and registered to ask for it, and takes no second one beside a
+    # webhook's.
     asking = {service.connection for service in cfg.api.services.values()}
     taken = {TELEGRAM: here and TELEGRAM in asking and not cfg.platforms.telegram.webhook,
-             DISCORD: here and DISCORD in asking}
+             DISCORD: here and DISCORD in asking and cfg.platforms.discord.mode == "bridge"}
     chats = tuple(
         KnownService(name, "chat", called, way, asks, part=f"platform.{name}",
                      enabled=(on := getattr(cfg.platforms, name).enabled),

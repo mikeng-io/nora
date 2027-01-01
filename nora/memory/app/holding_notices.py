@@ -19,7 +19,7 @@ log = logging.getLogger("nora.memory.holding_notices")
 
 #: Minting a scope reads no row: the smallest budget, within a stream's check time.
 _SCOPE_BUDGET = GraphReadBudget(
-    anchors=1, candidates=1, revision_hops=1, edges=1, rows=1, seconds=4.0,
+    anchors=1, candidates=1, edges=1, rows=1, seconds=4.0,
 )
 #: Scopes minted at once, each holding one read connection for its snapshot: every open stream
 #: waits its turn here rather than for a connection someone talking with Nora needs.

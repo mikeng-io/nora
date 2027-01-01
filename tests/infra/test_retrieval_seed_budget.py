@@ -59,10 +59,10 @@ async def test_seeds_exhausting_the_row_budget_say_that_there_is_more(scenario):
 
 
 @pytest.mark.parametrize("by", ["words", "meaning"])
-async def test_a_note_changed_too_often_to_follow_takes_no_other_with_it(scenario, by):
+async def test_a_note_is_found_by_what_it_once_said_however_often_it_was_changed(scenario, by):
     text = QUERY if by == "words" else "Generated note in other words"
     await scenario.claim("often-0", content={"text": text})
-    for turn in range(1, 11):
+    for turn in range(1, 47):
         await scenario.graph.revise(CLAIM, claim_values(
             f"often-{turn}", replaces=f"often-{turn - 1}", content={"text": text}))
     await scenario.claim("beside", content={"text": text})
@@ -71,5 +71,5 @@ async def test_a_note_changed_too_often_to_follow_takes_no_other_with_it(scenari
             await conn.execute(sa.update(GRAPH_SEARCH).where(GRAPH_SEARCH.c.unit == UNIT).values(
                 embedding=VECTOR, embedding_model=MODEL))
     found = await read_seed_budget_case(scenario, anchors=RetrievalAnchors(query=QUERY))
-    assert {row.graph_id for row in found.rows} == {"often-10", "beside"}, found
-    assert found.status == "partial", "what was cut is said"
+    assert {row.graph_id for row in found.rows} == {"often-46", "beside"}, found
+    assert (found.status, found.cause) == ("ok", None), found

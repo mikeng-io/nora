@@ -1,7 +1,8 @@
 ---
 class: research
-subject: what Nora is used to find out, and what makes work a study and its answer a finding
+subject: what Nora is used to find out, and what makes work a discovery or a study and its answer a finding
 owns:
+  - discovery: "work that finds what nobody here knew to ask for: what a thing is called elsewhere, who has nearly the same and what they learned"
   - study: "work whose result is an answer nobody here has yet, recorded in its work issue with what would refute it"
   - finding: "an answer that holds beyond one installation, on a page of its own with its evidence and its limits"
 links:
@@ -16,6 +17,23 @@ Nora is built to work, and also to find out how cognition works. The building is
 experiment: this is [design science](https://aisel.aisnet.org/misq/vol28/iss1/10/), where what
 separates research from routine building is a clear contribution to what is known.
 
+## Discovery
+
+A **discovery** comes before the question. Somebody is about to design a mechanism, or repairs the same
+place again, and nobody asks who has it already, because nobody knows that there is something to ask.
+
+| | begins with | ends with |
+|---|---|---|
+| **discovery** | something we build, or keep repairing | its names elsewhere, the closest works, what they learned, and questions |
+| **study** | one question | supported, refuted or not settled |
+
+It is due before a new mechanism is designed. It is due too when one area needs its second repair: the
+cause is found and the harm stopped first, and the discovery comes before the area is built another way.
+What it finds are leads: [the names](names.md) are kept for the next one, a doubt about Nora is
+checked against the code, and a question worth an answer becomes a study. Nora does the same in a
+conversation when she [discovers](../design/cognition/story.md) what in her graph is related to it; here
+it is the work on her that looks around.
+
 ## What makes work a study
 
 Work is a **study** when its result is an answer and nobody here has it yet. The topic does not
@@ -24,12 +42,11 @@ matter; the shape does. One of these signs is enough:
 - two or more ways are compared, and the choice depends on what comes out;
 - somebody asks whether, why, when or how well something works;
 - something is wanted and nobody knows yet what would bring it about;
-- published work or other systems are read to decide something;
 - a baseline, a set of questions or an experiment is made in order to learn from it.
 
 Work asked for by the name of an area under [what we want to know](#what-we-want-to-know) is taken
-as a study until it is clear that no answer is sought. A page or a tool that carries such a name
-makes no study of the work on it.
+as a study until it is clear that no answer is sought; when nobody has a question yet, it begins as a
+[discovery](#discovery). A page or a tool that carries such a name makes no study of the work on it.
 
 It is no study when the answer can be looked up, when one failure's cause is sought, or when a change
 already decided is only tried or confirmed. Work often becomes a study midway: from then on it is one.

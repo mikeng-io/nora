@@ -184,7 +184,7 @@ async def test_a_day_is_listed_from_the_index_of_the_rooms_and_the_time(scenario
     day = SeedWindow(REVIEW_PROBE_NOW - timedelta(days=3), REVIEW_PROBE_NOW)
     async with engine.open_audience(
         READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW, seed_window=day),
-        GraphReadBudget(12, 12, 4, 12, 12, 12),
+        GraphReadBudget(12, 12, 12, 12, 12),
     ) as read:
         with _statement_count(scenario.engine) as statements:
             rows, count, complete, _ = await time_matches(read, RetrievalAnchors(by_time=True), 12)
@@ -199,7 +199,7 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
     engine = wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
     )
-    budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    budget = GraphReadBudget(12, 12, 12, 12, 12)
     await scenario.exchange("talk", COMMON_REVIEW_TERM)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
@@ -231,7 +231,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
     engine = wire.graph_query_engine(scenario.engine, access, LineagePolicy.from_policy(
         scenario.policy, access=access,
     ))
-    budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    budget = GraphReadBudget(12, 12, 12, 12, 12)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
         async with scenario.engine.begin() as conn:
@@ -257,7 +257,7 @@ async def test_keyed_open_work_ignores_unrelated_history(scenario, record_proper
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     store = wire.graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(12, 12, 4, 12, 12, 10)
+    budget = GraphReadBudget(12, 12, 12, 12, 10)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
         async with scenario.engine.begin() as conn:
@@ -429,7 +429,7 @@ async def test_missing_vector_index_refuses_approximate_work_with_a_typed_cause(
         await conn.exec_driver_sql("DROP INDEX idx_graph_search_embedding_256")
         vector, *_ = await seed_distinguishable_recall(conn, UNIT)
         await grow_distinguishable_recall_scope(conn, UNIT, DENSE_FIXTURE_ROWS)
-    budget = GraphReadBudget(20, 128, 4, 20, 1, 10)
+    budget = GraphReadBudget(20, 128, 20, 1, 10)
     time = GraphReadTime(REVIEW_PROBE_NOW)
     async with engine.open_audience(READ, frozenset(), time, budget) as read:
         result = await read.vector(vector, RECALL_MODEL)
@@ -457,7 +457,7 @@ async def test_vector_seed_returns_exact_visible_neighbour(scenario):
             ) AS eligible ORDER BY distance + 0 LIMIT 1
         """), {"unit": UNIT})).first()
         assert eligible is not None and eligible.graph_id == "fixture-guess:1", eligible
-    budget = GraphReadBudget(20, 12, 4, 20, 1, 10)
+    budget = GraphReadBudget(20, 12, 20, 1, 10)
     async with store.open_audience(
         READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
     ) as read:
@@ -518,7 +518,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     assert result.status == "ok" and "vector_candidates" in result.limits, result
     assert "old-model-text" in {row.graph_id for row in result.rows}, result
     async with store.open_audience(
-        READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), GraphReadBudget(20, 128, 4, 20, 1, 12),
+        READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), GraphReadBudget(20, 128, 20, 1, 12),
     ) as read:
         earlier = await read.lexical(earlier_term)
     assert earlier.status == "ok" and earlier.stop is not None, earlier
@@ -602,7 +602,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     store = wire.graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(20, 12, 4, 20, 1, 10)
+    budget = GraphReadBudget(20, 12, 20, 1, 10)
     vector = [1.0, *([0.0] * 2047)]
     work = []
     for after, total in ((0, 300), (300, 3000)):
@@ -650,7 +650,7 @@ async def test_vector_search_excludes_more_neighbours_than_initial_breadth(scena
             CLAIM.c.unit == UNIT, CLAIM.c.id.in_(hides),
         ).values(state="hidden"))
         await conn.execute(sa.text("ANALYZE graph_search"))
-    budget = GraphReadBudget(20, 12, 4, 20, 1, 10)
+    budget = GraphReadBudget(20, 12, 20, 1, 10)
     async with store.open_audience(
         READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
     ) as read:

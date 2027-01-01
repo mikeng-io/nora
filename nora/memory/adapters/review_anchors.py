@@ -29,7 +29,7 @@ class SqlReviewTargets:
         self._engine = engine
 
     async def due_review_targets(self, unit: str, now: datetime) -> tuple[ReviewTarget, ...]:
-        budget = GraphReadBudget(128, 128, 1, 1, 128, 12)
+        budget = GraphReadBudget(128, 128, 1, 128, 12)
         async with open_mechanical_graph(self._engine, unit, GraphReadTime(now), budget) as graph:
             return tuple([target async for page in graph.review_targets() for target in page])
 

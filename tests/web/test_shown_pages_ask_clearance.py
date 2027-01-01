@@ -68,7 +68,7 @@ GAMES, PLAZA = ("signal", "room-games"), ("signal", "room-plaza")
 F, G, CHAT = ":".join(ROOM), ":".join(GAMES), f"{PORTAL}:{ALICE}"
 A_MOMENT_AGO = NOW - timedelta(minutes=4)
 BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=4, edges=200, rows=200, seconds=30)
+    anchors=200, candidates=200, edges=200, rows=200, seconds=30)
 _KINDS = {"pdf": "application/pdf", "jpg": "image/jpeg"}
 
 

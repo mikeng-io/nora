@@ -58,7 +58,7 @@ from tests.infra.test_situation_staleness import intention
 
 LATER = GraphReadTime(AT + timedelta(days=1))
 BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=4, edges=200, rows=200, seconds=30)
+    anchors=200, candidates=200, edges=200, rows=200, seconds=30)
 SPAN = Window(AT - timedelta(days=30), AT + timedelta(days=30))
 
 #: By the item's id: how it is written, and who may know it.
@@ -301,7 +301,7 @@ async def test_hidden_rows_take_no_place_of_those_that_may_be_shown(world) -> No
     await _keep(world, {"open": ({"origin_room": F}, ALL)})
     await _intend(world, {"open": (
         {"origin_room": F, "asserted_at": AT - timedelta(days=2)}, ALL)})
-    few = GraphReadBudget(anchors=200, candidates=5, revision_hops=4, edges=5, rows=5, seconds=30)
+    few = GraphReadBudget(anchors=200, candidates=5, edges=5, rows=5, seconds=30)
     async with _page(world, CARL, few) as read:
         page = await read.holdings(SPAN, None, 1)
         threads = await read.anchor_candidates()

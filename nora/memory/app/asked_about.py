@@ -105,7 +105,7 @@ class AskedAboutRows:
             return frozenset()
         # Who is in a portal room is its person alone, so what they were party to may show there.
         alone = LiveRoom(frozenset({viewer}))
-        budget = GraphReadBudget(anchors=len(ids), candidates=len(ids), revision_hops=1, edges=1,
+        budget = GraphReadBudget(anchors=len(ids), candidates=len(ids), edges=1,
                                  rows=len(ids), seconds=5)
         async with self._graph.open_audience(
             ReadingRoom(PORTAL, room, live=alone, expected_unit=unit), frozenset(),

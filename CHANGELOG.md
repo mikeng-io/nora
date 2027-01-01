@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.0.133](https://github.com/mikeng-io/nora/compare/v8.0.132...v8.0.133) (2027-01-01)
+
+
+### Features
+
+* **signal:** link Nora's first Signal account with one command ([09266e4](https://github.com/mikeng-io/nora/commit/09266e4fc3999d8bfe2d5602339f0d13dd560521))
+
+
+### Bug Fixes
+
+* **connections:** close the gaps the public install reviews found, and try the install whole ([43247bd](https://github.com/mikeng-io/nora/commit/43247bd78b95faed5bf5a4d15ff0bcd5504b72c6))
+* **memory:** all who follow a row stop at the same number of changes ([9fb5258](https://github.com/mikeng-io/nora/commit/9fb5258700ddefb091a7be24eee6e545d063d388))
+* **memory:** nothing counts that lies behind a version that may not be told ([9327c88](https://github.com/mikeng-io/nora/commit/9327c88ab78145b236482d8de202345fda4ab1f0))
+* **signal:** keep whole numbers off both outputs while linking ([e677f41](https://github.com/mikeng-io/nora/commit/e677f41a291d1a6e06557b67bd9442bb385ab1a5))
+
+
+### Performance
+
+* **memory:** go to the current version of a row in one look ([65748ff](https://github.com/mikeng-io/nora/commit/65748ff9a1ed527a7c3e2b67f0f41c1ed5ad878c))
+
+## [8.0.132](https://github.com/mikeng-io/nora/compare/v8.0.131...v8.0.132) (2027-01-01)
+
+
+### Features
+
+* **calls:** add Qwen3.8-Omni-Flash-Realtime live call adapter ([9030198](https://github.com/mikeng-io/nora/commit/9030198f307277795953a27c698a33f532009768))
+* **deploy:** let the command line and MCP clients sign in at an installed Nora ([283296d](https://github.com/mikeng-io/nora/commit/283296db4526cbf7903139c51dd9536c838645ba))
+* **discord:** connect a bot by a token given to Nora while she runs ([1d741a4](https://github.com/mikeng-io/nora/commit/1d741a42fa0490c53be12fa0318a2557c9ebb339))
+* **graph:** the replay tells what ended, what was learned with no plan and what changed ([eeb7d0c](https://github.com/mikeng-io/nora/commit/eeb7d0cd2effb19d48f90c6b1b1b1118b88d6162))
+* **portal:** play what Nora came to understand lately, as yarn on cloth ([4bc80fc](https://github.com/mikeng-io/nora/commit/4bc80fc00b926c2aa961919b7e668fbc14dd3ddc))
+* **whatsapp:** link Nora's first WhatsApp account from the control panel ([cb8958f](https://github.com/mikeng-io/nora/commit/cb8958f902a23b48fc30e16958be4127bc84174a))
+
+
+### Bug Fixes
+
+* **calls:** gate Qwen response.create on response.done and fix review findings ([14db486](https://github.com/mikeng-io/nora/commit/14db486ce331e59535d79f5ffc52eb03d585e229))
+* **deploy:** let a client end its registration and never change it ([29440ff](https://github.com/mikeng-io/nora/commit/29440ff279bc85e4261d043ed8619849e715b745))
+* **graph:** tell an earlier version only where all it came from is known and stands ([abc7293](https://github.com/mikeng-io/nora/commit/abc72937ebbdce47674a243d2e0fad4454adac10))
+* **graph:** tell an earlier version only while all it came from stands ([80436b8](https://github.com/mikeng-io/nora/commit/80436b855218e24b41151199fabc5c24c51a7e8c))
+* **identity:** Nora's own account is on no recorded member list ([8acd388](https://github.com/mikeng-io/nora/commit/8acd388ede7f2798f7d5dc85eb6f564c17870794))
+* **identity:** a chat registers nobody who may be Nora herself ([e9378e8](https://github.com/mikeng-io/nora/commit/e9378e87f8c6bbb6eb730876aa57b71f1278ccc9))
+
 ## [8.0.131](https://github.com/mikeng-io/nora/compare/v8.0.130...v8.0.131) (2027-01-01)
 
 

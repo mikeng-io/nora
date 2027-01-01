@@ -1,6 +1,6 @@
 ---
 name: nora-study
-description: Runs a study, a question nobody here can answer or look up. Load for which way is better, would it help, what could we do about it, how others do it, research, a benchmark, experiment or comparison baseline, a build turned into one; epistemic exploration or cognition, cognitive architecture or augmentation, evaluation science. Not a failure's cause (nora-diagnose) or a decided change (nora-eval).
+description: Runs a study, a question nobody here can answer or look up. Load for which way is better, would it help, what could we do, research, a benchmark, experiment or baseline to compare, a build turned into one; epistemic cognition, cognitive architecture or augmentation, evaluation science. Not for what exists elsewhere (nora-discovery), a failure (nora-diagnose) or a decided change (nora-eval).
 ---
 
 # nora-study
@@ -13,7 +13,8 @@ work, and a study grants no spend and no access of its own.
 1. **Name it.** Put the label `study` on the work issue that is already open, or
    open one ([work issues](../../../docs/engineering/conventions.md#work-issues)).
    A build that turned into a study keeps its issue and gets the label then.
-2. **Read what is known.** First `docs/research/` and closed studies, what was
+2. **Read what is known.** Where no [discovery](../nora-discovery/SKILL.md) was made of the subject,
+   make it now: our own words find only what uses them. First `docs/research/` and closed studies, what was
    tried and dropped included; then published work, what speaks against the
    idea included. Read the source, not its summary, before citing it.
    ```bash
