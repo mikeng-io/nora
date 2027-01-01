@@ -56,6 +56,7 @@ class Issuer:
         self.issued = 0
         self.lifetime: Any = 3600
         self.document = _document()
+        self.answers: dict[str, Any] = {}
         self.metadata: dict[str, Any] = {}
         self.registration: dict[str, Any] = {}
         self.renewal_status = 200
@@ -94,7 +95,8 @@ class Issuer:
             self.bearers.append(bearer)
             if bearer not in self.live or self.refuses_everybody:
                 return 401, {"error": "unauthorized"}
-            return 200, self.document if path == "/v1/contract" else {"outcome": "ok"}
+            return 200, self.document if path == "/v1/contract" else self.answers.get(
+                path, {"outcome": "ok"})
 
     def token(self, form: dict[str, str]) -> tuple[int, Any]:
         if form["grant_type"] == "authorization_code":
@@ -742,29 +744,54 @@ def test_the_name_of_a_grants_variable_is_taken_with_mcp_alone(issuer: Issuer, g
     assert get("widgets", mcp=False)[0] == 0  # the same command without it is the person's own
 
 
+@pytest.mark.parametrize("short", [["--m"], ["--mcp", "--token", "GRANT"]])
+def test_a_shortened_option_of_get_is_refused_and_not_guessed(short: list[str]) -> None:
+    with pytest.raises(SystemExit) as refused:
+        build_parser().parse_args(["get", "widgets", *short])
+    assert refused.value.code == 2
+
+
 def test_a_focused_server_and_a_hooks_read_stay_with_the_mcp_grant(
     issuer: Issuer, get: Get, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rooms = {**MARKS, "x-nora-contract": "graph", "x-nora-name": "reader_rooms"}
-    parameters = [{"name": name, "in": "query", "schema": {"type": "string"}}
-                  for name in ("unit", "room")]
-    issuer.document["paths"] |= {
-        "/v1/graph/rooms": {"get": {**rooms, "x-nora-kind": "list"}},
-        "/v1/graph/threads": {"get": {**rooms, "x-nora-kind": "list", "x-nora-name": "threads",
-                                      "parameters": parameters}}}
+    listing = {**MARKS, "x-nora-contract": "graph", "x-nora-kind": "list"}
+    graph = {
+        "/v1/graph/rooms": {"get": {**listing, "x-nora-name": "reader_rooms"}},
+        "/v1/graph/threads": {"get": {**listing, "x-nora-name": "threads", "parameters": [
+            {"name": name, "in": "query", "schema": {"type": "string"}}
+            for name in ("unit", "room")]}}}
+    issuer.answers["/v1/graph/rooms"] = {"outcome": "ok", "payload": {"items": [
+        {"id": "r-1", "unit": "unit-home"}, {"id": "r-2", "unit": "unit-work"}]}}
+
+    # Without a grant nothing is sent, and a person's own token is known by what it opens.
     _command_line_sign_in(issuer)
     monkeypatch.setenv("NORA_OPERATOR_TOKEN", OPERATOR)
-    focus = {"contracts": ["graph"], "unit": "unit-work"}
-    assert (get("threads")[0], _serve(issuer, **focus)[0], issuer.asked) == (4, 4, [])
+    assert (get("widgets")[0], _serve(issuer)[0], issuer.asked) == (4, 4, [])
+    monkeypatch.setenv("GRANT", "access-person")
+    issuer.document = _opening_more()
+    assert get("widgets", "--token-env", "GRANT")[0] == 5
+    assert issuer.asked == ["GET /v1/contract"]
 
     COMMAND_LINE_SIGN_INS.file_for(issuer.url).unlink()
+    issuer.document = _document()
+    issuer.document["paths"] |= graph
     assert _login(issuer)[0] == 0
-    _, [listed], _ = _serve(issuer, _request("tools/list"), **focus)
-    [threads] = listed["result"]["tools"]
-    assert (threads["name"], set(threads["inputSchema"]["properties"])) == (
-        "list_threads", {"room"})
-    _, called, _ = _serve(issuer, _request("tools/call", {"name": "list_threads"}), **focus)
-    assert _outcome(called) == (False, "ok")
+
+    def ask(contract: str, method: str, **params: Any) -> Any:
+        _, [said], _ = _serve(issuer, _request(method, params), contracts=[contract],
+                              unit="unit-work")
+        return said["result"]
+
+    [threads] = ask("graph", "tools/list")["tools"]  # no rooms, since it takes a unit
+    assert threads["name"] == "list_threads" and set(
+        threads["inputSchema"]["properties"]) == {"room"}
+    assert not ask("graph", "tools/call", name="list_threads")["isError"]
     assert get("threads", "--unit", "unit-work")[0] == 0
     assert [one for one in issuer.asked if "threads" in one] == [
         "GET /v1/graph/threads?unit=unit-work"] * 2
+
+    # A widget is found by its room alone, so the rooms are told: those of the bound unit.
+    assert {tool["name"] for tool in ask("files", "tools/list")["tools"]} == {
+        "list_widgets", "get_widgets", "query_widgets", "do_files_rename", "list_reader_rooms"}
+    told = ask("files", "tools/call", name="list_reader_rooms")["structuredContent"]
+    assert told["payload"]["items"] == [{"id": "r-2", "unit": "unit-work"}]

@@ -63,7 +63,7 @@ class Door:
     def notice(self) -> str:
         """Which door is called and as whom, for the person who runs the command."""
         if self.grant is not None:
-            return f"calling the public door at {self.base_url} with {self.grant}\n"
+            return f"calling Nora at {self.base_url} with {self.grant}\n"
         if self.signed_in:
             return f"calling the public door at {self.base_url} with this device's sign-in\n"
         return f"calling the private door at {self.base_url} with the operator credential\n"
@@ -420,7 +420,7 @@ def add_call_subcommands(
 ) -> None:
     """Register `nora get <collection> [id]` and `nora do <contract>.<kind>`."""
     get_cmd = subparsers.add_parser(
-        "get", parents=[parent], epilog=_EXIT_CODES,
+        "get", parents=[parent], epilog=_EXIT_CODES, allow_abbrev=False,  # as `nora mcp`
         help="read a collection or item through Nora's API")
     get_cmd.add_argument("collection", help="stable collection name from /v1/contract")
     get_cmd.add_argument("item_id", nargs="?", default=None, help="optional item id")
