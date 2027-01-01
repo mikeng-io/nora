@@ -8,8 +8,7 @@ from typing import TYPE_CHECKING, Any
 from nora.domain.acquaintances import LINES, Before
 from nora.domain.lineage import ACQUAINTANCE, PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
-from nora.memory.domain.query_engine import LINKS_UNREAD, REVISIONS_FOLLOWED, REVISIONS_UNREAD
-from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.query_engine import REVISIONS_FOLLOWED, REVISIONS_UNREAD
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
@@ -51,19 +50,6 @@ async def refused_for_good(read: SqlGraphRead, ids: tuple[str, ...]) -> frozense
         ):
             refused.add(key)
     return frozenset(refused)
-
-
-def link_carries(read: SqlGraphRead, link: str, origin: str | None, lineage: Any) -> bool:
-    """Whether the readers may know a link that a statement of its own followed; both its ends are
-    asked about apart. Raises where nobody could look."""
-    clearance = read._clearance
-    if clearance is None:
-        return read._audience is None
-    if clearance.permits(lineage, origin=origin, source="edge", record=link):
-        return True
-    if clearance.unsure(lineage, origin=origin, source="edge", record=link):
-        raise RetrievalUnavailableError(LINKS_UNREAD)
-    return False
 
 
 def hides_somebody(before: Before, source: str, image: Mapping[str, Any]) -> bool:

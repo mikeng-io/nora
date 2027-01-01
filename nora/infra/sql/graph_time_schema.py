@@ -27,6 +27,11 @@ def _listed(column: sa.ColumnElement[str], values: tuple[str, ...]) -> sa.Column
     return column.in_([sa.literal(value, literal_execute=True) for value in values])
 
 
+def shown_on_a_page(table: sa.Table, *, outside: bool = False) -> sa.ColumnElement[bool]:
+    """What a page may show at all; `outside`, what may also leave Nora."""
+    return table.c.exposure.in_(SHOWN_EXPOSURES[:1] if outside else SHOWN_EXPOSURES)
+
+
 def holding_rows(table: sa.Table) -> sa.ColumnElement[bool]:
     """The rows of `table` the holdings keys hold: what a member could ever be sent."""
     if table.name == "claim":

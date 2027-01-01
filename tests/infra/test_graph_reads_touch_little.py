@@ -5,16 +5,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from types import SimpleNamespace as Row
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_revocations import GRAPH_RESTORE_REVOCATION
-from nora.memory.adapters.query_engine_holdings import range_rows
+from nora.memory.adapters.query_engine_find import find
+from nora.memory.adapters.query_engine_holdings import examined
 from nora.memory.adapters.query_engine_ranges import room_items
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.managed_member_access import claims_page
@@ -152,25 +155,38 @@ async def test_who_may_know_a_claim_is_asked_once_and_never_of_each(
     assert len(few) == len(many)
 
 
+@asynccontextmanager
+async def nullcontext_async() -> Any:
+    yield
+
+
 async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
     opened: list[int] = []
 
     class _Session:
-        _deadline = float("inf")
+        _deadline, _budget, _links_missed = 1e9, Row(seconds=5), 0
+        _conn = Row(begin_nested=nullcontext_async, execute=AsyncMock())
 
-        async def open_rows(self, ids: tuple[str, ...], *, projection: str) -> Any:
+        def know_tables(self, tables: Any) -> None:
+            assert not tables
+
+        async def _carried(self, links: tuple[str, ...]) -> set[str]:
+            assert not links
+            return set()
+
+        async def _open(self, ids: tuple[str, ...], projection: str) -> Any:
             assert projection == "shape"
             opened.append(len(ids))
-            return Row(status="ok", cause=None, stop=None, rows_withheld=False, values=[
-                Row(graph_id=key, unavailable=None, shown=int(key) >= hidden) for key in ids])
+            return [(Row(graph_id=key, unavailable=None, deleted_source=False,
+                         shown=int(key) >= hidden), None) for key in ids]
 
-    async def _next(after: int | None, cap: int) -> list[int]:
-        start = 0 if after is None else after + 1
-        return list(range(start, min(start + cap, 5000)))
+    async def _next(skip: int, size: int) -> list[tuple[str]]:
+        return [(str(n),) for n in range(skip, min(skip + size, 5000))]
 
     async def _page() -> Any:
         opened.clear()
-        return await range_rows(_Session(), 125, lambda row: row.shown, _next, str)  # type: ignore[arg-type]
+        return await find(_Session(), _next, 125, keep=lambda row: row.shown,  # type: ignore[arg-type]
+                          within=examined(125), projection="shape")
 
     hidden = 0
     assert (len((await _page()).values), opened) == (126, [151])
@@ -178,4 +194,5 @@ async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
     page = await _page()
     assert (page.status, len(page.values)) == ("ok", 126)
     hidden = 4000
-    assert ((await _page()).reasons, sum(opened)) == (("range_candidates",), 151 + 4 * 251)
+    assert (await _page()).reasons == ("range_candidates",)
+    assert sum(opened) <= examined(125) + 251

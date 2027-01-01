@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mappin
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
-from functools import partial
 from types import MappingProxyType
 from typing import Any, Protocol, TypeVar
 
@@ -27,9 +26,10 @@ from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
-from nora.memory.adapters.query_engine_find import find
+from nora.memory.adapters.query_engine_find import apart, find, whole
 from nora.memory.adapters.query_engine_holdings import (
     but_withheld,
+    carried,
     holding_lines,
     message_facts,
     message_media,
@@ -42,11 +42,10 @@ from nora.memory.adapters.query_engine_ranges import (
     change_askers,
     count_since,
     deeds_serving,
-    open_anchor_ids,
+    open_anchors,
     stop_ids,
     unsent_rows,
 )
-from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -314,28 +313,17 @@ class _MemberSession(SqlGraphRead):
         """The unit's open intentions and open situations the member may see, with content; with
         `room`, a room key, only those from that shared room, and `with_event`, only those that
         say when they take place."""
-        cap = self._budget.candidates
-        refs = self.searched(room)
-        try:
-            async with asyncio.timeout_at(self._deadline):
-                kinds = await open_anchor_ids(
-                    self._conn, self._unit, self._time.clock, cap + 1, refs, roomless=room is None,
-                    with_event=with_event,
-                )
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
-        self.know_tables({key: table for table, ids in zip(
-            ("intention", "claim"), kinds, strict=True) for key in ids})
         rows: list[GraphRow] = []
         stop, withheld = None, None
-        for ids in kinds:
-            opened = await self.open_rows(ids[:cap])
-            if opened.status == "unavailable" and not opened.rows_withheld:
-                return opened
-            withheld = withheld or opened.cause
+        for statement in open_anchors(
+                self, None if room is None else self.searched(room), with_event=with_event):
+            found = await find(self, statement, None, within=self._budget.candidates)
+            opened = await self.open_rows(tuple(row.graph_id for row in found.values))
+            for part in (found, opened):
+                if part.status == "unavailable" and not part.rows_withheld:
+                    return part
+                stop, withheld = stop or part.stop, withheld or part.cause
             rows.extend(opened.values)
-            if opened.stop or len(ids) > cap:
-                stop = GraphStop("range", "candidates")
         return but_withheld(tuple(rows), withheld, stop)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
@@ -522,26 +510,17 @@ class _MemberSession(SqlGraphRead):
     async def newest_media(
         self, graph_ids: tuple[str, ...], each: int,
     ) -> GraphReadResult[tuple[str, int, MessageMedia]]:
-        """As the statement of that name, in a part of its own: where it fails or is slow, the
-        rest of the read goes on."""
-        if self._closed:
-            return GraphReadResult("unavailable", cause="snapshot_closed")
-        # Postgres ends it, for a statement that is cancelled from here takes its connection along.
-        left = self._deadline - asyncio.get_running_loop().time()
-        limit = sa.text("SELECT set_config('statement_timeout', :to, true)")
         try:
-            async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
-                was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
-                await self._conn.execute(limit, {"to": str(max(1, int(left * 500)))})
-                found = await newest_media(
-                    self._conn, self._unit, graph_ids, each, self.searched(),
-                    partial(link_carries, self))
-                await self._conn.execute(limit, {"to": was})
+            async with apart(self):
+                found = await find(self, newest_media(self._unit, graph_ids), each)
+                whole(found)
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        return GraphReadResult("ok", found)
+        shown = [(one.group, one.ts, carried(one)) for group in dict.fromkeys(graph_ids)
+                 for one in [one for one in found.asked if one.group == group][:each]]
+        return found.carrying(tuple(shown))
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         """Each visible id with the id of the row it is told as: its own, or the one row it only

@@ -26,9 +26,10 @@ SPAN = Window(ago(days=30), NOW + timedelta(days=1))
 
 async def _ask(scenario, viewer: str, room: str, *, unit: str = UNIT, span: Window = SPAN) -> set:
     async with scenario.engine.connect() as conn:
-        found = await holdings.holding_candidates(
-            conn, unit, (f"signal:{room}",), False, {viewer}, span, None, 50)
-    return {key for (_, key), _ in found if key.startswith("claim:")}
+        found = await conn.execute(holdings._candidates(1, False, False), {
+            "holding_unit": unit, "viewer_ids": [viewer], "room_0": f"signal:{room}",
+            "since": span.since, "until": span.until, "taken": 50, "size": 50})
+    return {row.id for row in found if row.id.startswith("claim:")}
 
 
 async def test_one_text_answers_two_members_each_with_their_own(scenario):
@@ -64,7 +65,7 @@ async def test_a_read_of_an_earlier_time_is_not_answered_by_what_stands_now(scen
 
 
 PAGE = {"holding_unit", "viewer_ids", "room_0", "room_1", "since", "until", "after_at",
-        "after_key", "cap"}
+        "after_key", "taken", "size"}
 
 
 @pytest.mark.parametrize(("text", "left_open"), [

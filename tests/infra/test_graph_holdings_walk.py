@@ -70,9 +70,10 @@ async def test_hidden_candidates_never_push_a_visible_row_out_or_mark_the_page(d
     assert page["complete"] is True
 
 
-async def test_past_the_examined_bound_a_page_is_partial_and_names_no_hidden_row(door, scenario):
-    """The bound the PR reports: past 4 batches of hidden candidates the page says partial,
-    holds only what the viewer may see, and its cursor never names an examined row."""
+async def test_however_many_are_hidden_a_page_goes_past_them_and_says_nothing_of_them(
+    door, scenario,
+):
+    """A page that came back empty and said that there was more told how many are kept back."""
     await claim(scenario, "claim:seen-newest", at=ago(seconds=10))
     await _bulk_claims(scenario, [f"claim:mixed-{n:04}" for n in range(1100)],
                        newest=timedelta(minutes=1), mixed=True)
@@ -81,24 +82,24 @@ async def test_past_the_examined_bound_a_page_is_partial_and_names_no_hidden_row
     assert [item["id"] for item in page["items"]] == ["claim:seen-newest"]
     assert page["complete"] is True and page["next_cursor"]  # The walk goes on from here.
     following = await door.payload(limit=1, until=_iso(NOW), cursor=page["next_cursor"])
-    assert following["items"] == [] and following["complete"] is False
-    assert following["next_cursor"] is None
+    assert [item["id"] for item in following["items"]] == ["claim:seen-oldest"]
+    assert following["complete"] is True and following["next_cursor"] is None
     whole = await door.payload(limit=1000, until=_iso(NOW))
     assert [item["id"] for item in whole["items"]] == ["claim:seen-newest", "claim:seen-oldest"]
     assert whole["complete"] is True
 
 
-async def test_the_cursor_of_a_stopped_walk_brings_the_row_it_had_not_reached(door, scenario):
+async def test_a_cursor_past_many_hidden_rows_brings_the_row_behind_them(door, scenario):
     await _bulk_claims(scenario, [f"claim:early-{n:04}" for n in range(600)],
                        newest=timedelta(minutes=1), mixed=True)
     await claim(scenario, "claim:seen-first", at=ago(hours=1))
     await _bulk_claims(scenario, [f"claim:late-{n:04}" for n in range(600)],
                        newest=timedelta(hours=2), mixed=True)
     await claim(scenario, "claim:seen-last", at=ago(hours=5))
-    page = await door.payload(limit=2, until=_iso(NOW))
+    page = await door.payload(limit=1, until=_iso(NOW))
     assert [item["id"] for item in page["items"]] == ["claim:seen-first"]
     assert page["complete"] is True
-    following = await door.payload(limit=2, until=_iso(NOW), cursor=page["next_cursor"])
+    following = await door.payload(limit=1, until=_iso(NOW), cursor=page["next_cursor"])
     assert [item["id"] for item in following["items"]] == ["claim:seen-last"]
     assert following["complete"] is True and following["next_cursor"] is None
 

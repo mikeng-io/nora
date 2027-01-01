@@ -288,15 +288,15 @@ async def test_a_long_talk_hides_no_other_threads_newest_picture(world: World) -
     assert told[WALK] == pictures(await world.thread())[0]
 
 
-@pytest.mark.parametrize("fault", ["SELECT 1/0", "SELECT pg_sleep(600)"])
+@pytest.mark.parametrize("fault", ["1/0", "pg_sleep(600)"])
 async def test_a_picture_that_cannot_be_looked_up_costs_a_list_no_words(
     scenario: Any, aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch, fault: str,
 ) -> None:
     world = await World(scenario, limit=1.5).opened(aiohttp_client)
     await world.resting_on(await world.sent("d0"))
 
-    async def broken(conn: Any, *_: Any) -> Any:
-        await conn.execute(sa.text(fault))
+    def broken(*_: Any) -> Any:
+        return sa.select(sa.cast(sa.text(fault), sa.Text)).order_by(sa.text("1"))
 
     monkeypatch.setattr(query_engine_member, "newest_media", broken)
     body = await world.get(f"/v1/graph/threads?{urlencode({'unit': UNIT})}")

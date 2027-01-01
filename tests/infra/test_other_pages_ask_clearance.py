@@ -347,7 +347,8 @@ async def test_unread_circles_say_nothing_of_what_is_closed_whoever_shares(world
         claims = {"said-in-friends", *more}
         plans = {f"to-do:{key}" for key in claims}
         for found, seen in ((held, claims | plans), (threads, plans), (asked, claims)):
-            assert (found.status, {row.graph_id for row in found.values}) == (status, seen), who
+            lacks = "partial" if status == "unavailable" and found is held else status
+            assert (found.status, {row.graph_id for row in found.values}) == (lacks, seen), who
         assert await _told(world, who, CLAIM) == claims
 
 
@@ -361,7 +362,7 @@ async def test_what_is_told_of_an_acquaintance_is_unavailable_only_where_it_may_
     assert await _held(world, CARL) == {"said-in-friends"}
     await _keep(world, {"told-of-him": CASES["told-of-him"]})
     async with _page(world, CARL) as read:
-        assert (await read.holdings(SPAN, None, 150)).status == "unavailable"
+        assert (await read.holdings(SPAN, None, 150)).status == "partial"
 
 
 async def test_a_record_that_a_link_names_is_closed_by_its_id(world) -> None:

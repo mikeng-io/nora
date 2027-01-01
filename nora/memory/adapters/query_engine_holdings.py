@@ -29,14 +29,17 @@ from nora.infra.sql.graph_time_schema import (
     holding_rows,
     row_key,
     row_time,
+    shown_on_a_page,
 )
-from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.memory.adapters.query_engine_find import LARGER, SIZE, SPARE, TAKEN, find
 from nora.memory.adapters.query_engine_ranges import never_sent
+from nora.memory.adapters.query_engine_readable import readable, readable_by_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, media_reading
 from nora.memory.adapters.query_engine_told import (
+    NOTES,
     _stands,
-    note_edge_ids,
+    note_edges,
     says_something,
     told_rows,
 )
@@ -49,7 +52,6 @@ from nora.memory.domain.holdings import (
     sent_as,
 )
 from nora.memory.domain.query_engine import (
-    LINKS_UNREAD,
     GraphEdge,
     GraphReadResult,
     GraphRow,
@@ -59,13 +61,6 @@ from nora.memory.domain.query_engine import (
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_member import _MemberSession
-
-#: The first candidates examined are the page and a few to spare, since each one opened costs
-#: pages of the disk. Where too many of them are hidden, `ROUNDS` larger batches follow: a page
-#: short of its limit is partial only past this many hidden candidates.
-SPARE = 25
-MIN_BATCH = 251
-ROUNDS = 4
 
 Key = tuple[datetime, str]
 _T = TypeVar("_T")
@@ -77,11 +72,6 @@ _SINCE, _UNTIL, _AFTER_AT = (sa.bindparam(name, type_=sa.DateTime(timezone=True)
                              for name in ("since", "until", "after_at"))
 _AFTER_KEY = sa.bindparam("after_key", type_=sa.Text)
 _CAP = sa.bindparam("cap", type_=sa.Integer)
-
-
-def _rooms(table: sa.Table, refs: Sequence[Any], roomless: bool) -> list[Any]:
-    rooms: list[Any] = [table.c.origin_room == ref for ref in refs]
-    return [*rooms, table.c.origin_room.is_(None)] if roomless else rooms
 
 
 def _paths(
@@ -97,18 +87,15 @@ def _paths(
                  sa.or_(c.part == "situation", c.identities.contained_by(_VIEWER_IDS))]
     if table is MESSAGES:
         extra.append(sa.not_(never_sent(MESSAGES.c)))
-    if "build_id" in table.c:
-        # A count of a build that is no longer current is never opened.
-        extra.append(table.c.build_id == current_build_id())
     if follows:
         extra += [at <= _AFTER_AT, sa.or_(at < _AFTER_AT, key > _AFTER_KEY)]
     return [
         sa.select(key.label("id"), at.label("at"),
                   sa.literal_column(f"'{table.name}'", sa.Text).label("source"))
-        .where(table.c.unit == _UNIT, room, shown, at > _SINCE, at <= _UNTIL, *extra)
+        .where(*there, shown, at > _SINCE, at <= _UNTIL, *extra)
         # The room is one value here; naming it keeps a roomless read in key order too.
-        .order_by(table.c.origin_room, at.desc(), key).limit(_CAP)
-        for room in _rooms(table, refs, roomless)
+        .order_by(table.c.origin_room, at.desc(), key).limit(TAKEN)
+        for there in readable_by_room(table, _UNIT, refs, roomless)
     ]
 
 
@@ -127,27 +114,7 @@ def _candidates(rooms: int, roomless: bool, follows: bool) -> sa.Select[Any] | N
         return None
     union = sa.union_all(*paths).subquery()
     return sa.select(union.c.id, union.c.at, union.c.source).order_by(
-        union.c.at.desc(), union.c.id).limit(_CAP)
-
-
-async def holding_candidates(
-    conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool,
-    viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
-) -> tuple[tuple[Key, str], ...]:
-    """Up to `cap` rows a member could be sent, of every kind that says something, by (time
-    desc, id), after `after`, each with its table: one ordered read per room and table, and one
-    for roomless rows, merged."""
-    statement = _candidates(len(refs), roomless, after is not None)
-    if statement is None:
-        return ()
-    asked: dict[str, Any] = {
-        _UNIT.key: unit, _VIEWER_IDS.key: sorted(viewer_ids),
-        **{_room_key(index): ref for index, ref in enumerate(refs)},
-        "since": span.since, "until": span.until, "cap": cap,
-    }
-    if after is not None:
-        asked |= {"after_at": after[0], "after_key": after[1]}
-    return tuple(((at, key), table) for key, at, table in await conn.execute(statement, asked))
+        union.c.at.desc(), union.c.id).offset(TAKEN - SIZE).limit(SIZE)
 
 
 @functools.cache
@@ -178,7 +145,7 @@ _CARRIED = (
     MESSAGES.c.body, MESSAGES.c.graph_id.label("carrier"))
 
 
-def _carried(row: Any) -> MessageMedia:
+def carried(row: Any) -> MessageMedia:
     return MessageMedia(row.message_id, row.graph_id, row.handle, next(
         (thing.kind for thing in words_and_sent(row.body or "")[1]
          if thing.handle == row.handle), None), row.carrier or "")
@@ -193,49 +160,33 @@ async def message_media(
     found = await conn.execute(sa.select(*_CARRIED).join(
         MESSAGES, m.id == p.message_id).where(
         p.unit == unit, m.unit == unit, p.message_id.in_(native_ids), p.state == "live"))
-    return tuple(_carried(row) for row in found)
+    return tuple(carried(row) for row in found)
 
 
-async def newest_media(
-    conn: AsyncConnection, unit: str, graph_ids: tuple[str, ...], each: int,
-    rooms: tuple[str, ...], carries: Callable[[str, str | None, Any], bool],
-) -> tuple[tuple[str, int, MessageMedia], ...]:
-    """By each admitted row the newest pictures and films it is or came with, `each` at most, and
-    when each was sent; of a stretch of talk, those that a link from `rooms` `carries` to it.
-    None is admitted yet, and who may see one is not asked here."""
+def newest_media(unit: str, graph_ids: tuple[str, ...]) -> sa.Select[Any]:
+    """By each admitted row the pictures and films it is or came with, the newest first, and when
+    each was sent; of a stretch of talk, those of its messages."""
     m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
     media, sent = METADATA.tables["media_item"], m.id == p.message_id
+    none = sa.cast(sa.literal([], pg.ARRAY(sa.Text)), pg.ARRAY(sa.Text))
     # Neither a sticker nor the cover of a link takes the place of a picture. Postgres takes "= 0"
     # to keep next to nothing, and would then begin with every picture of the unit.
     sticker = sa.func.strpos(sa.func.coalesce(m.body, ""),
                              sa.literal("[sticker ") + sa.func.left(p.sha256, HANDLE_CHARS))
-    here = (p.unit == unit, m.unit == unit, p.state == "live", sticker <= 0,
-            p.role.is_distinct_from(COVER_ROLE))
     asked = sa.union_all(
-        sa.select(p.graph_id.label("asked"), p.graph_id.label("item"),
-                  sa.null().cast(sa.Text).label("line")).where(
+        sa.select(p.graph_id.label("group"), p.graph_id.label("item"), none.label("link")).where(
             p.unit == unit, p.graph_id.in_(graph_ids)),
-        sa.select(m.graph_id, p.graph_id, sa.null()).select_from(
-            media.join(MESSAGES, sent)).where(
-            *here, m.graph_id.in_(graph_ids)),
-        sa.select(e.src_id, p.graph_id, e.id).select_from(
+        sa.select(m.graph_id, p.graph_id, none).select_from(media.join(MESSAGES, sent)).where(
+            p.unit == unit, m.unit == unit, m.graph_id.in_(graph_ids)),
+        sa.select(e.src_id, p.graph_id, pg.array([e.id])).select_from(
             EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
-            *here, e.unit == unit, e.type == "cites", e.state == "live",
-            e.src_id.in_(graph_ids), sa.or_(e.origin_room.is_(None), e.origin_room.in_(rooms))),
+            p.unit == unit, m.unit == unit, e.unit == unit, e.type == "cites", e.state == "live",
+            e.src_id.in_(graph_ids)),
     ).subquery("asked")
-    place = sa.func.row_number().over(
-        partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")
-    ranked = sa.select(asked.c.asked, asked.c.line, m.ts, place, *_CARRIED).select_from(
+    return sa.select(asked.c.item, asked.c.group, asked.c.link, m.ts, *_CARRIED).select_from(
         asked.join(media, p.graph_id == asked.c.item).join(MESSAGES, sent)).where(
-        *here).subquery("ranked")
-    found = await conn.execute(sa.select(ranked, e.origin_room, e.lineage).outerjoin(
-        EDGE, sa.and_(e.unit == unit, e.id == ranked.c.line)).where(
-        # Asked of the few that are left, for it is asked of each line by itself.
-        ranked.c.place <= each, sa.or_(ranked.c.line.is_(None), ~sa.func.nora_graph_revoked(
-            unit, ranked.c.line, "edge", ranked.c.line))).order_by(
-        ranked.c.asked, ranked.c.place))
-    return tuple((row.asked, row.ts, _carried(row)) for row in found
-                 if row.line is None or carries(row.line, row.origin_room, row.lineage))
+        p.unit == unit, m.unit == unit, p.state == "live", sticker <= 0,
+        p.role.is_distinct_from(COVER_ROLE)).order_by(m.ts.desc(), p.graph_id)
 
 
 async def media_shown(
@@ -263,28 +214,19 @@ async def media_shown(
     return shown
 
 
-async def open_holding_ids(
-    conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool, clock: datetime,
-    after: str | None, cap: int,
-) -> tuple[str, ...]:
-    """Up to `cap` open intentions and open situations a member could be sent, by id, however
-    old: what is still open is few, and each kind is read from its own index of open rows."""
-    if not refs and not roomless:
-        return ()
+def _open_holdings(session: _MemberSession, after: str | None) -> sa.CompoundSelect[Any]:
+    """The open intentions and open situations a page shows, by id, however old."""
     i, c = INTENTION.c, CLAIM.c
-    shown = ("external", "location")
-    later = (lambda column: column > after) if after is not None else (lambda column: sa.true())
-    intentions = sa.select(i.id).where(
-        i.unit == unit, i.state == "open", i.exposure.in_(shown), sa.or_(*_rooms(
-            INTENTION, refs, roomless)), later(i.id),
-    ).order_by(i.id).limit(cap)
-    situations = sa.select(c.id).where(
-        c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        c.valid_to.is_(None) | (c.valid_to > clock), sa.or_(*_rooms(CLAIM, refs, roomless)),
-        later(c.id),
-    ).order_by(c.id).limit(cap)
-    union = sa.union_all(intentions, situations).subquery()
-    return tuple(await conn.scalars(sa.select(union.c.id).order_by(union.c.id).limit(cap)))
+    unit, clearance = session.unit, session.scope.clearance
+    return sa.union_all(
+        sa.select(i.id.label("id")).where(
+            *readable(INTENTION, unit, clearance), i.state == "open",
+            shown_on_a_page(INTENTION), i.id > (after or "")),
+        sa.select(c.id).where(
+            *readable(CLAIM, unit, clearance), c.part == "situation", c.state == "live",
+            shown_on_a_page(CLAIM), c.id > (after or ""),
+            c.valid_to.is_(None) | (c.valid_to > session._time.clock)),
+    ).order_by("id")
 
 
 @functools.cache
@@ -316,51 +258,6 @@ async def outbound_edge_ids(
     return tuple((src, key) for src, key in await conn.execute(_leaving(), asked))
 
 
-async def range_rows(
-    session: _MemberSession, limit: int, keep: Callable[[GraphRow], bool],
-    next_batch: Callable[[Any, int], Any], last: Callable[[Any], Any],
-) -> GraphReadResult[GraphRow]:
-    """Admit batches of candidates in their order until `limit + 1` rows are kept, the
-    candidates run out, or the page's rounds are spent (its stop). A row it would keep but for its
-    withheld content is left out, and the answer names that cause (`rows_withheld`)."""
-    larger, after = max(limit + 1, MIN_BATCH), None
-    kept: list[GraphRow] = []
-    withheld: str | None = None
-    on_page: str | None = None
-    for batch in (min(limit + 1 + SPARE, larger), *(larger,) * ROUNDS):
-        try:
-            async with asyncio.timeout_at(session._deadline):
-                found = await next_batch(after, batch)
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
-        if not found:
-            return but_withheld(tuple(kept), withheld)
-        opened = await session.open_rows(
-            tuple(last(key) for key in found), projection="shape")
-        if opened.stop or (opened.cause and not opened.rows_withheld):
-            return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
-        if opened.cause == LINKS_UNREAD:
-            withheld = withheld or opened.cause  # Which rows is not told: each reads as absent.
-        rows = {row.graph_id: row for row in opened.values}
-        for key in found:
-            row = rows.get(last(key))
-            if row is None or not keep(row):
-                continue
-            if row.unavailable is not None:
-                withheld = withheld or row.unavailable
-                continue
-            kept.append(row)
-            if len(kept) == limit:
-                on_page = withheld
-            if len(kept) > limit:
-                # One left out past the page's last row is the next page's to name.
-                return but_withheld(tuple(kept), on_page)
-        if len(found) < batch:
-            return but_withheld(tuple(kept), withheld)
-        after = found[-1]
-    return but_withheld(tuple(kept), withheld, GraphStop("range", "candidates"))
-
-
 def but_withheld(
     values: tuple[_T, ...], cause: str | None, stop: GraphStop | None = None,
 ) -> GraphReadResult[_T]:
@@ -368,35 +265,38 @@ def but_withheld(
     return GraphReadResult("unavailable" if cause else "ok", values, stop, cause)
 
 
+def examined(limit: int) -> int:
+    """How many candidates a page looks at before it says that it is short."""
+    return limit + SPARE + 4 * max(limit + 1, LARGER)
+
+
 async def window_rows(
     session: _MemberSession, span: Window, after: Key | None, limit: int,
     keep: Callable[[GraphRow], bool],
 ) -> GraphReadResult[GraphRow]:
-    scope = session.scope
-    refs = session.searched()
+    scope, refs = session.scope, session.searched()
+    asked: dict[str, Any] = {
+        _UNIT.key: scope.unit, _VIEWER_IDS.key: sorted(scope.viewer_ids),
+        **{_room_key(index): ref for index, ref in enumerate(refs)},
+        "since": span.since, "until": span.until}
 
-    async def batch(examined: Key | None, cap: int) -> tuple[Key, ...]:
-        found = await holding_candidates(
-            session._conn, scope.unit, refs, bool(refs), scope.viewer_ids, span,
-            examined or after, cap)
-        session.know_tables({key[1]: table for key, table in found})
-        return tuple(key for key, _ in found)
+    statement = _candidates(len(refs), bool(refs), after is not None)
+    if after is not None:
+        asked |= {"after_at": after[0], "after_key": after[1]}
 
-    return await range_rows(session, limit, keep, batch, lambda key: key[1])
+    async def newest(skip: int, size: int) -> Sequence[Any]:
+        # Its text is written once, so how many it gives is bound like everything else.
+        return () if statement is None else (await session._conn.execute(
+            statement, asked | {TAKEN.key: skip + size, SIZE.key: size})).all()
+
+    return await find(session, newest, limit, keep=keep, within=examined(limit), projection="shape")
 
 
 async def open_rows_range(
     session: _MemberSession, after: str | None, limit: int, keep: Callable[[GraphRow], bool],
 ) -> GraphReadResult[GraphRow]:
-    scope = session.scope
-    refs = session.searched()
-
-    async def batch(examined: str | None, cap: int) -> tuple[str, ...]:
-        return await open_holding_ids(
-            session._conn, scope.unit, refs, bool(refs), session._time.clock,
-            examined or after, cap)
-
-    return await range_rows(session, limit, keep, batch, lambda key: key)
+    return await find(session, _open_holdings(session, after), limit, keep=keep,
+                      within=examined(limit), projection="shape")
 
 
 async def holding_lines(
@@ -476,22 +376,9 @@ async def note_ids(
 ) -> GraphReadResult[tuple[str, str]]:
     """The live claims that rest on or cite each of `targets`, newest first: (target, claim),
     where the member may see the line and both its ends."""
-    if session._closed:
-        return GraphReadResult("unavailable", cause="snapshot_closed")
-    if not targets:
-        return GraphReadResult("ok")
-    try:
-        async with asyncio.timeout_at(session._deadline):
-            ids = await note_edge_ids(session._conn, session.unit, targets)
-            admitted, _ = await session._admit_with_endpoints(ids)
-    except GraphReadError as exc:
-        return GraphReadResult("unavailable", cause=str(exc))
-    except (sa.exc.SQLAlchemyError, TimeoutError):
-        return GraphReadResult("unavailable", cause="statement_failed")
-    rows = session._structural_rows(admitted)
-    return GraphReadResult("ok", tuple(
-        (edge.target, edge.source) for key in ids
-        if key in rows and (edge := rows[key].edge) is not None))
+    found = await find(session, note_edges(session.unit, targets), NOTES)
+    return found.carrying(tuple((row.edge.target, row.edge.source) for target in targets
+                                for row in found.of(target, NOTES) if row.edge is not None))
 
 
 async def _admitted_lines(

@@ -34,7 +34,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
-from nora.infra.sql.graph_time_schema import row_time
+from nora.infra.sql.graph_time_schema import row_time, shown_on_a_page
 from nora.infra.sql.schema import (
     MESSAGES,
     METADATA,
@@ -213,6 +213,31 @@ def listed(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
         sa.exists().where(tied.c.id == claim.id))))
 
 
+def open_anchors(
+    read: "SqlGraphRead", room: tuple[str, ...] | None, *, with_event: bool,
+) -> tuple[sa.Select[Any], sa.Select[Any]]:
+    """The open intentions and the matters not closed now that a page shows, all or those of the
+    one `room` by each of its names; `with_event`: only those with a time. What keeps a matter may
+    be hidden from the readers, so who shows one asks again."""
+    at = read._time.clock
+    i, c, tied = INTENTION.c, CLAIM.c, ties(read.unit, at)
+
+    def here(table: sa.Table) -> tuple[sa.ColumnElement[bool], ...]:
+        return (*readable(table, read.unit, read._clearance), shown_on_a_page(table),
+                *(() if room is None else (of_rooms(table, room),)))
+
+    intentions = sa.select(i.id).where(*here(INTENTION), i.state == "open").order_by(i.id)
+    situations = sa.select(c.id).where(
+        *here(CLAIM), c.part == "situation", c.state == "live",
+        matter_at(c, at, tied), listed(c, at, tied)).order_by(c.id)
+    if with_event:
+        intentions = intentions.where(i.event.is_not(None))
+        situations = situations.where(sa.or_(
+            sa.and_(c.sort == PLAN, c.valid_from.is_not(None)),
+            sa.and_(c.sort.in_(MATTERS), c.due.is_not(None))))
+    return intentions, situations
+
+
 def room_items(
     unit: str, refs: tuple[str, ...], since: datetime, until: datetime,
 ) -> sa.Select[Any]:
@@ -261,34 +286,6 @@ async def count_since(
         sum(at > start for at in times) for start in since))
     return GraphReadResult(
         "ok", totals, GraphStop("range", "candidates") if None in totals else None)
-
-
-async def open_anchor_ids(
-    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
-    roomless: bool = True, with_event: bool = False,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Ids of a unit's open intentions and matters not closed at `at`, from `rooms` or `roomless`,
-    never internal; `with_event`: only those with a time. What keeps a matter may be hidden from
-    the member, so who reads them asks again."""
-    i, c, tied = INTENTION.c, CLAIM.c, ties(unit, at)
-    no_room = sa.true() if roomless else sa.false()
-    shown = ("external", "location")
-    intentions = sa.select(i.id).where(
-        i.unit == unit, i.state == "open", i.exposure.in_(shown),
-        (no_room & i.origin_room.is_(None)) | i.origin_room.in_(rooms),
-    ).order_by(i.id)
-    situations = sa.select(c.id).where(
-        c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        matter_at(c, at, tied), listed(c, at, tied),
-        (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
-    ).order_by(c.id)
-    if with_event:
-        intentions = intentions.where(i.event.is_not(None))
-        situations = situations.where(sa.or_(
-            sa.and_(c.sort == PLAN, c.valid_from.is_not(None)),
-            sa.and_(c.sort.in_(MATTERS), c.due.is_not(None))))
-    return (tuple(await conn.scalars(intentions.limit(cap))),
-            tuple(await conn.scalars(situations.limit(cap))))
 
 
 @lru_cache(maxsize=16)

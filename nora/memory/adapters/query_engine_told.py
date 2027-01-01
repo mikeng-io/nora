@@ -190,18 +190,12 @@ async def told_rows(
     return {key: row for key, row in told.items() if row.graph_id not in silent}
 
 
-async def note_edge_ids(
-    conn: AsyncConnection, unit: str, targets: tuple[str, ...],
-) -> tuple[str, ...]:
-    """The lines from the newest live claims that rest on or cite each of `targets`, newest
-    first, a few for each."""
-    keys = sa.values(sa.column("dst", sa.Text), name="noted").data([(key,) for key in targets])
+def note_edges(unit: str, targets: tuple[str, ...]) -> sa.Select[Any]:
+    """The lines from the live claims that rest on or cite each of `targets`, newest first."""
     e, c = EDGE.c, CLAIM.c
-    leading = sa.select(e.id, c.asserted_at).select_from(EDGE.join(
+    return sa.select(e.id, e.dst_id.label("group")).select_from(EDGE.join(
         CLAIM, sa.and_(c.unit == e.unit, c.id == e.src_id),
     )).where(
-        e.unit == unit, e.dst_id == keys.c.dst, e.type.in_(("cites", "rests_on")),
+        e.unit == unit, e.dst_id.in_(targets), e.type.in_(("cites", "rests_on")),
         e.state == "live", c.state == "live",
-    ).order_by(c.asserted_at.desc(), e.id).limit(NOTES).correlate(keys).lateral()
-    return tuple(await conn.scalars(sa.select(leading.c.id).select_from(
-        keys.join(leading, sa.true())).order_by(leading.c.asserted_at.desc(), leading.c.id)))
+    ).order_by(c.asserted_at.desc(), e.id)

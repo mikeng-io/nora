@@ -178,7 +178,7 @@ ENGINE_SQL_OWNERS = (
             "standing_candidates",
             "settled_candidates",
             "deed_candidates",
-            "open_anchor_ids",
+            "open_anchors",
             # What hangs under an open matter, by every version of it, and whether one goes on:
             # a wide filter, judged again over the rows the reader may see.
             "ties",
@@ -213,7 +213,7 @@ ENGINE_SQL_OWNERS = (
     # admitted rows only whose each message is, that it stands, which pictures it carried and what
     # they show, and of which all they came from still stands, so that the others are told less.
     | {("nora.memory.adapters.query_engine_holdings", name)
-       for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
+       for name in ("window_rows.newest", "_candidates", "_paths", "_open_holdings",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
     # The one loop runs the statements its readers give it, and writes none.
@@ -224,7 +224,7 @@ ENGINE_SQL_OWNERS = (
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)
        for name in ("_stands", "_newest", "_worded", "_picture", "says_something",
-                    "_alone", "_held_alone", "_saying_nothing", "_silent", "note_edge_ids")}
+                    "_alone", "_held_alone", "_saying_nothing", "_silent", "note_edges")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
     # whose it is and when, and shows nothing by itself. No row goes to a model.
