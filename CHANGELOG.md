@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.130](https://github.com/mikeng-io/nora/compare/v8.0.129...v8.0.130) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump the base-images group across 7 directories with 1 update ([a8e36cd](https://github.com/mikeng-io/nora/commit/a8e36cd350fc95e720fe5fa48851d469a7d1a240))
+
 ## [8.0.129](https://github.com/mikeng-io/nora/compare/v8.0.128...v8.0.129) (2027-01-01)
 
 
