@@ -582,6 +582,9 @@ services:
       URLS_LOGIN: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/login
       URLS_CONSENT: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/consent
       URLS_ERROR: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/error
+      URLS_DEVICE_VERIFICATION: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/code
+      URLS_DEVICE_SUCCESS: https://${NORA_PORTAL_HOST:-nora.example}/sign-in/issuer/approved
+      WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL: https://${NORA_PORTAL_HOST:-nora.example}/oauth2/register
     configs: [{source: ory-hydra, target: /etc/hydra/hydra.yaml}]
     command: ["serve", "all", "-c", "/etc/hydra/hydra.yaml"]
     healthcheck:
@@ -1100,14 +1103,26 @@ configs:
         login: /sign-in/issuer/login
         consent: /sign-in/issuer/consent
         error: /sign-in/issuer/error
-      # An app is told a number made for it instead of the person's id. Nobody registers a client
-      # but the operator: dynamic registration stays off, which is Hydra's default.
+        device:
+          verification: /sign-in/issuer/code
+          success: /sign-in/issuer/approved
+      # Clients register themselves: a registration grants nothing until a person approves it in the
+      # browser. An app is told a number made for it instead of the person's id.
       oidc:
+        dynamic_client_registration:
+          enabled: true
+          default_scope:
+            - offline_access
         subject_identifiers:
           supported_types:
             - public
             - pairwise
-      # An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.
+      # A stranger's registration may name addresses for the issuer to fetch: none on a private network,
+      # where Nora, the database and the issuer's own admin port are.
+      clients:
+        http:
+          disallow_private_ip_ranges: true
+      # A client that keeps no secret proves by PKCE that a code is its own; Nora checks it too.
       oauth2:
         pkce:
           enforced_for_public_clients: true

@@ -270,7 +270,10 @@ def _environment(agent: Agent, name: str, given: dict[str, Any]) -> dict[str, An
     if name == "hydra":
         page = f"{agent.address}/sign-in/issuer/"
         made.update(URLS_SELF_ISSUER=agent.address, URLS_LOGIN=page + "login",
-                    URLS_CONSENT=page + "consent", URLS_ERROR=page + "error")
+                    URLS_CONSENT=page + "consent", URLS_ERROR=page + "error",
+                    URLS_DEVICE_VERIFICATION=page + "code", URLS_DEVICE_SUCCESS=page + "approved",
+                    WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL=(
+                        f"{agent.address}/oauth2/register"))
     # Read by OpenTelemetry in every language: each line, span and count says whose it is.
     made["OTEL_RESOURCE_ATTRIBUTES"] = f"service.namespace={agent.name}"
     return made

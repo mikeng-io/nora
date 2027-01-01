@@ -1842,8 +1842,8 @@ x-nora-issuer:
         SECRETS_SYSTEM: ${ORY_HYDRA_SECRET_SYSTEM:-}
         SECRETS_COOKIE: ${ORY_HYDRA_SECRET_COOKIE:-}
         OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT: ${ORY_HYDRA_PAIRWISE_SALT:-}
-        # The wrapper writes the issuer's URL here, from the host's config.toml, and URLS_LOGIN,
-        # URLS_CONSENT and URLS_ERROR beside it: the portal's pages by their whole address.
+        # The wrapper writes the issuer's URL here, from the host's config.toml, and beside it where
+        # clients register and the portal's pages, by their whole address.
         URLS_SELF_ISSUER: ""
       configs:
         - source: ory-hydra
@@ -1917,14 +1917,26 @@ x-nora-issuer:
           login: /sign-in/issuer/login
           consent: /sign-in/issuer/consent
           error: /sign-in/issuer/error
-        # An app is told a number made for it instead of the person's id. Nobody registers a client
-        # but the operator: dynamic registration stays off, which is Hydra's default.
+          device:
+            verification: /sign-in/issuer/code
+            success: /sign-in/issuer/approved
+        # Clients register themselves: a registration grants nothing until a person approves it in the
+        # browser. An app is told a number made for it instead of the person's id.
         oidc:
+          dynamic_client_registration:
+            enabled: true
+            default_scope:
+              - offline_access
           subject_identifiers:
             supported_types:
               - public
               - pairwise
-        # An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.
+        # A stranger's registration may name addresses for the issuer to fetch: none on a private network,
+        # where Nora, the database and the issuer's own admin port are.
+        clients:
+          http:
+            disallow_private_ip_ranges: true
+        # A client that keeps no secret proves by PKCE that a code is its own; Nora checks it too.
         oauth2:
           pkce:
             enforced_for_public_clients: true

@@ -210,10 +210,13 @@ class Issuer(NamedTuple):
     host: str | None = None
 
     def environment(self) -> dict[str, str]:
-        """What Hydra is told: its own address, and the portal's pages it sends people to."""
+        """What Hydra is told: its address, the portal's pages and where clients register."""
         page = f'{self.portal}/sign-in/issuer/'
         return {'URLS_SELF_ISSUER': self.url, 'URLS_LOGIN': page + 'login',
-                'URLS_CONSENT': page + 'consent', 'URLS_ERROR': page + 'error'}
+                'URLS_CONSENT': page + 'consent', 'URLS_ERROR': page + 'error',
+                'URLS_DEVICE_VERIFICATION': page + 'code', 'URLS_DEVICE_SUCCESS': page + 'approved',
+                'WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL':
+                    self.url.removesuffix('/') + '/oauth2/register'}
 
     def routes(self) -> list[str]:
         """What the file server is told: which way to the issuer, and for which host."""

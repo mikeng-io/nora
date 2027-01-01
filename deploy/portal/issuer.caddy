@@ -1,14 +1,70 @@
 # The issuer's public side, on the portal's own origin or, through issuer-host.caddy, on its own: what
-# an app's sign-in uses and its question whether somebody is still in, and nothing else of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
-@issuer path /oauth2/auth /oauth2/token /.well-known/openid-configuration /.well-known/jwks.json
-handle @issuer {
-	# Caddy compares an address with its escapes undone and the issuer reads it as it was sent, so an
-	# escape could pass for one of these here and be another there. None of them needs any.
-	@escaped vars_regexp {http.request.orig_uri} ^[^?]*%
-	respond @escaped 404
+# the sign-in of an app, of the command line and of an MCP client uses, and nothing else of it. Each
+# address is open only for how those ask for it, and the rest is closed below.
+
+# Where a browser comes. A person's session is for the door alone; the issuer asks Nora who is signed in.
+@issuer_browser {
+	path /oauth2/auth
+	method GET POST
+}
+handle @issuer_browser {
+	import as_written
 	import afresh
-	# A person's session is for the door alone; the issuer asks Nora who is signed in.
 	request_header Cookie "__Host-nora_session=[^;]*" ""
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy portal-issuer:4444
+}
+@issuer_code {
+	path /oauth2/device/verify
+	method GET
+}
+handle @issuer_code {
+	import as_written
+	import afresh
+	request_header Cookie "__Host-nora_session=[^;]*" ""
+	reverse_proxy portal-issuer:4444
+}
+# What a client reads before it signs in. No client of these has a cookie for the issuer.
+@issuer_says {
+	path /.well-known/openid-configuration /.well-known/oauth-authorization-server /.well-known/jwks.json
+	method GET HEAD
+}
+handle @issuer_says {
+	import as_written
+	import afresh
+	request_header -Cookie
+	reverse_proxy portal-issuer:4444
+}
+# What a client sends: its registration, which anybody may make, a code to show, and a code to exchange.
+@issuer_told {
+	path /oauth2/register /oauth2/device/auth /oauth2/token
+	method POST
+}
+handle @issuer_told {
+	import as_written
+	import afresh
+	request_header -Cookie
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy portal-issuer:4444
+}
+# A client ends its own registration, by the token it was given for it. It may not change it: a client that
+# a person has approved could give itself more, and tokens that live for years. Only a header may carry the
+# token, and the address is exactly one id: the issuer would take the token from behind a `?` too.
+@issuer_registered {
+	vars_regexp {http.request.orig_uri} ^/oauth2/register/[0-9A-Za-z-]+$
+	method DELETE
+	header_regexp Authorization (?i)^bearer\x20[^\s]+$
+}
+handle @issuer_registered {
+	import afresh
+	request_header -Cookie
+	request_body {
+		max_size 64KB
+	}
 	reverse_proxy portal-issuer:4444
 }
 # An app asks with the token of a sign-in. Only a header may carry it: an address is written down on the
@@ -19,8 +75,7 @@ handle @issuer {
 	header_regexp Authorization (?i)^bearer\x20[^\s]+$
 }
 handle @still_in {
-	@written_oddly vars_regexp {http.request.orig_uri} ^[^?]*%
-	respond @written_oddly 404
+	import as_written
 	import afresh
 	request_header -Cookie
 	rewrite * /userinfo?
@@ -45,7 +100,7 @@ handle @still_in {
 		}
 	}
 }
-@closed path /oauth2 /oauth2/* /userinfo /userinfo/*
+@closed path /oauth2 /oauth2/* /userinfo /userinfo/* /.well-known/openid-configuration /.well-known/oauth-authorization-server /.well-known/jwks.json
 handle @closed {
 	respond 404
 }

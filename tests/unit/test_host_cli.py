@@ -30,6 +30,7 @@ from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.web.v1.door import validate_portal_origin
 from nora.web.v1.services import Services
+from scripts.komodo_deploy import Issuer
 from tests.unit.test_installed_ory import DOCKER_CLI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -240,7 +241,7 @@ def test_a_passkey_and_the_issuer_belong_to_the_address_that_was_given(
         changed = json.loads(instance.override.read_text().partition("\n")[2])["services"]
         assert json.loads(changed["kratos"]["environment"][
             "SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_ORIGINS"]) == [here]
-        assert changed["hydra"]["environment"]["URLS_SELF_ISSUER"] == here
+        assert changed["hydra"]["environment"] == Issuer(here, here).environment()
         assert ("--dev" in changed["hydra"].get("command", ())) is here.startswith("http://")
 
 

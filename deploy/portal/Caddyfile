@@ -40,6 +40,13 @@
 	request_header -Cf-Connecting-*
 }
 
+# Caddy compares an address with its escapes, double slashes and dots undone, and the issuer reads it as
+# it was sent, so one could pass for an open address here and be another there. None of them needs any.
+(as_written) {
+	@written_oddly vars_regexp {http.request.orig_uri} ^[^?]*(%|//|/\.\.?(/|\?|$))
+	respond @written_oddly 404
+}
+
 http://:8080 {
 	# The way to the issuer, where the release's wrapper names its file. Otherwise there is none.
 	import {$NORA_ISSUER_ROUTES:/etc/caddy/none/*.caddy}

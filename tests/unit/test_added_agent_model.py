@@ -29,6 +29,7 @@ from scripts.instance.record import (
     check_name,
     write_private,
 )
+from scripts.komodo_deploy import Issuer
 from tests.unit.earlier_release import give_keto
 from tests.unit.test_installed_ory import DOCKER_CLI
 
@@ -162,6 +163,12 @@ def test_a_listener_that_asks_for_nothing_binds_to_its_own_network_alone(release
         assert made[name]["environment"]["SERVE_ADMIN_HOST"] == alias
         assert made[name]["networks"][network] == {"aliases": [alias]}
         assert f"{alias}:{port}" in json.dumps(made[name]["healthcheck"])
+
+
+def test_its_issuer_is_told_the_same_addresses_as_the_first_agents(release, home):
+    made = _render(release, agent := _agent(home))["services"]["hydra"]["environment"]
+    assert {name: value for name, value in made.items() if name.startswith((
+        "URLS_", "WEBFINGER_"))} == Issuer(agent.address, agent.address).environment()
 
 
 def test_an_agent_on_this_machine_alone_has_no_issuer(release, home):

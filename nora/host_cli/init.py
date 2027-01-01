@@ -306,7 +306,9 @@ def _write_override(instance: Instance, choice: Choice) -> None:
     page = f"{origin.text}/sign-in/issuer"
     hydra: dict[str, object] = {"environment": {
         "URLS_SELF_ISSUER": origin.text, "URLS_LOGIN": f"{page}/login",
-        "URLS_CONSENT": f"{page}/consent", "URLS_ERROR": f"{page}/error"}}
+        "URLS_CONSENT": f"{page}/consent", "URLS_ERROR": f"{page}/error",
+        "URLS_DEVICE_VERIFICATION": f"{page}/code", "URLS_DEVICE_SUCCESS": f"{page}/approved",
+        "WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL": f"{origin.text}/oauth2/register"}}
     if origin.scheme == "http":  # which it takes in this mode alone
         hydra["command"] = ["serve", "all", "--dev", "-c", "/etc/hydra/hydra.yaml"]
     model = {"services": {

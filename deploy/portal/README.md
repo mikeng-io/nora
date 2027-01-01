@@ -53,28 +53,43 @@ Without a door there, the pages open and `/v1/` answers 502.
 
 Where the [issuer](../../docs/operations/ory.md#the-issuer) is installed, the release adds a fourth service,
 `portal-issuer`, and gives the file server [the way to it](issuer.caddy). Without it nothing here knows of
-one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin or on
+one. It passes on what the sign-in of an [app](../../docs/design/api/callers.md#apps), of the command line and of
+an [MCP client](../../docs/design/api/callers.md#client-sign-in) uses, on the portal's own origin or on
 [a host of the issuer's own](issuer-host.caddy):
 
-| address | is |
-|---|---|
-| `/oauth2/auth` | where an app sends the browser |
-| `/oauth2/token` | where an app's server exchanges its code |
-| `/.well-known/openid-configuration`, `/.well-known/jwks.json` | how an app finds the others, and the issuer's keys |
-| `/userinfo` | where an app's server asks whether somebody is still in |
+| address | asked by | is |
+|---|---|---|
+| `/oauth2/auth` | a browser, `GET` or `POST` | where an app or an MCP client sends the person |
+| `/oauth2/device/verify` | a browser, `GET` | the address `nora login` shows, which leads to the page that takes its code |
+| `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server`, `/.well-known/jwks.json` | `GET` or `HEAD` | how it finds the others, and the issuer's keys |
+| `/oauth2/register` | `POST` | where a client registers itself |
+| `/oauth2/register/<id>` | `DELETE` with a bearer token | where a client ends its own registration, as `nora logout` and `nora mcp logout` do |
+| `/oauth2/device/auth` | `POST` | where the command line gets the code it shows |
+| `/oauth2/token` | `POST` | where a client exchanges its code, and renews its token |
+| `/userinfo` | `GET` or `POST` with a bearer token | where an app's server asks whether somebody is still in |
 
-- **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
-  out.
+- **Everything else under `/oauth2/` is a 404**, and so is one of these asked for in another way: revoking,
+  logging out and the issuer's own fallback pages among them. `/.well-known/oauth-protected-resource` is the
+  door's.
+- **Anybody may register a client**, and it can do nothing until a person approves it in the browser. How often
+  somebody registers is for what stands in front to limit.
+- **Nobody may read or change a registration from outside.** The issuer would let a client that a person has
+  approved give itself more, and tokens that live for years.
+- **What is sent to `/oauth2/auth`, `/oauth2/token`, `/oauth2/device/auth`, `/oauth2/register` and below it is
+  at most 64 KB**, and a 413 above that.
+- **A registration takes its token in the `Authorization` header alone.** Without one, with anything behind a
+  `?` or with more than one id behind it, the address is a 404.
 - **`/userinfo` takes a token in the `Authorization` header alone,** by GET or POST. It is a 404 without
   one; cookies and what stands behind a `?` stay here. The issuer refuses everybody alike while it
   cannot read its database, so a refusal is passed on only when it says that it is ready, and is a
   503 otherwise.
-- **With a host of its own,** that host gives these five and a 404 for all else, `/v1/` and every page
-  included. Every other host has the app, and a 404 for the five. The file server goes by the `Host` it is
+- **With a host of its own,** that host gives these and a 404 for all else, `/v1/` and every page
+  included. Every other host has the app, and a 404 for them. The file server goes by the `Host` it is
   asked with and by no forwarded one, so what stands in front must pass that on.
-- **None of the five may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
-  and as it was sent, another address of the issuer's.
-- **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
+- **None of them may be written with a `%`, a double slash or dots as a folder.** Such an address is a 404:
+  undone, it may name one of them, and as it was sent, another address of the issuer's.
+- **The issuer never sees Nora's session.** It is taken out of the cookies where a browser comes, and
+  everywhere else no cookie goes along.
 - **The file server reaches no admin port.** Hydra has its public and its admin side in one container, so a
   relay stands between, on both networks, and forwards the public port alone. It holds at most 100
   connections.
@@ -128,4 +143,6 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
   tunnel may reach the port.
 
 `tests/infra/test_portal_files_server.py` starts the containers and holds all of this but the policy's
-fit to the pages. `tests/unit/test_portal_in_release.py` holds what a release adds and removes.
+fit to the pages, with `tests/infra/test_portal_issuer_route.py` for the way to the issuer.
+`tests/integration/test_sign_in_through_the_portal_ory.py` signs the command line and an MCP client in and out
+through it at a real Hydra. `tests/unit/test_portal_in_release.py` holds what a release adds and removes.

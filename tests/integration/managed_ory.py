@@ -232,17 +232,20 @@ class _Hydra:
 
 
 @contextmanager
-def hydra_service(told: Mapping[str, str] | None = None) -> Iterator[_Hydra]:
-    """Hydra with the committed development config. Its issuer must be the URL a client reaches,
-    so the public port is chosen before it starts. `told` is what a release tells it of its own
-    address and the portal's, where a test plays both hosts."""
+def hydra_service(
+    told: Mapping[str, str] | None = None, config_dir: Path | None = None,
+) -> Iterator[_Hydra]:
+    """Hydra, on the development config or another in `config_dir`. Its issuer must be the URL a
+    client reaches, so the public port is chosen before it starts. `told` is what a release tells
+    it of its own address and the portal's, where a test plays both hosts."""
     public_port = lease_port()
     public_url = f"http://127.0.0.1:{public_port}"
     environment = {
         "URLS_SELF_ISSUER": public_url,
         "WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL": f"{public_url}/oauth2/register",
         **(told or {})}
-    with _started(_HYDRA, environment=environment, ports={4444: public_port}) as hydra:
+    with _started(_HYDRA, config_dir, environment=environment,
+                  ports={4444: public_port}) as hydra:
         _wait_ready(hydra)
         yield _Hydra(admin_url=hydra.url(4445), public_url=public_url, container=hydra.container)
 

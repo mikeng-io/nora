@@ -618,8 +618,8 @@ any more, so turning notifications off and on, or a long stop, rings nobody for 
 ### Client sign-ins
 
 They are off until the [issuer](ory.md#the-issuer), Ory Hydra, is installed. The installed one
-serves [apps](#apps) alone so far: it lets no client register itself, and the portal has no page yet
-where a person approves one. A door with them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
+lets the command line and MCP clients register themselves, and a person approves each on a page of the
+portal. A door with them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
 as unavailable and names no issuer.
 
 They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
@@ -635,9 +635,10 @@ again once Hydra is back.
   issued before, and they stay in the list until they are ended.
 - Hydra's `urls.self.issuer` is `issuer_url`. Its `urls.login`, `urls.consent`,
   `urls.device.verification` and `urls.device.success` are the portal's pages
-  `/sign-in/issuer/login`, `consent`, `code` and `approved`, as in
-  `deploy/ory/hydra/hydra.dev.yaml`, and its admin address is reached by Nora and the door
-  only.
+  `/sign-in/issuer/login`, `consent`, `code` and `approved`, and its
+  `webfinger.oidc_discovery.client_registration_url` is `/oauth2/register` at `issuer_url`, as in
+  `deploy/ory/hydra/hydra.dev.yaml`. An installation is told them by itself. Its admin address is
+  reached by Nora and the door only.
 - An access token lives an hour, Hydra's default. The door refuses one that lives longer.
 - The door answers `GET /.well-known/oauth-protected-resource`, by which a client given only
   `url` finds the issuer. The proxy in front must let that path through to the door.
