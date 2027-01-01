@@ -24,7 +24,7 @@ portal's pages, which post each hand-off to Nora's public door. Its system
 secret is a published development value. Hydra's image runs as `nonroot`
 (65532), so its data service hands the volume to that user. The
 [installed one](../../docs/operations/ory.md#the-issuer) takes registrations and device codes
-too, and fetches nothing from a private network.
+too, and never fetches from a private address.
 
 ```bash
 docker compose -f deploy/ory/compose.yaml up -d --wait   # migrate, then serve

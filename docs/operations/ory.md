@@ -124,8 +124,9 @@ port can answer for anybody, and so can whoever reaches Kratos's, so neither is 
 It keeps to the `hydra` role and database.
 
 **The command line and MCP clients register themselves** at it, which is how `nora login` and
-`nora mcp login` begin. A registration grants nothing until a person approves it in the browser. One that
-names an address on a private network, for the issuer to fetch its keys or its request from, is refused. An
+`nora mcp login` begin. A registration grants nothing until a person approves it in the browser. The
+issuer never fetches from a private address, whatever a registration names: some are refused when a client
+registers, and the others when the issuer would connect. An
 [app](#letting-an-app-know-who-somebody-is) is registered by you alone.
 
 1. **Update the installed wrapper first**, `komodo_deploy.py` with `secret_delivery.py`, as

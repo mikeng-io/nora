@@ -106,17 +106,17 @@ def test_a_client_cannot_send_the_issuer_more_than_a_registration_needs(portal):
     bearer = {"Authorization": "Bearer ory_at_a"}
     assert _sent(portal, "POST", "/oauth2/register", "x" * 60_000)[0] == 200
     assert _sent(portal, "POST", "/oauth2/register", "x" * 70_000)[0] == 413
-    assert _sent(portal, "PUT", f"/oauth2/register/{CLIENT}", "x" * 70_000, **bearer)[0] == 413
+    assert _sent(portal, "POST", "/oauth2/auth", "x" * 70_000)[0] == 413
+    assert _sent(portal, "DELETE", f"/oauth2/register/{CLIENT}", "x" * 70_000, **bearer)[0] == 413
 
 
 #: An id as the issuer makes them, the same in every test process.
 CLIENT = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://client.example"))
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
-def test_a_client_reaches_its_own_registration_with_its_token_in_the_header_alone(portal, method):
+def test_a_client_ends_its_own_registration_with_its_token_in_the_header_alone(portal):
     own, bearer = f"/oauth2/register/{CLIENT}", {"Authorization": "Bearer ory_at_a.b-c_d"}
-    status, arrived = _sent(portal, method, own, **bearer)
+    status, arrived = _sent(portal, "DELETE", own, **bearer)
     assert (status, arrived["path"]) == (200, own)
     assert arrived["headers"]["authorization"] == bearer["Authorization"]
     assert "cookie" not in arrived["headers"] and "203.0.113.7" not in json.dumps(arrived)
@@ -129,13 +129,29 @@ def test_a_client_reaches_its_own_registration_with_its_token_in_the_header_alon
             (f"/oauth2/revoke/../register/{CLIENT}", bearer),
             ("/oauth2/register/%2e%2e/revoke", bearer), (f"/oauth2/register/x%2f{CLIENT}", bearer),
             (f"/oauth2/%72egister/{CLIENT}", bearer)):
-        assert _sent(portal, method, path, **headers) == (404, {"body": ""}), (path, headers)
+        assert _sent(portal, "DELETE", path, **headers) == (404, {"body": ""}), (path, headers)
 
 
-@pytest.mark.parametrize("method", ["POST", "PATCH", "OPTIONS"])
-def test_a_registration_is_read_changed_and_removed_and_nothing_else(portal, method):
+@pytest.mark.parametrize("method", ["GET", "HEAD", "PUT", "POST", "PATCH", "OPTIONS"])
+def test_a_client_can_neither_read_nor_change_what_it_registered(portal, method):
     assert _sent(portal, method, f"/oauth2/register/{CLIENT}", "what it sends",
                  Authorization="Bearer ory_at_a") == (404, {"body": ""})
+
+
+@pytest.mark.parametrize(("path", "methods"), [
+    ("/oauth2/auth", "HEAD PUT DELETE PATCH OPTIONS"),
+    ("/oauth2/device/verify", "HEAD POST PUT DELETE PATCH OPTIONS"),
+    *((f"/.well-known/{name}", "POST PUT DELETE PATCH OPTIONS") for name in (
+        "openid-configuration", "oauth-authorization-server", "jwks.json"))])
+def test_what_is_only_read_or_opened_in_a_browser_takes_no_other_method(portal, path, methods):
+    for method in methods.split():
+        assert _sent(portal, method, path, "what it sends") == (404, {"body": ""}), method
+
+
+def test_a_sign_in_may_be_asked_for_by_a_form(portal):
+    status, arrived = _sent(portal, "POST", "/oauth2/auth", "client_id=a", Cookie="a=b; " + COOKIES)
+    assert (status, arrived["body"]) == (200, "client_id=a")
+    assert "nora_session" not in arrived["headers"]["cookie"]
 
 
 def test_an_app_asks_whether_somebody_is_in_with_its_token_and_nothing_else(portal):

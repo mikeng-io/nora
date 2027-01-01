@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
 import yaml
@@ -81,7 +81,9 @@ async def _behind_the_portal(
         made.chmod(0o755 if made.is_dir() else 0o644)  # the container's user is nobody here
     told = Issuer(issuer, PORTAL).environment()
     opened = {} if desk is None else {"routes": desk.routes(), "operations": desk.operations()}
-    async with _world(tmp_path, told=told | SECRETS, hydra_config=config, **opened) as world:
+    # From its container the file server reaches no door on this machine's loopback.
+    async with _world(tmp_path, told=told | SECRETS, hydra_config=config, host="0.0.0.0",
+                      **opened) as world:
         hydra = _docker("inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}",
                         world.hydra.container).stdout.strip()
         name = f"nora-mit-{uuid.uuid4().hex[:10]}-portal"
@@ -142,6 +144,7 @@ async def test_the_released_issuer_opens_what_a_sign_in_needs_and_nothing_else(
         for name in ("openid-configuration", "oauth-authorization-server"):
             status, said = await _ask(world, "GET", f"{issuer}/.well-known/{name}")
             assert (status, said["issuer"]) == (200, issuer)
+            assert await _ask(world, "HEAD", f"{issuer}/.well-known/{name}") == (200, "")
             assert said["registration_endpoint"] == f"{issuer}/oauth2/register"
             assert said["device_authorization_endpoint"] == f"{issuer}/oauth2/device/auth"
         # Nora's own, of the resource she is.
@@ -159,7 +162,10 @@ async def test_the_released_issuer_opens_what_a_sign_in_needs_and_nothing_else(
         own = client["registration_client_uri"]
         bearer = {"Authorization": f"Bearer {client['registration_access_token']}"}
         for method, url, headers in (
-                ("DELETE", own, {}), ("GET", own, {}),
+                ("DELETE", own, {}), ("GET", own, bearer), ("PUT", own, bearer),
+                ("PUT", f"{issuer}/oauth2/auth", {}),
+                ("POST", f"{issuer}/oauth2/device/verify", {}),
+                ("POST", f"{issuer}/.well-known/jwks.json", {}),
                 ("DELETE", f"{own}?access_token={client['registration_access_token']}", {}),
                 ("DELETE", own.replace("register", "%72egister"), bearer),
                 ("DELETE", f"{own}/", bearer), ("GET", f"{issuer}/oauth2/sessions/logout", {}),
@@ -171,7 +177,6 @@ async def test_the_released_issuer_opens_what_a_sign_in_needs_and_nothing_else(
         assert (await _registered(world, client["client_id"]))[0] == 200
         # Hydra's own word on a token that is not this client's.
         assert (await _ask(world, "DELETE", own, headers={"Authorization": "Bearer no"}))[0] == 401
-        assert (await _ask(world, "GET", own, headers=bearer))[0] == 200
         assert (await _ask(world, "DELETE", own, headers=bearer))[0] == 204
         assert (await _registered(world, client["client_id"]))[0] == 404
 
@@ -188,3 +193,15 @@ async def test_a_stranger_cannot_make_the_issuer_ask_its_own_network(tmp_path: P
                 status, said = await _ask(
                     world, "POST", f"{issuer}/oauth2/register", json={**code, **more})
                 assert (status, said["error"]) == (400, "invalid_client_metadata"), more
+        # What it lets somebody register it still does not connect to.
+        for inside in ("http://169.254.169.254/x", "http://100.64.0.1/x", "http://0.0.0.0:4445/x"):
+            status, client = await _ask(world, "POST", f"{issuer}/oauth2/register", json={
+                **code, "request_uris": [inside], "jwks_uri": inside})
+            assert status == 201, client
+            async with world.http.get(f"{issuer}/oauth2/auth", allow_redirects=False, params={
+                    "client_id": client["client_id"], "response_type": "code", "scope": "openid",
+                    "state": "generated-state", "redirect_uri": "https://a.example/back",
+                    "request_uri": inside}) as resp:
+                said = parse_qs(urlsplit(resp.headers["Location"]).query)
+            assert said["error"] == ["invalid_request_uri"], said
+            assert "prohibited IP address" in said["error_description"][0]

@@ -59,11 +59,11 @@ an [MCP client](../../docs/design/api/callers.md#client-sign-in) uses, on the po
 
 | address | asked by | is |
 |---|---|---|
-| `/oauth2/auth` | a browser | where an app or an MCP client sends the person |
-| `/oauth2/device/verify` | a browser | the address `nora login` shows, which leads to the page that takes its code |
-| `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server`, `/.well-known/jwks.json` | a client | how it finds the others, and the issuer's keys |
+| `/oauth2/auth` | a browser, `GET` or `POST` | where an app or an MCP client sends the person |
+| `/oauth2/device/verify` | a browser, `GET` | the address `nora login` shows, which leads to the page that takes its code |
+| `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server`, `/.well-known/jwks.json` | `GET` or `HEAD` | how it finds the others, and the issuer's keys |
 | `/oauth2/register` | `POST` | where a client registers itself |
-| `/oauth2/register/<id>` | `GET`, `PUT` or `DELETE` with a bearer token | a client's own registration, which `nora logout` and `nora mcp logout` remove |
+| `/oauth2/register/<id>` | `DELETE` with a bearer token | where a client ends its own registration, as `nora logout` and `nora mcp logout` do |
 | `/oauth2/device/auth` | `POST` | where the command line gets the code it shows |
 | `/oauth2/token` | `POST` | where a client exchanges its code, and renews its token |
 | `/userinfo` | `GET` or `POST` with a bearer token | where an app's server asks whether somebody is still in |
@@ -71,8 +71,12 @@ an [MCP client](../../docs/design/api/callers.md#client-sign-in) uses, on the po
 - **Everything else under `/oauth2/` is a 404**, and so is one of these asked for in another way: revoking,
   logging out and the issuer's own fallback pages among them. `/.well-known/oauth-protected-resource` is the
   door's.
-- **Anybody may register a client**, and it can do nothing until a person approves it in the browser. What a
-  client sends is at most 64 KB. How often somebody registers is for what stands in front to limit.
+- **Anybody may register a client**, and it can do nothing until a person approves it in the browser. How often
+  somebody registers is for what stands in front to limit.
+- **Nobody may read or change a registration from outside.** The issuer would let a client that a person has
+  approved give itself more, and tokens that live for years.
+- **What is sent to `/oauth2/auth`, `/oauth2/token`, `/oauth2/device/auth`, `/oauth2/register` and below it is
+  at most 64 KB**, and a 413 above that.
 - **A registration takes its token in the `Authorization` header alone.** Without one, with anything behind a
   `?` or with more than one id behind it, the address is a 404.
 - **`/userinfo` takes a token in the `Authorization` header alone,** by GET or POST. It is a 404 without

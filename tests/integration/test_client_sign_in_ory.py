@@ -172,7 +172,7 @@ class _World:
 @asynccontextmanager
 async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PORTAL,
                  told: dict[str, str] | None = None, hydra_config: Path | None = None,
-                 routes: tuple[Any, ...] = (),
+                 routes: tuple[Any, ...] = (), host: str = "127.0.0.1",
                  operations: tuple[Any, ...] = ()) -> AsyncIterator[_World]:
     """`told` is what a release tells Hydra; `routes` and `operations` are served beside Nora's."""
     cfg_dir = tmp_path / "kratos-cfg"
@@ -222,7 +222,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                                                  portal_origin=portal),
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
-            runners = [await serve(door(300), port, host="127.0.0.1"),
+            runners = [await serve(door(300), port, host=host),
                        await serve(door(5.001), stale_port, host="127.0.0.1")]
             try:
                 yield _World(http, bindings, server, hydra, _Browser(http, server, alpha),
