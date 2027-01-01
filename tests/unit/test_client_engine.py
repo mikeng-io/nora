@@ -7,12 +7,14 @@ import io
 import json
 import socket
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 import pytest
 
+from nora import __version__
 from nora.clients import CallError, Contract, Engine, run_do, run_get
 from nora.clients.exits import operation_exit, read_exit
 from nora.clients.transport import MAX_ANSWER_BYTES, exchange, same_origin_url
@@ -168,6 +170,31 @@ def test_every_outcome_of_the_contract_has_the_exit_code_of_its_group() -> None:
         "ok": 0, "nothing_found": 1, "unavailable": 3}
     # Another kind of answer's word, or an unknown one, never says that it went well.
     assert (operation_exit("ok"), read_exit("complete"), read_exit("new")) == (3, 3, 3)
+
+
+def test_every_request_names_nora_and_her_version_as_its_sender() -> None:
+    heard: list[list[str]] = []
+
+    class Listening(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            heard.append(self.headers.get_all("User-Agent", []))
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(204)
+            self.end_headers()
+
+        do_GET = do_POST = _answer  # noqa: N815 — the names http.server calls
+
+        def log_message(self, *_: Any) -> None:
+            return
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Listening) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/v1/contract"
+        replies = [exchange("GET", url), exchange("POST", url, form={"a": "b"}),
+                   exchange("POST", url, json_body={}, token=TOKEN)]
+        server.shutdown()
+    assert [reply.status for reply in replies] == [204, 204, 204]
+    assert heard == [[f"nora/{__version__}"]] * 3
 
 
 def test_an_answer_cut_short_is_told_in_the_reply_and_may_have_been_taken() -> None:
