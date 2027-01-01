@@ -137,6 +137,14 @@ test("what comes while it plays does not stop it, and what is taken away is told
   await becomes(await wove(matter().filter((r) => r.id !== "asked").map((r) => (r.id === "talk" ? { ...r, lines: line("cites", "agreed") } : r))));
   expect([films(), labels(".gsaid")]).toEqual([2, ["“words of agreed”"]]);
 });
+test("what it said before is struck through no longer once it may not be told", async () => {
+  const before = { title: "Dinner with the cousins", summary: "On Friday, all six of us.", text: "On Friday, all six of us.", due_at: null, written_at: hours(-20) };
+  const rows = (was: typeof before | null) => matter().map((r) => (r.id === "belief" ? { ...r, form: "situation", title: before.title, summary: "On Wednesday, all eight of us.", before: was } : r));
+  const { becomes } = await play(rows(before));
+  expect(labels(".gtold s")).toEqual([before.summary]);
+  await becomes(await wove(rows(null)));
+  expect([labels(".gtold s"), labels(".gtold span")]).toEqual([[], ["On Wednesday, all eight of us."]]);
+});
 test("words that cannot be read are told of", async () => {
   const { trouble } = await play(matter(), (g) => { g.of("belief")!.read = false; });
   expect([box.querySelector(".gwait"), drawn.hold.mock.calls.length]).toEqual([null, 0]);

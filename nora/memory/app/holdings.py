@@ -572,10 +572,10 @@ async def _before(
     if opened.status == "unavailable" and not opened.rows_withheld:
         raise Unsettled
     were = tuple(row for row in opened.values if gave_way(row))
-    fallen = await read.taken_back(tuple(row.graph_id for row in were))
-    if fallen.status != "ok":
+    standing = await read.standing(tuple(row.graph_id for row in were))
+    if standing.status != "ok":
         raise Unsettled
-    return {asked[row.graph_id]: row for row in were if row.graph_id not in fallen.values}
+    return {asked[row.graph_id]: row for row in were if row.graph_id in standing.values}
 
 
 async def _notes(

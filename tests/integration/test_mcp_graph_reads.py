@@ -96,7 +96,8 @@ async def _seed(engine: Any) -> None:
                         person="alice", body=INSIDE["own chat"])
     of_group = {"unit": UNIT.id, "origin_room": GROUP}
     await _seed_claim(graph, graph_id="c-group", text=f"Lives by {WHERE}", **of_group)
-    await _seed_edge(engine, src="c-group", dst="said", edge_type="cites", unit=UNIT.id)
+    for source in ("c-group", "intention:group-was"):
+        await _seed_edge(engine, src=source, dst="said", edge_type="cites", unit=UNIT.id)
     await _seed_edge(engine, src="c-group", dst="said-in-private", edge_type="cites", unit=UNIT.id)
     await _seed_claim(graph, graph_id="c-own-chat", text=INSIDE["own chat"], unit=UNIT.id,
                       origin_room=OWN_CHAT)

@@ -214,7 +214,7 @@ export function Replay({ held, open, close }: { held: Held; open: (k: Knot) => v
 
 /** What is told, and what each row of it said when the film was made. */
 type Told = { chapters: Chapter[]; lines: Map<string, string> };
-const says = (k: Knot) => [wordsOf(k), noteOf(k), wasCalled(k), k.row.before?.due_at].join("\n");
+const says = (k: Knot) => [wordsOf(k), noteOf(k), wasCalled(k), noteBefore(k, noteOf(k)), k.row.before?.due_at].join("\n");
 /** Whether every row of it is still there and says the same, as far as that is read. */
 const stands = ({ lines }: Told, graph: Graph) => [...lines].every(([id, line]) => { const k = graph.of(id); return !!k && (!k.read || says(k) === line); });
 /** Who said it; somebody who can no longer be named is still somebody. */

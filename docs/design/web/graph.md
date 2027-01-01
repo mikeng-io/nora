@@ -117,8 +117,10 @@ The replay is drawn from the same rows, and what it shows keeps its meaning:
   may be shown is left out. Without anything new the replay is not offered.
 - **What a row said before is shown only where it may be.** The read says when Nora wrote a row, and of a situation or an
   intention what it said before its last revision, to those who may see that version too. Of a fact, a trait
-  or a guess nothing is said. Nor is a version told once anything that it or a version before it came from was taken
-  back, edited, forgotten or disputed: it may repeat those words. An MCP client is told neither.
+  or a guess nothing is said. A version may repeat words that somebody took back since, so it is told only where all
+  that it and the versions before it came from is a message, a picture, a talk, a belief or a plan, and none of it was
+  taken back, edited, forgotten or disputed. What came from anything else, such as a post or a place, or from nothing
+  that is named, is not told. An MCP client is told neither.
 - **A busy week takes more cloth.** The more people talk with each other, the longer a day is, so their threads still
   part between two conversations; in a large group whoever looks and those who are heard have their threads first.
 
