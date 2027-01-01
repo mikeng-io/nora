@@ -1,7 +1,7 @@
 {
   "services": {
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal@sha256:5e920a8e8c93b7aef64c0d39adc7359044979499083f8db319e75c97dec088fa",
+      "image": "ghcr.io/mikeng-io/nora-signal@sha256:cd34c601e184b6067c57cabcc66352490393b772179cdf2041579401b29aa710",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -59,7 +59,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:b5e645338416cf3e9fcb61a0779b97ebe63d10b98b6320e1d6cf4149c26a8417",
+      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:a91713b2bacd80569d7a9d3f1651ae65df2ee9b4c43ba4d1de5452a9d66bfe84",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -127,7 +127,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:b5e645338416cf3e9fcb61a0779b97ebe63d10b98b6320e1d6cf4149c26a8417",
+      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:a91713b2bacd80569d7a9d3f1651ae65df2ee9b4c43ba4d1de5452a9d66bfe84",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -190,7 +190,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:b5e645338416cf3e9fcb61a0779b97ebe63d10b98b6320e1d6cf4149c26a8417",
+      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:a91713b2bacd80569d7a9d3f1651ae65df2ee9b4c43ba4d1de5452a9d66bfe84",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -262,7 +262,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:b5e645338416cf3e9fcb61a0779b97ebe63d10b98b6320e1d6cf4149c26a8417",
+      "image": "ghcr.io/mikeng-io/nora-bridge@sha256:a91713b2bacd80569d7a9d3f1651ae65df2ee9b4c43ba4d1de5452a9d66bfe84",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -323,7 +323,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-core@sha256:1c9d33b63a7ba5dfe76cd7e3ff7d4c1a20928bafe1761f8b94f0b9ea87a57954",
+      "image": "ghcr.io/mikeng-io/nora-core@sha256:d0a8e4bc94f410829910a22ca2d585858eb904acc21b29f5ac3cca3a411cb5e1",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -446,7 +446,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-core@sha256:1c9d33b63a7ba5dfe76cd7e3ff7d4c1a20928bafe1761f8b94f0b9ea87a57954",
+      "image": "ghcr.io/mikeng-io/nora-core@sha256:d0a8e4bc94f410829910a22ca2d585858eb904acc21b29f5ac3cca3a411cb5e1",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -502,7 +502,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-core@sha256:1c9d33b63a7ba5dfe76cd7e3ff7d4c1a20928bafe1761f8b94f0b9ea87a57954",
+      "image": "ghcr.io/mikeng-io/nora-core@sha256:d0a8e4bc94f410829910a22ca2d585858eb904acc21b29f5ac3cca3a411cb5e1",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1038,7 +1038,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-core@sha256:1c9d33b63a7ba5dfe76cd7e3ff7d4c1a20928bafe1761f8b94f0b9ea87a57954",
+        "image": "ghcr.io/mikeng-io/nora-core@sha256:d0a8e4bc94f410829910a22ca2d585858eb904acc21b29f5ac3cca3a411cb5e1",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1121,7 +1121,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:161f2cdcf5a5fb256b7b9f76b49ba11de69e0e06574690deaa5d051d178ed41f",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:61e0146174c1a054ef859a6806786f1a16b50236a0e5a259a82a9912fe1fec54",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1225,7 +1225,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-core@sha256:1c9d33b63a7ba5dfe76cd7e3ff7d4c1a20928bafe1761f8b94f0b9ea87a57954",
+        "image": "ghcr.io/mikeng-io/nora-core@sha256:d0a8e4bc94f410829910a22ca2d585858eb904acc21b29f5ac3cca3a411cb5e1",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
