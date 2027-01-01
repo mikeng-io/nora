@@ -41,6 +41,7 @@ pytestmark = pytest.mark.asyncio
 ROOM = "room-1"
 MILES = frozenset({"+85200000001", "aci-miles"})
 ADA = frozenset({"+85200000002"})
+NORA = frozenset({"+85200000009", "aci-nora"})
 T1 = datetime(2026, 12, 1, 12, tzinfo=UTC)
 T2 = T1 + timedelta(hours=1)
 
@@ -83,8 +84,12 @@ async def _rows(engine: Any) -> list[tuple[str, Any]]:
         ))).all()]
 
 
-def _recording(engine: Any, source: FakeRosterSource) -> RecordingRoster:
-    return RecordingRoster(source, store=SqlRoomRosterStore(engine), metrics=Metrics())
+def _recording(
+    engine: Any, source: FakeRosterSource, *, own: frozenset[str] = NORA,
+    metrics: Metrics | None = None,
+) -> RecordingRoster:
+    return RecordingRoster(source, store=SqlRoomRosterStore(engine), metrics=metrics or Metrics(),
+                           own_ids=lambda platform: own if platform == source.platform else NORA)
 
 
 async def test_a_roster_change_records_one_snapshot(engine: Any) -> None:
@@ -98,6 +103,43 @@ async def test_a_roster_change_records_one_snapshot(engine: Any) -> None:
         ("ok", [sorted(MILES)]),
         ("ok", [sorted(MILES), sorted(ADA)]),
     ]
+
+
+@pytest.mark.parametrize(("platform", "own", "listed"), [
+    ("signal", {"+85200000009"}, {"+85200000009", "aci-nora"}),
+    ("signal", {"+85200000009", "aci-nora"}, {"aci-nora"}),
+    ("whatsapp", {"+85200000009", "900"}, {"900"}),
+    ("discord", {"900"}, {"900"}),
+    ("telegram", {"900"}, {"900"}),
+    ("instagram", {"900", "901"}, {"901"}),
+])
+async def test_noras_own_account_is_recorded_on_no_list_and_everybody_else_is(
+    engine: Any, platform: str, own: set[str], listed: set[str],
+) -> None:
+    nora, person, bot = frozenset(listed), frozenset({"700"}), frozenset({"800"})
+    names = {min(nora): ("Nora",), "700": ("Ada",), "800": ("Another bot",)}
+    source = FakeRosterSource(groups={ROOM: (nora, person, bot)}, names=names, platform=platform,
+                              outside=nora | bot)
+    got = await _recording(engine, source, own=frozenset(own)).roster(conversation_id=ROOM)
+    assert got.members == (nora, person, bot)  # the read itself is unchanged
+    async with engine.connect() as conn:
+        held = await SqlRoomRosterStore.roster_at(
+            conn, platform=platform, conversation_id=ROOM, at=datetime.now(UTC))
+    assert held == Roster(True, (person, bot), {"700": ("Ada",), "800": ("Another bot",)}, bot)
+
+
+async def test_while_noras_own_account_is_unknown_no_list_is_recorded_or_served(
+    engine: Any,
+) -> None:
+    known: dict[str, frozenset[str]] = {}
+    source = FakeRosterSource(groups={ROOM: (NORA, MILES)})
+    roster = RecordingRoster(source, store=SqlRoomRosterStore(engine), metrics=Metrics(),
+                             own_ids=lambda platform: known.get(platform, frozenset()))
+    assert await roster.roster(conversation_id=ROOM) == Roster(available=False)
+    assert await _rows(engine) == []
+    known["signal"] = NORA
+    assert (await roster.roster(conversation_id=ROOM)).available
+    assert await _rows(engine) == [("ok", [sorted(MILES)])]
 
 
 async def test_an_unchanged_roster_records_nothing(engine: Any) -> None:
@@ -211,7 +253,7 @@ async def test_a_failed_roster_write_serves_an_unavailable_roster_and_retries(
 ) -> None:
     source = FakeRosterSource(groups={ROOM: (MILES,)})
     metrics = Metrics()
-    roster = RecordingRoster(source, store=SqlRoomRosterStore(engine), metrics=metrics)
+    roster = _recording(engine, source, metrics=metrics)
     async with engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE room_roster RENAME TO room_roster_away"))
     got = await roster.roster(conversation_id=ROOM)

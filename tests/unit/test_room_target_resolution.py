@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AbstractAsyncContextManager
+from uuid import UUID
+
+import pytest
 
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import BoundAccount, Identifier
@@ -21,9 +24,11 @@ from nora.domain.managed import ManagedMembership, OutcomeStatus, PersonLifecycl
 from nora.domain.management import Scope
 from nora.people import Clarify, RoomManagement, RoomRequest
 from nora.testing.managed import FakeBindingStore
+from nora.testing.records import FakeRosterSource
 from tests.unit.test_room_management import (
     ALICE_ID,
     ALICE_PERSON,
+    CONV,
     OP_ID,
     OP_PERSON,
     ROOM,
@@ -458,3 +463,33 @@ async def test_a_target_identity_changed_while_waiting_for_the_gate_refuses():
     )
     assert outcome.status is OutcomeStatus.COMPLETE
     assert await _can_speak(services, TARGET_PERSON)
+
+
+# -- Nora's own account ----------------------------------------------------
+
+NORA_PHONE, NORA_UUID = "+85290000109", str(UUID(int=9))
+
+
+@pytest.mark.parametrize("form", [NORA_PHONE, NORA_UUID])
+@pytest.mark.parametrize("mentioned", [True, False])
+async def test_noras_own_account_is_never_registered_from_a_chat(form: str, mentioned: bool):
+    """Also by a form that only the member list knows as hers. Anybody else there can be."""
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
+    management = RoomManagement(
+        services, own_ids=lambda platform: frozenset({NORA_PHONE} if platform == "signal" else ()),
+        rosters={"signal": FakeRosterSource(groups={CONV: (
+            frozenset({NORA_PHONE, NORA_UUID}), frozenset({TARGET_ID}))})})
+
+    async def register(account: str, message_id: str):
+        return await management.invoke(
+            _message("!!!member register", message_id=message_id,
+                     mentions=frozenset({account} if mentioned else ())),
+            RoomRequest(kind="register") if mentioned else RoomRequest(
+                kind="register", reference=account, reference_kind="account"))
+
+    refused = await register(form, "m-own")
+    assert (refused.status, refused.detail) == (OutcomeStatus.DENIED, "no-such-account")
+    assert "my own account" in management.render(refused)
+    assert await bindings.resolve("signal", form) is None
+    assert (await register(TARGET_ID, "m-other")).status is OutcomeStatus.COMPLETE

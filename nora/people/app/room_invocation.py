@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
@@ -74,6 +75,7 @@ _DENIED_REPLIES = {
     "authentication-changed": "your account changed under me — send that again",
     "unscoped-operation": "that command lost its room scope — nothing applied",
     "unsupported-human-invocation": "that isn't a room-management request I can take",
+    "no-such-account": "that's my own account — I can't be registered as somebody",
     "account-already-registered": "that account is already registered",
     "identifier-conflict": "that account is already bound — nothing applied",
     "operation-conflict": "that message already did something else — nothing applied",
@@ -202,8 +204,10 @@ class RoomManagement:
         services: ManagedServices | None,
         *,
         rosters: dict[str, RosterSource] | None = None,
+        own_ids: Callable[[str], frozenset[str]] = lambda _platform: frozenset(),
     ) -> None:
         self._services = services
+        self._own_ids = own_ids
         self._rosters = rosters or {}
         self._human = (
             HumanManagement(
@@ -406,19 +410,31 @@ class RoomManagement:
         actor = Actor(ActorKind.OPERATOR, person_id=person_id, scope=scope)
         return actor, authentication, scope, digest, operation_id
 
-    async def _account_forms(
-        self, message: NormalizedMessage
+    async def _listed(self, message: NormalizedMessage) -> tuple[frozenset[str], ...]:
+        """Each account in the room by all its id forms; none where no list could be read."""
+        roster = self._rosters.get(message.platform)
+        if roster is None:
+            return ()
+        try:
+            read = await roster.roster(conversation_id=message.conversation_id)
+        except Exception:  # noqa: BLE001 — pairing is best-effort
+            return ()
+        return read.members if read.available else ()
+
+    def _is_own(
+        self, platform: str, account: frozenset[Identifier],
+        members: tuple[frozenset[str], ...],
+    ) -> bool:
+        """Whether `account` is Nora's, also by a form of hers that only the member list tells."""
+        own = self._own_ids(platform)
+        own = own.union(*(member for member in members if member & own))
+        return any(i.value in own for i in account)
+
+    @staticmethod
+    def _account_forms(
+        message: NormalizedMessage, members: tuple[frozenset[str], ...],
     ) -> tuple[tuple[frozenset[Identifier], ...], tuple[str, ...]]:
         """Each mention's id forms deduplicated, plus the mention values none could type."""
-        members: tuple[frozenset[str], ...] = ()
-        roster = self._rosters.get(message.platform)
-        if roster is not None:
-            try:
-                read = await roster.roster(conversation_id=message.conversation_id)
-                if read.available:
-                    members = read.members
-            except Exception:  # noqa: BLE001 — pairing is best-effort
-                members = ()
         forms: list[frozenset[Identifier]] = []
         unresolved: list[str] = []
         for value in sorted(message.mentions):
@@ -439,7 +455,8 @@ class RoomManagement:
         if services is None:  # unreachable — invoke denies file mode first
             return unavailable("bindings-unavailable")
         # Mentions and explicit references must agree on one exact account.
-        forms, unresolved = await self._account_forms(message)
+        members = await self._listed(message)
+        forms, unresolved = self._account_forms(message, members)
         if unresolved:
             return Clarify(
                 "I couldn't read every account you named — @-mention "
@@ -468,6 +485,8 @@ class RoomManagement:
                 "please"
             )
         identifiers = forms[0]
+        if self._is_own(message.platform, identifiers, members):
+            return denied("no-such-account")
         try:
             bound = False
             for ident in identifiers:

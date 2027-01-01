@@ -252,8 +252,7 @@ class StoryPlayer:
             forms = [frozenset({account_id(room.platform, account)}) for account in accounts]
             await rosters.record(
                 platform=room.platform, conversation_id=room_id(story, room), observed_at=at,
-                roster=Roster(available=True,
-                              members=(*forms, frozenset({self._own[room.platform]}))))
+                roster=Roster(available=True, members=tuple(forms)))
         # A copy of a kept state has the pictures' readings, not their bytes.
         if self._deps.blobs is not None:
             for event in story.said:

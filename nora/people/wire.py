@@ -61,12 +61,12 @@ from nora.people.adapters.tools import build as _build
 """Compose this area's tool adapters from shared dependencies."""
 
 
-def room_management(services, *, rosters=None):
+def room_management(services, *, own_ids, rosters=None):
     """Build one invocation for command and tool on either backend because invoke handles file-mode
     denial."""
     from nora.people.app.room_invocation import RoomManagement
 
-    return RoomManagement(services, rosters=dict(rosters or {}))
+    return RoomManagement(services, rosters=dict(rosters or {}), own_ids=own_ids)
 
 
 def tool_specs(deps):

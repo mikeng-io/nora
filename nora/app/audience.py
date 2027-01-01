@@ -14,7 +14,7 @@ import socket
 import tempfile
 import tomllib
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, TypeVar
@@ -46,30 +46,37 @@ T = TypeVar("T")
 
 
 class RecordingRoster:
-    """A `RosterSource` recording each membership or member names that differ
-    from the room's last recorded ones. A read whose record fails is served as
-    unavailable, counted (`kind="roster"`) and retried on the room's next read."""
+    """A `RosterSource` recording what differs from the room's last recorded list, without Nora's
+    own account: a recorded member may be registered. While her account is unknown, or a record
+    fails (counted, `kind="roster"`), the read is unavailable and retried on the room's next."""
 
     def __init__(
         self, source: RosterSource, *, store: SqlRoomRosterStore, metrics: Metrics,
+        own_ids: Callable[[str], frozenset[str]],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.platform = source.platform
         self.source = source
         self._store = store
         self._metrics = metrics
+        self._own_ids = own_ids
         self._clock = clock
         self._recorded: dict[str, RosterState] = {}
 
     async def roster(self, *, conversation_id: str) -> Roster:
         roster = await self.source.roster(conversation_id=conversation_id)
-        state = roster_state(roster)
+        own = self._own_ids(self.platform)
+        if roster.available and not own:
+            log.warning("roster_not_recorded platform=%s: own account unknown", self.platform)
+            return Roster(available=False)
+        others = _without(roster, own)
+        state = roster_state(others)
         if conversation_id in self._recorded and self._recorded[conversation_id] == state:
             return roster
         try:
             await self._store.record(
                 platform=self.platform, conversation_id=conversation_id,
-                roster=roster, observed_at=self._clock(),
+                roster=others, observed_at=self._clock(),
             )
         except Exception:  # an unrecorded roster is never served: unavailable, retried next read
             log.exception("roster_record_failed platform=%s", self.platform)
@@ -77,6 +84,12 @@ class RecordingRoster:
             return Roster(available=False)
         self._recorded[conversation_id] = state
         return roster
+
+
+def _without(roster: Roster, own: frozenset[str]) -> Roster:
+    """`roster` without the account that any of `own` names, by whichever form it is listed."""
+    members = tuple(account for account in roster.members if not account & own)
+    return replace(roster, members=members, outside=roster.outside & frozenset().union(*members))
 
 
 class RecordingCircles:
@@ -142,10 +155,11 @@ class RecordedRosterAt:
 
 def record_rosters(
     rosters: Mapping[str, RosterSource], *, store: SqlRoomRosterStore, metrics: Metrics,
+    own_ids: Callable[[str], frozenset[str]],
 ) -> dict[str, RosterSource]:
     """Every platform's roster read, recording what it sees."""
     return {
-        platform: RecordingRoster(source, store=store, metrics=metrics)
+        platform: RecordingRoster(source, store=store, metrics=metrics, own_ids=own_ids)
         for platform, source in rosters.items()
     }
 

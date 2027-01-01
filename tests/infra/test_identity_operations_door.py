@@ -19,6 +19,7 @@ from nora.app.api import (
     public_operations,
     public_routes,
 )
+from nora.app.audience import RecordingRoster
 from nora.app.operator_door import OperatorParts, operator_operations
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.api import ContractName, ServiceRegistration
@@ -47,6 +48,7 @@ from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
+from nora.testing.records import FakeRosterSource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.web.v1.services import Services, issue_service_credential
 from tests.integration.test_management_reach import _register
@@ -62,6 +64,8 @@ TOKEN = "generated-operator-token"  # noqa: S105
 OPERATOR = {"Authorization": f"Bearer {TOKEN}"}
 OPERATIONS, SESSIONS = "/v1/management/operations", "/v1/management/sessions"
 UUID_SEEN, PHONE_SEEN = str(UUID(int=41)), "+15550109001"
+NORA_UUID, NORA_PHONE = str(UUID(int=42)), "+15550109002"
+BOT_PHONE = "+15550109003"
 CREDENTIAL, RECOGNISER = issue_service_credential()
 SERVICE = ServiceRegistration(
     name="generated-service", contracts=frozenset({ContractName.MANAGEMENT}))
@@ -82,9 +86,11 @@ class Doors:
         assert response.status == 200, body
         return body
 
-    async def register(self, person: str, op: str) -> tuple[int, dict[str, Any]]:
+    async def register(
+        self, person: str, op: str, native_id: str = PHONE_SEEN,
+    ) -> tuple[int, dict[str, Any]]:
         response = await self.public.post(OPERATIONS, headers=_h(person), json={
-            "id": op, "kind": "register", "platform": "signal", "native_id": PHONE_SEEN,
+            "id": op, "kind": "register", "platform": "signal", "native_id": native_id,
             "resource": resource_id(NORTH)})
         return response.status, await response.json()
 
@@ -167,6 +173,32 @@ async def test_a_registration_is_whole_on_record_and_found_again(doors: Doors) -
     _, taken = await doors.register("keeper", str(uuid4()))
     assert taken["payload"]["reason"] == "already_registered"
     assert (await doors.register("bob", str(uuid4())))[1]["payload"]["reason"] == "not_allowed"
+
+
+async def test_noras_own_account_is_no_such_account_once_her_list_is_recorded(
+    doors: Doors,
+) -> None:
+    """Also where a list from before still named her: the next read puts a new one in its place."""
+    members = (frozenset({UUID_SEEN, PHONE_SEEN}), frozenset({NORA_UUID, NORA_PHONE}),
+               frozenset({BOT_PHONE}))
+    store, room = SqlRoomRosterStore(doors.engine), "sig-north"
+    await store.record(platform="signal", conversation_id=room, roster=Roster(True, members),
+                       observed_at=datetime.now(UTC))
+    reads, key = SqlMemberLists(doors.engine), ("signal", room)
+    assert members[1] in (await reads.newest({key}))[key].strangers
+    await RecordingRoster(
+        FakeRosterSource(groups={room: members}), store=store, metrics=Metrics(),
+        own_ids=lambda _platform: frozenset({NORA_PHONE}),
+    ).roster(conversation_id=room)
+    assert set((await reads.newest({key}))[key].strangers) == {members[0], members[2]}
+
+    for form in (NORA_PHONE, NORA_UUID):
+        _, said = await doors.register("keeper", str(uuid4()), form)
+        assert (said["outcome"], said["payload"]["reason"]) == ("rejected", "no_such_account")
+        assert await doors.services.bindings.resolve("signal", form) is None
+    for form in (PHONE_SEEN, BOT_PHONE):
+        _, said = await doors.register("keeper", str(uuid4()), form)
+        assert said["outcome"] == "complete", said
 
 
 async def test_whoever_is_suspended_is_nobody_from_the_next_question_on(doors: Doors) -> None:

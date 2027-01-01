@@ -183,8 +183,7 @@ async def compose_core(
         )
     rec = build_record_store(
         cfg=cfg, engine=engine, metrics=metrics, access=backend_wiring.access,
-        self_ids=lambda platform: refs.registry.identity_for(platform).aliases
-        if platform in refs.registry.identities else frozenset(),
+        self_ids=lambda platform: refs.registry.own_ids(platform),
     )
     owner.own_record_store(rec.record_store)
     mobility = location_area.wire.stores(engine=engine, tz_name=cfg.analytics.tz_name).mobility
@@ -324,7 +323,8 @@ async def compose_platforms_and_models(
         as_of=None if is_wall_clock else clock,
     )
     rosters = with_member_lists(core.access, plat_policies.rosters, plat_adapters.registry)
-    room_commands = people_wire.room_management(core.managed.services, rosters=rosters)
+    room_commands = people_wire.room_management(
+        core.managed.services, rosters=rosters, own_ids=plat_adapters.registry.own_ids)
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=core.managed.services,
         discord_control=core.discord_control, discord_token=content.discord_token,
