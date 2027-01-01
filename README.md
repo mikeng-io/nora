@@ -137,10 +137,9 @@ Nora is an experimental personal project, developed in the open as a study of
 assistants that live with people over time. It is not a product. Interfaces and
 deployment requirements change between releases.
 
-- **The install path is built, but not public yet.** The `nora` command and the
-  Compose file below are in this repository and built with every release. Most of
-  the images still need access to the registry, and `nora-cli` is not on PyPI or
-  Homebrew. Nobody has walked the whole path on a clean machine yet.
+- **The install path is published, but not proven yet.** Every release publishes
+  the images and the `nora` command that the steps below use. Nobody has walked
+  the whole path on a clean machine yet.
   [What is still missing](docs/operations/install.md#what-is-still-missing) is
   tracked in [one issue](https://github.com/mikeng-io/nora/issues/368).
 - **Telegram** runs from the public Compose file, and not yet on a host that
@@ -153,7 +152,7 @@ deployment requirements change between releases.
 You need macOS or Linux with Docker Engine 24 or later, a model, and a second
 model that checks what she learns. PostgreSQL comes with her.
 
-**With the `nora` command** (recommended), once `nora-cli` is published:
+**With the `nora` command** (recommended):
 
 ```bash
 brew install mikeng-io/tap/nora   # or: pipx install nora-cli, or: uv tool install nora-cli
@@ -162,12 +161,11 @@ nora up                           # start her, and wait until she answers
 nora doctor                       # see what is wrong, if anything is
 ```
 
-Without installing it: `uvx --from nora-cli nora init`. From a checkout, today:
+Without installing it: `uvx --from nora-cli nora init`. From a checkout:
 `uv tool install ./packages/nora-cli`.
 
 **With Docker Compose alone**: [deploy/public](deploy/public/README.md) has the
-Compose file and each step. Both ways run the same images, so both wait for them
-to be public.
+Compose file and each step. Both ways run the same images.
 
 - **Platforms:** any of Discord, Telegram, WhatsApp, Signal and Instagram, or
   none of them and the web app alone.

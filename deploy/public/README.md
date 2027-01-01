@@ -6,8 +6,7 @@ the extras that you choose. For a host that Komodo deploys to, this is the wrong
 
 **[`nora init`](../../docs/operations/install.md#with-the-nora-command) does the setting up for you**: it brings this very
 file, makes every password and key, and switches on both halves of what you choose. This page is the way by hand, and the
-reference for both. Most of the images [are not public yet](../../docs/operations/install.md#what-is-still-missing): without
-access to them, Compose ends while it pulls.
+reference for both.
 
 You need:
 

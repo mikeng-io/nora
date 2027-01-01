@@ -25,8 +25,8 @@ brew install mikeng-io/tap/nora     # or: pipx install nora-cli, or: uv tool ins
 nora --version
 ```
 
-It runs on macOS and Linux with Python 3.11 or later. `nora-cli` is [not published
-yet](install.md#what-is-still-missing); until it is, `uv tool install ./packages/nora-cli` installs it from a checkout.
+It runs on macOS and Linux with Python 3.11 or later. From a checkout of this repository,
+`uv tool install ./packages/nora-cli` installs it.
 
 The Nora you call needs her [web app](install.md#where-the-web-app-is), since you approve each sign-in there.
 
