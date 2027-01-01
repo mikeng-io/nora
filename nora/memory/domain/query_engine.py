@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -347,6 +347,15 @@ class MemberGraphRead(Protocol):
     async def anchor_candidates(
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]: ...
+
+    def open_situations(
+        self, *, room: str | None, people: tuple[str, ...], thing: str | None, quiet: bool,
+        after: tuple[datetime, str] | None, step: int,
+    ) -> AsyncGenerator[GraphReadResult[GraphRow], None]: ...
+
+    async def cut_words(
+        self, texts: tuple[str, ...], *, singles: bool,
+    ) -> GraphReadResult[frozenset[str]]: ...
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]: ...
 

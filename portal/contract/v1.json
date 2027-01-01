@@ -8785,6 +8785,49 @@
     "title": "PagePayload[SetupItem]",
     "type": "object"
    },
+   "PagePayload_SituationItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean",
+      "x-nora-mcp": true
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SituationItem"
+      },
+      "title": "Items",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor",
+      "x-nora-mcp": true
+     },
+     "order": {
+      "title": "Order",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SituationItem]",
+    "type": "object"
+   },
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
@@ -13177,6 +13220,312 @@
      "userHandle"
     ],
     "title": "ShownPasskey",
+    "type": "object"
+   },
+   "SituationIntention": {
+    "description": "An open intention of Nora's that rests on the situation, by its id in `holdings`.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "SituationIntention",
+    "type": "object"
+   },
+   "SituationItem": {
+    "description": "A situation of a unit that has not ended, as the signed-in person may see it.",
+    "properties": {
+     "about": {
+      "description": "The things it is about, such as a place or a project, by their ids.",
+      "items": {
+       "type": "string"
+      },
+      "title": "About",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it was last told of.",
+      "title": "At",
+      "x-nora-mcp": true
+     },
+     "confidence": {
+      "anyOf": [
+       {
+        "enum": [
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How sure Nora is.",
+      "title": "Confidence",
+      "x-nora-mcp": true
+     },
+     "due": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The day it has to be done by, which is not when it takes place.",
+      "title": "Due",
+      "x-nora-mcp": true
+     },
+     "evidence": {
+      "description": "The rows it cites that the caller may see, by their ids in `holdings`.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "id": {
+      "description": "The id it has in `holdings`, where its sources are.",
+      "title": "Id",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "intentions": {
+      "items": {
+       "$ref": "#/components/schemas/SituationIntention"
+      },
+      "title": "Intentions",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "owed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadOwed"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null where nobody owes it to anybody.",
+      "x-nora-mcp": true
+     },
+     "part_of_day": {
+      "anyOf": [
+       {
+        "enum": [
+         "morning",
+         "afternoon",
+         "evening",
+         "night"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The part of that day, where that much is known and no hour is.",
+      "title": "Part Of Day",
+      "x-nora-mcp": true
+     },
+     "people": {
+      "description": "Whom it is about.",
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "places": {
+      "description": "Where it takes place; several while the choice is open, none when nobody said.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPlace"
+      },
+      "title": "Places",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "quiet": {
+      "description": "Whether it has left the list, because a month passed since the last word about it, its day and the day it was due.",
+      "title": "Quiet",
+      "type": "boolean",
+      "x-nora-mcp": true
+     },
+     "reasoning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reasoning",
+      "x-nora-mcp": true
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The shared room it was told in; null when the caller may not view it now, and where it is of no one room.",
+      "x-nora-mcp": true
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins, as Nora was told; null when not said.",
+      "title": "Since",
+      "x-nora-mcp": true
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it asks of people; null while nobody said.",
+      "title": "Sort",
+      "x-nora-mcp": true
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now and what is still open; null without one.",
+      "title": "Summary",
+      "x-nora-mcp": true
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Nora's own sentence on it; null when it cannot be told.",
+      "title": "Text",
+      "x-nora-mcp": true
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called; null without a title.",
+      "title": "Title",
+      "x-nora-mcp": true
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it ends; null when not said.",
+      "title": "Until",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "id",
+     "unit",
+     "places",
+     "people",
+     "about",
+     "intentions",
+     "evidence",
+     "quiet"
+    ],
+    "title": "SituationItem",
     "type": "object"
    },
    "SocialReadingItem": {
@@ -25484,6 +25833,203 @@
     "title": "SignInWaysResponse",
     "type": "object"
    },
+   "situations.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SituationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace",
+      "x-nora-mcp": true
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[SituationItem]",
+    "type": "object"
+   },
+   "situations.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SituationItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace",
+      "x-nora-mcp": true
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SituationItem]]",
+    "type": "object"
+   },
+   "situations.query": {
+    "additionalProperties": false,
+    "properties": {
+     "about": {
+      "anyOf": [
+       {
+        "description": "Whom or what it is about: the id of a person, as `people` gives it, or of a thing, as `about` does.",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "About",
+      "x-nora-mcp": true
+     },
+     "collection": {
+      "const": "situations",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer",
+      "x-nora-mcp": true
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "words": {
+      "anyOf": [
+       {
+        "description": "Words of what is looked for. A rare word counts more than a common one.",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Words",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "collection",
+     "unit"
+    ],
+    "type": "object"
+   },
    "skills.list": {
     "properties": {
      "from": {
@@ -30301,6 +30847,131 @@
     ]
    }
   },
+  "/v1/graph/queries": {
+   "post": {
+    "operationId": "query_graph",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/situations.query"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/situations.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/situations.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Search situations by words.",
+    "tags": [
+     "graph"
+    ],
+    "x-nora-callers": [
+     "mcp",
+     "person"
+    ],
+    "x-nora-collections": [
+     "situations"
+    ],
+    "x-nora-contract": "graph",
+    "x-nora-kind": "query",
+    "x-nora-mcp": true,
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/graph/rooms": {
    "get": {
     "operationId": "list_reader_rooms",
@@ -30496,6 +31167,265 @@
     "x-nora-kind": "item",
     "x-nora-mcp": true,
     "x-nora-name": "reader_rooms",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/situations": {
+   "get": {
+    "description": "The situations of a unit that have not ended, as the signed-in person may see them, the one last told of first: plans, questions, what goes on and what was noticed. The list leaves out the quiet ones, of which nobody has said anything for a month; a query by `words` or `about` finds those too and says so in `quiet`, the best match first. Each has the id it has in `holdings`.",
+    "operationId": "list_situations",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string",
+       "x-nora-mcp": true
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "A shared room the caller may view. Any other, their own direct room included, is nothing found.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room",
+       "x-nora-mcp": true
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "x-nora-mcp": true
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer",
+       "x-nora-mcp": true
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/situations.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/situations.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List the situations of a unit that have not ended.",
+    "tags": [
+     "graph"
+    ],
+    "x-nora-callers": [
+     "mcp",
+     "person"
+    ],
+    "x-nora-collection": "situations",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-mcp": true,
+    "x-nora-name": "situations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/situations/{id}": {
+   "get": {
+    "operationId": "get_situations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/situations.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/situations.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one situation by its id.",
+    "tags": [
+     "graph"
+    ],
+    "x-nora-callers": [
+     "mcp",
+     "person"
+    ],
+    "x-nora-collection": "situations",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "item",
+    "x-nora-mcp": true,
+    "x-nora-name": "situations",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

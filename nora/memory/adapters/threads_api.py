@@ -47,11 +47,11 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.member_reads import OutsideGraph
 from nora.memory.app.offers import OfferReads
 from nora.memory.app.thread_owed import ShownOwed
+from nora.memory.app.thread_places import PlaceIds, ShownPlace
 from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
     MemberGraph,
-    PlaceIds,
     ShownClosed,
     ShownDeed,
     ShownEvent,
@@ -304,14 +304,17 @@ def _row(row: ShownRow, found: Pictures | None = None) -> ThreadRow:
     )
 
 
+def _place(place: ShownPlace) -> ThreadPlace:
+    return ThreadPlace(
+        id=place.id, name=place.name, words=place.words,
+        point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None)
+
+
 def _event(event: ShownEvent) -> ThreadEvent:
     by = event.created_by
     return ThreadEvent(
         since=event.since, until=event.until, date=event.day, part_of_day=event.part_of_day,
-        places=[ThreadPlace(
-            id=place.id, name=place.name, words=place.words,
-            point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None,
-        ) for place in event.places],
+        places=[_place(place) for place in event.places],
         created_by=PersonRef(id=by.id, name=by.name) if by else None,
         due=event.due, overdue=event.overdue,
     )

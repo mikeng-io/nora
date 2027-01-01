@@ -9,7 +9,7 @@ text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -50,6 +50,7 @@ from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
+from nora.memory.adapters.query_engine_situations import cut_words, open_situations
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
@@ -631,6 +632,18 @@ class SqlMemberRead:
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]:
         return await self._session.anchor_candidates(room, with_event=with_event)
+
+    def open_situations(
+        self, *, room: str | None, people: tuple[str, ...], thing: str | None, quiet: bool,
+        after: tuple[datetime, str] | None, step: int,
+    ) -> AsyncGenerator[GraphReadResult[GraphRow], None]:
+        return open_situations(self._session, room=room, people=people, thing=thing, quiet=quiet,
+                               after=after, step=step)
+
+    async def cut_words(
+        self, texts: tuple[str, ...], *, singles: bool,
+    ) -> GraphReadResult[frozenset[str]]:
+        return await cut_words(self._session, texts, singles=singles)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
         return await self._session.stopped(intentions)
