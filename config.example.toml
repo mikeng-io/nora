@@ -921,7 +921,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # recogniser_env = "NORA_SERVICE_CALL_HOST"
 
 [live_call]
-language = "en-US"                 # what she mostly speaks on a call
+language = "en-US"                 # what she mostly speaks on a call (provider = "google")
 # enabled = true                   # false by default
 # people = ["<person id>"]
 

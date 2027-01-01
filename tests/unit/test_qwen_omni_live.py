@@ -14,7 +14,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from nora.calls.adapters.qwen import QwenOmniRealtime, read
+from nora.calls.adapters.qwen import QwenOmniRealtime, qwen_realtime_address, read
 from nora.calls.domain.speech import (
     Interrupted,
     NoraSaid,
@@ -29,6 +29,17 @@ from nora.calls.domain.speech import (
 )
 
 SOUND = base64.b64encode(b"\1\2").decode()
+
+
+@pytest.mark.parametrize(("location", "model", "expected"), [
+    ("ap-southeast-1", "qwen3.8-omni-flash-realtime",
+     "wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime"
+     "?model=qwen3.8-omni-flash-realtime"),
+    ("cn-beijing", "qwen/special model",
+     "wss://cn-beijing.maas.qwencloudapi.com/api-ws/v1/realtime?model=qwen%2Fspecial%20model"),
+])
+def test_qwen_realtime_address_formats_region_and_encodes_model(location, model, expected) -> None:
+    assert qwen_realtime_address(location, model) == expected
 
 
 @pytest.mark.parametrize(("message", "events"), [
@@ -70,9 +81,11 @@ async def _service(
     *,
     refuses: str = "",
     says: tuple[Any, ...] = (_OVER,),
-) -> AsyncIterator[tuple[QwenOmniRealtime, list[Any]]]:
-    """A local WebSocket that speaks QwenCloud Realtime's framing."""
+    hold_done: asyncio.Event | None = None,
+) -> AsyncIterator[tuple[QwenOmniRealtime, list[Any], list[str]]]:
+    """A local WebSocket speaking QwenCloud Realtime's framing and single-active-response rule."""
     came: list[Any] = []
+    refused: list[str] = []
 
     async def live(request: web.Request) -> web.StreamResponse:
         came.append(request.headers["Authorization"])
@@ -94,16 +107,40 @@ async def _service(
             await line.close()
             return line
         await line.send_json({"type": "session.updated"})
+        active = False
+        pending_done: asyncio.Task[None] | None = None
+
+        async def finish_response(events_to_send: tuple[Any, ...]) -> None:
+            nonlocal active
+            for each in events_to_send:
+                if each.get("type") == "response.done" and hold_done is not None:
+                    await hold_done.wait()
+                await line.send_json(each)
+                if each.get("type") == "response.done":
+                    active = False
+
         async for message in line:
             parsed = json.loads(message.data)
             came.append(parsed)
-            if parsed.get("type") in (
-                "input_audio_buffer.append",
-                "input_image_buffer.append",
-                "response.create",
-            ):
-                for each in says:
-                    await line.send_json(each)
+            kind = parsed.get("type")
+            if kind == "response.create":
+                if active:
+                    refused.append("conversation_already_has_active_response")
+                    await line.send_json({
+                        "type": "error",
+                        "error": {"code": "conversation_already_has_active_response"},
+                    })
+                    continue
+                active = True
+                await line.send_json({"type": "response.created"})
+                await line.send_json(_OVER)
+                active = False
+            elif kind in ("input_audio_buffer.append", "input_image_buffer.append"):
+                active = True
+                await line.send_json({"type": "response.created"})
+                pending_done = asyncio.create_task(finish_response(says))
+        if pending_done is not None:
+            pending_done.cancel()
         return line
 
     app = web.Application()
@@ -121,14 +158,14 @@ async def _service(
         yield QwenOmniRealtime(
             session=session, api_key="generated-qwen-key", location="ap-southeast-1",
             model="qwen3.8-omni-flash-realtime", voice="Kiki",
-        ), came
+        ), came, refused
     await runner.cleanup()
 
 
 async def test_a_line_is_set_up_and_carries_sound_pictures_and_words(monkeypatch) -> None:
     tool = Tool("graph_search", "Look.", {"type": "object"})
     async with (
-        _service(monkeypatch) as (qwen, came),
+        _service(monkeypatch) as (qwen, came, refused),
         asyncio.timeout(10),
         qwen.connect("Be brief.", [tool]) as line,
     ):
@@ -144,6 +181,7 @@ async def test_a_line_is_set_up_and_carries_sound_pictures_and_words(monkeypatch
         await line.tell("(camera)", answer=False)
         await line.tell("hi", answer=True)
         assert await anext(events) == TurnOver()
+    assert refused == []
     authorization, setup = came[0], came[1]
     assert authorization == "Bearer generated-qwen-key"
     assert setup["type"] == "session.update"
@@ -172,25 +210,30 @@ def _asks(*names: str) -> tuple[dict[str, Any], ...]:
     )
 
 
-async def test_what_she_asked_for_in_one_turn_is_answered_before_one_response_create(
-    monkeypatch,
-) -> None:
-    """Multiple tool calls in one turn wait for every output before one `response.create`."""
+async def test_tools_answered_before_response_done_batch_and_wait_for_close(monkeypatch) -> None:
+    """Two tool calls answered immediately before `response.done` wait until the response closes
+    and send both outputs before one accepted `response.create`."""
+    hold_done = asyncio.Event()
     says = (*_asks("c1", "c2"), _OVER)
     async with (
-        _service(monkeypatch, says=says) as (qwen, came),
+        _service(monkeypatch, says=says, hold_done=hold_done) as (qwen, came, refused),
         asyncio.timeout(10),
         qwen.connect("Be brief.", []) as line,
     ):
         events = line.events()
         await line.hear(b"\1\2")
-        first, second, over = [await anext(events) for _ in range(3)]
-        assert isinstance(first, ToolAsked) and isinstance(second, ToolAsked)
-        assert over == TurnOver()
-        await line.give(second, "two")
-        assert not [m for m in came[2:] if m.get("type") == "response.create"]
+        first = await anext(events)
+        assert isinstance(first, ToolAsked)
         await line.give(first, "one")
-        await anext(events)
+        second = await anext(events)
+        assert isinstance(second, ToolAsked)
+        await line.give(second, "two")
+        # Neither tool output nor response.create has been sent while the response is still open.
+        assert not [m for m in came[2:] if m.get("type") == "response.create"]
+        hold_done.set()
+        assert await anext(events) == TurnOver()  # first turn closed and flushed batched outputs
+        assert await anext(events) == TurnOver()  # server answered the single response.create
+    assert refused == []
     outputs = [
         m["item"] for m in came[2:]
         if m.get("type") == "conversation.item.create"
@@ -204,11 +247,54 @@ async def test_what_she_asked_for_in_one_turn_is_answered_before_one_response_cr
     assert len(creates) == 1
 
 
+async def test_tell_with_answer_queues_while_a_response_is_active(monkeypatch) -> None:
+    """`tell(answer=True)` during an open response waits for `response.done` first."""
+    hold_done = asyncio.Event()
+    says = ({"type": "response.audio_transcript.delta", "delta": "hi"}, _OVER)
+    async with (
+        _service(monkeypatch, says=says, hold_done=hold_done) as (qwen, came, refused),
+        asyncio.timeout(10),
+        qwen.connect("Be brief.", []) as line,
+    ):
+        events = line.events()
+        await line.hear(b"\1\2")
+        assert await anext(events) == NoraSaid("hi")
+        await line.tell("(answer) done", answer=True)
+        assert not [m for m in came[2:] if m.get("type") == "response.create"]
+        hold_done.set()
+        assert await anext(events) == TurnOver()
+        assert await anext(events) == TurnOver()
+    assert refused == []
+    assert len([m for m in came[2:] if m.get("type") == "response.create"]) == 1
+
+
+async def test_failed_response_and_transcription_log_codes_without_message_text(
+    monkeypatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    says = (
+        {"type": "conversation.item.input_audio_transcription.failed",
+         "error": {"code": "asr_timeout", "message": "planted user speech"}},
+        {"type": "response.done", "response": {
+            "status": "failed",
+            "status_details": {"error": {"code": "rate_limit", "message": "planted prompt text"}}}},
+    )
+    async with (
+        _service(monkeypatch, says=says) as (qwen, _came, _refused),
+        asyncio.timeout(10),
+        qwen.connect("Be brief.", []) as line,
+    ):
+        events = line.events()
+        await line.hear(b"\1\2")
+        assert await anext(events) == TurnOver()
+    assert "asr_timeout" in caplog.text and "rate_limit" in caplog.text
+    assert "planted" not in caplog.text
+
+
 @pytest.mark.parametrize(("refuses", "logged"), [("close", "1007"), ("error", "invalid_request")])
 async def test_a_refused_setup_is_unavailable_and_its_reason_is_not_logged(
     monkeypatch, caplog, refuses: str, logged: str,
 ) -> None:
-    async with _service(monkeypatch, refuses=refuses) as (qwen, _came):
+    async with _service(monkeypatch, refuses=refuses) as (qwen, _came, _refused):
         with pytest.raises(SpeechUnavailableError):
             async with qwen.connect("Be brief.", []):
                 pass

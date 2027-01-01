@@ -170,7 +170,9 @@ def test_qwen_provider_delivers_only_the_qwen_key_to_the_call_host() -> None:
         "CALL_HOST_DOOR_RECOGNISER", "CALL_HOST_CREDENTIAL", "QWEN_CLOUD_API_KEY"}
     assert read["call-host"]["QWEN_CLOUD_API_KEY"] == "generated-qwen-key"
     assert GOOGLE not in read["call-host"]
-    assert "QWEN_CLOUD_API_KEY" not in secret_delivery.service_references(settings)["nora"]
+    nora_refs = secret_delivery.service_references(settings)["nora"]
+    assert "QWEN_CLOUD_API_KEY" not in nora_refs
+    assert GOOGLE not in nora_refs
 
     renamed = {"live_call": {"enabled": True, "provider": "qwen", "api_key_env": "CUSTOM_QWEN"}}
     assert secret_delivery.live_call_credentials(

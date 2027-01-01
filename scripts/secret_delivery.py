@@ -369,9 +369,10 @@ def private_write(path: Path, body: str) -> None:
 
 def _google_cloud_env_name(config: dict) -> str | None:
     gcp_cfg = config.get("google_cloud", {})
+    live_cfg = config.get("live_call", {})
     uses_vertex = (
         (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
-        or bool(config.get("live_call", {}).get("enabled"))
+        or (bool(live_cfg.get("enabled")) and live_cfg.get("provider", "google") == "google")
         or config.get("image_gen", {}).get("provider") == "vertex"
         or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
     )

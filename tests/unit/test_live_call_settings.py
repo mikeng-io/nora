@@ -138,6 +138,23 @@ def test_host_wiring_accepts_qwen_without_google_credentials() -> None:
     assert route.stable_name == "calls"
 
 
+async def test_qwen_call_host_health_reports_no_unmeasured_sign_in_part(
+    host_config, aiohttp_client,
+) -> None:
+    op_cred, op_rec = issue_service_credential()
+    cfg = host_config(live_call=QWEN_ON, **{GOOGLE: ""})
+    proc = CallHostProcess(cfg, host="127.0.0.1", port=0)
+    proc._services = Services([(
+        ServiceRegistration(name="health-probe", contracts=frozenset({ContractName.SYSTEM}),
+                            collections=frozenset({"system.health"})), op_rec)])
+    client = await aiohttp_client(proc._app(None))  # type: ignore[arg-type]
+    resp = await client.get(
+        "/v1/system/health", headers={"Authorization": f"Bearer {op_cred}"})
+    assert resp.status == 200
+    body = await resp.json()
+    assert body["payload"]["items"] == []
+
+
 async def test_while_calls_are_off_a_registered_call_host_finds_a_closed_line(
         example_config, aiohttp_client) -> None:
     credential, recogniser = issue_service_credential()

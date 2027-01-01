@@ -91,9 +91,10 @@ class CallHostProcess:
 
     def _app(self, session: aiohttp.ClientSession) -> web.Application:
         async def measure() -> tuple[datetime, Sequence[HealthPart]]:
-            if self._google is not None:
-                # Kept until it nearly ends, so this asks Google about once an hour.
-                await self._google.access_token()
+            if self._google is None:
+                return datetime.now(UTC), ()
+            # Kept until it nearly ends, so this asks Google about once an hour.
+            await self._google.access_token()
             return datetime.now(UTC), (HealthPart(id="sign_in", state=PartState.OK),)
 
         async def well(_request: web.Request) -> web.Response:

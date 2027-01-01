@@ -109,9 +109,12 @@ class QwenOmniRealtime:
 class _Line:
     def __init__(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         self._socket = socket
-        #: What she asked for in each turn, and the answers there are to it by now.
-        self._asked: list[dict[str, str | None]] = []
-        self._same_turn = False
+        #: Tool calls from the response still open; closed into `_closed_turns` at `response.done`.
+        self._open_turn: dict[str, str | None] | None = None
+        self._closed_turns: list[dict[str, str | None]] = []
+        #: Qwen allows only one active response at a time; queue `response.create` while active.
+        self._response_active = False
+        self._pending_create = False
         #: Qwen requires at least one audio frame before any image frame arrives.
         self._heard = False
 
@@ -142,19 +145,37 @@ class _Line:
 
     async def events(self) -> AsyncIterator[SpeechEvent]:
         async for told in self._told():
-            if told.get("type") == "error":
+            kind = told.get("type")
+            if kind == "error":
                 code = (told.get("error") or {}).get("code")
                 log.warning("the speech model answered with an error: %s", code)
+                if code != "conversation_already_has_active_response":
+                    self._response_active = False
                 continue
+            if kind == "conversation.item.input_audio_transcription.failed":
+                code = (told.get("error") or {}).get("code")
+                log.warning("speech transcription failed: %s", code)
+                continue
+            if kind == "response.created":
+                self._response_active = True
+                continue
+            if kind == "response.done":
+                response = told.get("response") or {}
+                if response.get("status") == "failed":
+                    err = (response.get("status_details") or {}).get("error") or {}
+                    log.warning("the speech model response failed: %s", err.get("code"))
+                self._response_active = False
+                if self._open_turn is not None:
+                    self._closed_turns.append(self._open_turn)
+                    self._open_turn = None
+                await self._flush()
             events = read(told)
             for event in events:
                 if isinstance(event, ToolAsked):
-                    if not (self._same_turn and self._asked):
-                        self._asked.append({})
-                    self._asked[-1][event.id], self._same_turn = None, True
+                    if self._open_turn is None:
+                        self._open_turn = {}
+                    self._open_turn[event.id] = None
             for event in events:
-                if isinstance(event, TurnOver):
-                    self._same_turn = False
                 yield event
         log.info("the speech model closed the line: %s", self._socket.close_code)
 
@@ -189,29 +210,43 @@ class _Line:
             },
         })
         if answer:
-            await self.send({"event_id": uuid.uuid4().hex, "type": "response.create"})
+            self._pending_create = True
+            await self._flush()
 
     async def give(self, asked: ToolAsked, answer: str) -> None:
-        """All tool calls from one turn are answered together before one `response.create`."""
-        for together in self._asked:
+        """All tool calls from one turn are held until `response.done`, then answered together
+        before one `response.create`."""
+        if self._open_turn is not None and asked.id in self._open_turn:
+            self._open_turn[asked.id] = answer
+            return
+        for together in self._closed_turns:
             if asked.id in together:
                 together[asked.id] = answer
-        await self._answer()
+        await self._flush()
 
-    async def _answer(self) -> None:
-        ready = [one for one in self._asked if None not in one.values()]
-        self._asked = [one for one in self._asked if None in one.values()]
-        for together in filter(None, ready):
-            for call_id, output in together.items():
-                await self.send({
-                    "event_id": uuid.uuid4().hex,
-                    "type": "conversation.item.create",
-                    "item": {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": output or "",
-                    },
-                })
+    async def _flush(self) -> None:
+        if self._response_active:
+            return
+        for idx, together in enumerate(self._closed_turns):
+            if together and None not in together.values():
+                self._closed_turns.pop(idx)
+                for call_id, output in together.items():
+                    await self.send({
+                        "event_id": uuid.uuid4().hex,
+                        "type": "conversation.item.create",
+                        "item": {
+                            "type": "function_call_output",
+                            "call_id": call_id,
+                            "output": output or "",
+                        },
+                    })
+                self._response_active = True
+                self._pending_create = False
+                await self.send({"event_id": uuid.uuid4().hex, "type": "response.create"})
+                return
+        if self._pending_create:
+            self._pending_create = False
+            self._response_active = True
             await self.send({"event_id": uuid.uuid4().hex, "type": "response.create"})
 
 

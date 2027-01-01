@@ -495,8 +495,13 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
         for service, svc in delivered.get("services", {}).items()
     }
 
-    overlay_env |= {service: set(names) for service, names in live_call_credentials(
-        delivery_config, {}).items()}
+    for provider in ("google", "qwen"):
+        per_provider = {
+            **delivery_config,
+            "live_call": {**delivery_config.get("live_call", {}), "provider": provider},
+        }
+        for service, names in live_call_credentials(per_provider, {}).items():
+            overlay_env.setdefault(service, set()).update(names)
 
     # The wrapper adds the public door and the call host from parts of their own.
     services = {**compose["x-nora-portal"]["services"], **compose["x-nora-live-call"]["services"],

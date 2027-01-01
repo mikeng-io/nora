@@ -728,7 +728,7 @@ and what she looks up in it.
 | `recognition` | `false` | whether she is told by name who the camera shows, as [`[media.recognition]`](../design/media/recognition.md) lets her |
 | `provider` | `google` | speech model provider: `google` (Vertex AI Gemini Live) or `qwen` (QwenCloud Omni Realtime) |
 | `model`, `location` | `gemini-3.8-live` / `asia-south1` (`google`), `qwen3.8-omni-flash-realtime` / `ap-southeast-1` (`qwen`) | the speech model and region where it runs |
-| `voice`, `language` | `Aoede` (`google`) / `Kiki` (`qwen`), `yue-HK` | how she sounds and what she mostly speaks |
+| `voice`, `language` | `Aoede` (`google`) / `Kiki` (`qwen`), `yue-HK` | how she sounds; `language` applies to `google` (`qwen` follows `voice` and instructions) |
 | `api_key_env` | `QWEN_CLOUD_API_KEY` | credential name in `secret.toml` when `provider = "qwen"` |
 | `quiet_seconds`, `notice_seconds` | `30`, `10` | a call in which nobody speaks ends after so long; the page says so that long before |
 | `longest_seconds` | `600` | a call ends after so long, whatever happens in it |

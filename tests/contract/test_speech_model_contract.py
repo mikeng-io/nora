@@ -7,6 +7,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
@@ -24,6 +25,13 @@ from nora.calls.domain.speech import (
 )
 
 
+@dataclass
+class _Observed:
+    came: list[Any] = field(default_factory=list)
+    tool_dispatches: list[list[str]] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)
+
+
 class _FakeToken:
     project_id = "generated-project"
 
@@ -34,13 +42,13 @@ class _FakeToken:
 @asynccontextmanager
 async def _gemini_fixture(
     monkeypatch: pytest.MonkeyPatch, *, refuses: bool = False, asks: tuple[str, ...] = (),
-) -> AsyncIterator[tuple[SpeechModel, list[Any]]]:
-    came: list[Any] = []
+) -> AsyncIterator[tuple[SpeechModel, _Observed]]:
+    obs = _Observed()
 
     async def live(request: web.Request) -> web.StreamResponse:
         line = web.WebSocketResponse()
         await line.prepare(request)
-        came.append(json.loads(await line.receive_str()))
+        obs.came.append(json.loads(await line.receive_str()))
         if refuses:
             await line.close(code=1007, message=b"planted secret instructions")
             return line
@@ -48,7 +56,10 @@ async def _gemini_fixture(
         asked = False
         async for message in line:
             parsed = json.loads(message.data)
-            came.append(parsed)
+            obs.came.append(parsed)
+            if "toolResponse" in parsed:
+                ids = [r["id"] for r in parsed["toolResponse"]["functionResponses"]]
+                obs.tool_dispatches.append(ids)
             if asks and not asked:
                 asked = True
                 await line.send_json({"toolCall": {"functionCalls": [
@@ -68,34 +79,54 @@ async def _gemini_fixture(
         yield GeminiLive(
             session=session, credentials=_FakeToken(), project="generated-project",
             location="asia-south1", model="generated", voice="Aoede", language="yue-HK",
-        ), came
+        ), obs
     await runner.cleanup()
 
 
 @asynccontextmanager
 async def _qwen_fixture(
     monkeypatch: pytest.MonkeyPatch, *, refuses: bool = False, asks: tuple[str, ...] = (),
-) -> AsyncIterator[tuple[SpeechModel, list[Any]]]:
-    came: list[Any] = []
+) -> AsyncIterator[tuple[SpeechModel, _Observed]]:
+    obs = _Observed()
 
     async def live(request: web.Request) -> web.StreamResponse:
         line = web.WebSocketResponse()
         await line.prepare(request)
         await line.send_json({"type": "session.created"})
-        came.append(json.loads(await line.receive_str()))
+        obs.came.append(json.loads(await line.receive_str()))
         if refuses:
             await line.close(code=1007, message=b"planted secret instructions")
             return line
         await line.send_json({"type": "session.updated"})
         asked = False
+        active = False
+        pending_outputs: list[str] = []
         async for message in line:
             parsed = json.loads(message.data)
-            came.append(parsed)
-            if parsed.get("type") in (
-                "input_audio_buffer.append",
-                "input_image_buffer.append",
-                "response.create",
-            ):
+            obs.came.append(parsed)
+            kind = parsed.get("type")
+            if kind == "conversation.item.create":
+                item = parsed.get("item") or {}
+                if item.get("type") == "function_call_output":
+                    pending_outputs.append(str(item["call_id"]))
+            elif kind == "response.create":
+                if active:
+                    obs.refused.append("conversation_already_has_active_response")
+                    await line.send_json({
+                        "type": "error",
+                        "error": {"code": "conversation_already_has_active_response"},
+                    })
+                    continue
+                if pending_outputs:
+                    obs.tool_dispatches.append(list(pending_outputs))
+                    pending_outputs.clear()
+                active = True
+                await line.send_json({"type": "response.created"})
+                await line.send_json({"type": "response.done", "response": {"status": "completed"}})
+                active = False
+            elif kind in ("input_audio_buffer.append", "input_image_buffer.append"):
+                active = True
+                await line.send_json({"type": "response.created"})
                 if asks and not asked:
                     asked = True
                     for cid in asks:
@@ -104,6 +135,7 @@ async def _qwen_fixture(
                             "call_id": cid, "name": "look", "arguments": "{}",
                         })
                 await line.send_json({"type": "response.done", "response": {"status": "completed"}})
+                active = False
         return line
 
     app = web.Application()
@@ -118,7 +150,7 @@ async def _qwen_fixture(
         yield QwenOmniRealtime(
             session=session, api_key="generated-key", location="ap-southeast-1",
             model="generated", voice="Kiki",
-        ), came
+        ), obs
     await runner.cleanup()
 
 
@@ -134,7 +166,7 @@ def make_speech_model(request: pytest.FixtureRequest, monkeypatch: pytest.Monkey
 async def test_speech_model_carries_audio_picture_and_text(make_speech_model) -> None:
     tool = Tool("graph_search", "Look.", {"type": "object"})
     async with (
-        make_speech_model() as (model, came),
+        make_speech_model() as (model, obs),
         asyncio.timeout(10),
         model.connect("Be brief.", [tool]) as line,
     ):
@@ -145,12 +177,14 @@ async def test_speech_model_carries_audio_picture_and_text(make_speech_model) ->
         assert await anext(events) == TurnOver()
         await line.tell("hello", answer=True)
         assert await anext(events) == TurnOver()
-    assert len(came) >= 4
+    assert obs.refused == []
+    assert len(obs.came) >= 4
 
 
 async def test_speech_model_batches_answers_for_one_tool_turn(make_speech_model) -> None:
+    """Every tool call from one turn is dispatched to the server in a single batch, never split."""
     async with (
-        make_speech_model(asks=("t1", "t2")) as (model, came),
+        make_speech_model(asks=("t1", "t2")) as (model, obs),
         asyncio.timeout(10),
         model.connect("Be brief.", []) as line,
     ):
@@ -159,18 +193,17 @@ async def test_speech_model_batches_answers_for_one_tool_turn(make_speech_model)
         first, second, over = [await anext(events) for _ in range(3)]
         assert isinstance(first, ToolAsked) and isinstance(second, ToolAsked)
         assert over == TurnOver()
-        before = len(came)
         await line.give(second, "two")
-        assert len(came) == before  # waits for all tool outputs of the turn
         await line.give(first, "one")
         assert await anext(events) == TurnOver()
-        assert len(came) > before
+    assert obs.refused == []
+    assert obs.tool_dispatches == [["t1", "t2"]]
 
 
 async def test_speech_model_refusal_raises_unavailable_without_logging_instructions(
     make_speech_model, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    async with make_speech_model(refuses=True) as (model, _came):
+    async with make_speech_model(refuses=True) as (model, _obs):
         with pytest.raises(SpeechUnavailableError):
             async with model.connect("Be brief.", []):
                 pass
