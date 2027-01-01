@@ -1,5 +1,25 @@
 # Changelog
 
+## [8.0.133](https://github.com/mikeng-io/nora/compare/v8.0.132...v8.0.133) (2027-01-01)
+
+
+### Features
+
+* **signal:** link Nora's first Signal account with one command ([09266e4](https://github.com/mikeng-io/nora/commit/09266e4fc3999d8bfe2d5602339f0d13dd560521))
+
+
+### Bug Fixes
+
+* **connections:** close the gaps the public install reviews found, and try the install whole ([43247bd](https://github.com/mikeng-io/nora/commit/43247bd78b95faed5bf5a4d15ff0bcd5504b72c6))
+* **memory:** all who follow a row stop at the same number of changes ([9fb5258](https://github.com/mikeng-io/nora/commit/9fb5258700ddefb091a7be24eee6e545d063d388))
+* **memory:** nothing counts that lies behind a version that may not be told ([9327c88](https://github.com/mikeng-io/nora/commit/9327c88ab78145b236482d8de202345fda4ab1f0))
+* **signal:** keep whole numbers off both outputs while linking ([e677f41](https://github.com/mikeng-io/nora/commit/e677f41a291d1a6e06557b67bd9442bb385ab1a5))
+
+
+### Performance
+
+* **memory:** go to the current version of a row in one look ([65748ff](https://github.com/mikeng-io/nora/commit/65748ff9a1ed527a7c3e2b67f0f41c1ed5ad878c))
+
 ## [8.0.132](https://github.com/mikeng-io/nora/compare/v8.0.131...v8.0.132) (2027-01-01)
 
 
