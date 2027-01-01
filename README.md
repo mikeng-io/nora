@@ -173,8 +173,10 @@ to be public.
   none of them and the web app alone.
 - **Models:** `openai`, `openrouter`, `gemini` and `anthropic` are known by name.
   Amazon Bedrock and any OpenAI-compatible address work too, such as Ollama or
-  vLLM on your own computer. You choose them in the web app; without it, [name
-  them in a file](docs/operations/install.md#the-models), one for pictures too.
+  vLLM on your own computer. You choose them in the web app. Without it, [name
+  them in `config.toml`](docs/operations/install.md#the-models), one for pictures
+  too, and put the key in `.env` as `OMNIROUTE_API_KEY`: any word will do for a
+  model that takes none.
 - **Other tools:** `nora mcp` lets Claude, Cursor, Codex and other MCP clients
   read what you allow them. [The command line and MCP](docs/operations/mcp-and-cli.md)
   says how.
