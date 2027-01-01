@@ -95,7 +95,8 @@ The provider and model of `[model_routes.lesson_check]`, `[model_routes.judge]`,
 have in its file. With `source = "database"` what the file says of one holds until a value of it is
 stored: the start logs a warning with its name, and the web app shows it as held at the host. To
 change it there, run `nora settings import` and take it out of the file. Once a value is stored,
-another one in the file refuses the start as for every setting.
+another one in the file refuses the start as for every setting, and it is set back only once the
+file no longer names it.
 
 To go back, put the settings into the file again and set `source = "file"`.
 
@@ -833,7 +834,8 @@ Route purposes: tag, proactive, summons, browse, vision,
 speech_format, reaction, standing, judge, lesson_check, dreamer,
 subagent, eval_judge. The judge does the lesson check where `lesson_check` leaves its provider or
 model open, and `[judge] model` where neither names one. The model of the lesson check has to differ
-from the one she reflects with, what stands before the last `/` of a name aside. Image generation keeps its
+from the one she reflects with. A start compares the whole names. Setting one in the web app or over the
+API also refuses two names that differ only in what stands before the last `/`. Image generation keeps its
 existing OAuth provider lanes. Media describers (`[media.describe.<modality>]`)
 inherit `[model_routes.vision]` (or `[llm]`) when `provider` is empty, or select
 any declared `[providers.<name>]` whose `accepts` includes that modality;

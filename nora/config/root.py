@@ -43,7 +43,6 @@ from nora.config.models import (
     ProviderConfig,
     check_models_together,
     check_named_media_providers,
-    same_model,
     with_judge,
 )
 from nora.config.obs import (
@@ -366,10 +365,9 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         """Require a distinct model so the lesson writer cannot judge itself."""
         if settings_unread(info):
             return self
-        # Compared by name: two aliases for one model are not caught.
+        # Compared by whole name: two aliases for one model are not caught.
         judge = self.model_name("lesson_check", self.judge.model)
-        if self.lessons.enabled and same_model(
-                judge, self.model_name("dreamer", self.dreamer_model())):
+        if self.lessons.enabled and judge == self.model_name("dreamer", self.dreamer_model()):
             raise ValueError(
                 f"[judge] model resolves to {judge!r}, the Dreamer's own model: "
                 "the doctrine check must be a model other than the one writing lessons"

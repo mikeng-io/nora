@@ -251,6 +251,66 @@ async def test_a_model_that_would_judge_its_own_lessons_is_not_stored(engine, co
     assert refused.value.why == "clash"
 
 
+CHECK, DREAMS = "model_routes.lesson_check.model", "model_routes.dreamer.model"
+
+
+@pytest.mark.parametrize(("name", "value", "other"), [
+    (CHECK, "openai/gpt-x", DREAMS), (CHECK, "models/gpt-x", DREAMS),
+    (DREAMS, "openai/gpt-x", CHECK), (DREAMS, "models/gpt-x", CHECK)])
+async def test_a_choice_of_one_model_for_both_is_refused_under_another_makers_prefix(
+    engine, config_path, name, value, other,
+):
+    await _import(engine, config_path)
+    await _change(engine, config_path, Change(other, "gpt-x", GENERATED[other]), id_="first")
+    before = await _counts(engine)
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, Change(name, value, GENERATED[name]))
+    assert refused.value.why == "clash" and refused.value.rule is not None
+    assert refused.value.rule["en"] == "A model may not check what it wrote itself."
+    assert await _counts(engine) == before
+    await _change(engine, config_path, Change(name, "openai/gpt-y", GENERATED[name]))
+
+
+async def test_a_host_that_runs_with_such_a_pair_brings_it_in_and_changes_everything_else(
+    engine, config_path,
+):
+    _write(config_path, {CHECK: "check/default", DREAMS: "reflect/default"})
+    await _import(engine, config_path)
+    _write(config_path, dict.fromkeys(SETTINGS), source="database")
+    assert load(config_path, starting=True).model_routes["dreamer"].model == "reflect/default"
+    await _change(engine, config_path, Change("cognition.quiet_seconds", 60, 123.25), id_="one")
+    await _change(engine, config_path, Change("llm.model", "other/model", "generated/model"))
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, Change(DREAMS, "third/default", "reflect/default"),
+                      id_="two")
+    assert refused.value.why == "clash"
+
+
+async def test_an_import_takes_a_main_model_that_the_judge_has_under_its_makers_prefix(
+    engine, config_path,
+):
+    """She reflects with her main model here, which is a setting, and the judge is the file's."""
+    routes = [name for name in SETTINGS if name.startswith("model_routes.")]
+    _write(config_path, {"judge.model": "maker/talker", "llm.model": "talker",
+                         "dreamer.model": None, **dict.fromkeys(routes)})
+    assert "llm.model" in await _import(engine, config_path)
+    _write(config_path, dict.fromkeys(SETTINGS), source="database")
+    assert load(config_path, starting=True).llm.model == "talker"
+
+
+async def test_a_route_is_not_set_back_while_the_file_still_has_it(engine, config_path):
+    await _import(engine, config_path)
+    _write(config_path, {name: None for name in SETTINGS if name != DREAMS}, source="database")
+    before = await _counts(engine)
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, Change(DREAMS, None, GENERATED[DREAMS]))
+    assert (refused.value.why, refused.value.names) == ("in_file", (DREAMS,))
+    assert await _counts(engine) == before
+    _write(config_path, {DREAMS: None}, source="database")
+    await _change(engine, config_path, Change(DREAMS, None, GENERATED[DREAMS]))
+    assert DREAMS not in read_settings(engine.url.render_as_string(hide_password=False))
+
+
 async def test_a_stored_name_this_release_does_not_declare_can_be_set_back(engine, config_path):
     await _import(engine, config_path)
     async with engine.begin() as conn:

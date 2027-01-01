@@ -8,7 +8,6 @@ from nora.app.composition_helpers import _reasoning_effort
 from nora.app.raw_clients import _SourceCompletionClient, _StructuredCompletionClient
 from nora.app.startup import StartupError
 from nora.config import Config
-from nora.config.models import same_model
 from nora.doctrine.loader import DoctrineStore
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
@@ -18,7 +17,7 @@ from nora.obs.metrics import Metrics
 
 def independent_judge_model(cfg: Config) -> str:
     model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
-    if same_model(model, cfg.endpoint("dreamer", cfg.dreamer_model())[2]):
+    if model == cfg.endpoint("dreamer", cfg.dreamer_model())[2]:
         raise StartupError("Graph lesson check requires an independent model from the wake")
     return model
 

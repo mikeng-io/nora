@@ -1,10 +1,13 @@
 """A route override cannot make the wake review its own lessons."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
+import tomlkit
 
 from nora.app.composition_lesson_check import build_graph_lesson_check, independent_judge_model
+from nora.app.model_start import check_models
 from nora.app.startup import StartupError
 from nora.config import ConfigError, ModelRoute, load
 from nora.doctrine.loader import DoctrineStore
@@ -50,18 +53,21 @@ def test_graph_wake_refuses_the_same_resolved_model_with_legacy_lessons_on_or_of
     assert checker is not None and checker.model == "configured-check"
 
 
-@pytest.mark.parametrize(("check", "dreams", "one"), [
-    ("openai/gpt-x", "gpt-x", True), ("gpt-x", "openai/gpt-x", True), ("a/gpt-x", "b/gpt-x", True),
-    ("openai/gpt-x", "openai/gpt-y", False), ("gpt-x", "gpt-x-mini", False),
-])
-def test_one_model_under_two_providers_does_not_check_itself(example_config, check, dreams, one):
-    cfg = example_config.model_copy(update={"model_routes": {
-        "lesson_check": ModelRoute(model=check), "dreamer": ModelRoute(model=dreams)}})
-    if one:
-        with pytest.raises(StartupError, match="requires an independent model"):
-            independent_judge_model(cfg)
-    else:
-        assert independent_judge_model(cfg) == check
+@pytest.mark.parametrize("lessons", [False, True])
+@pytest.mark.parametrize(("check", "dreams"), [
+    ("ollama-cloud/model-x", "vendor/model-x"), ("check/default", "reflect/default"),
+    ("openai/gpt-x", "gpt-x")])
+def test_a_host_whose_two_models_differ_only_before_the_slash_goes_on_starting(
+    example_config_path, monkeypatch, check, dreams, lessons,
+):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
+    data = tomllib.loads(example_config_path.read_text("utf-8"))
+    data["lessons"]["enabled"] = lessons
+    data["model_routes"] = {"lesson_check": {"model": check}, "dreamer": {"model": dreams}}
+    example_config_path.write_text(tomlkit.dumps(data), "utf-8")
+    cfg = load(example_config_path, starting=True)
+    check_models(cfg)
+    assert independent_judge_model(cfg) == check
 
 
 def test_config_loads_judge_model_and_refuses_the_retired_key(example_config_path, tmp_path):

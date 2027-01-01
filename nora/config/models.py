@@ -109,8 +109,9 @@ def with_judge(routes: dict[str, ModelRoute]) -> dict[str, ModelRoute]:
     return {**routes, "lesson_check": ModelRoute(provider=provider, model=model)}
 
 
-def same_model(one: str, other: str) -> bool:
-    """Whether two names are of one model: a provider of many puts the maker's before it."""
+def same_model_ignoring_maker_prefix(one: str, other: str) -> bool:
+    """Whether two names are of one model: a provider of many puts the maker's before it. Only a
+    new choice is held to it: a start compares whole names, or hosts that run would stop."""
     return one.rpartition("/")[2] == other.rpartition("/")[2]
 
 

@@ -232,9 +232,7 @@ def test_the_lesson_check_is_held_apart_from_the_reflection_by_what_each_really_
     rows = {**MAIN, "media.describe.image.model": "eyes"}
     for more, holds in (({}, False), ({f"{CHECK}.model": "second"}, True),
                         ({f"{DREAMS}.model": "dreams"}, True),
-                        ({f"{CHECK}.model": "one", f"{DREAMS}.model": "one"}, False),
-                        ({f"{CHECK}.provider": "openrouter", f"{CHECK}.model": "openai/talker"},
-                         False)):
+                        ({f"{CHECK}.model": "one", f"{DREAMS}.model": "one"}, False)):
         try:
             build(data, new.parent, {**rows, **more})
         except ConfigError as exc:

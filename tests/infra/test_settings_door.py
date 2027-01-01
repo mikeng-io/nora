@@ -624,6 +624,9 @@ async def test_a_route_that_is_still_in_the_file_is_told_as_the_hosts_until_it_i
     assert (said["outcome"], said["payload"]["reason"]) == ("rejected", "in_file")
     await import_settings(door.engine, door.path, operation_id="brought-in", actor=None)
     assert await told() == ("filed/dreams", False, False)
+    back = await door.ask("unitadmin", name, seen="filed/dreams")
+    assert (back["outcome"], back["payload"]["reason"]) == ("rejected", "in_file")
+    assert await told() == ("filed/dreams", False, False)
 
 
 async def test_the_door_as_it_is_built_opens_to_manage_settings_and_to_nothing_else(

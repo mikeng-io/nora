@@ -73,7 +73,9 @@ nobody who may choose a provider can have a key of the host's own server sent to
 - **A job's provider and model are two settings, and count together.** One is set after the other, so a job stays where
   it is while it has another provider than the main model's and no model there.
 - **A provider that no job uses is no part of the configuration.** It can be given a key, and none is asked for it.
-- **She never checks what she learns with the model she reflects with.** A change that would make them one is refused. One model under two providers is one.
+- **She never checks what she learns with the model she reflects with.** A change that would make them one is refused. To
+  a new choice two names are one model where only the maker's prefix differs. A start compares whole names, so a host
+  that runs goes on with what it has.
 
 ## A change
 
