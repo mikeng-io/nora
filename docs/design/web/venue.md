@@ -1,18 +1,18 @@
 ---
 class: design
-subject: the venue, singing together in the world, aligned by song position
+subject: the venue, singing together in the portal, aligned by song position
 owns:
-  - venue: "the world's first building, where people sing or listen together over audio Nora's own connections carry"
+  - venue: "a part of the portal where people sing or listen together over audio Nora's own connections carry"
   - song position tag: "the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time"
 area: web
 links:
-  - {to: docs/design/web/world.md, rel: uses}
+  - {to: docs/design/web/README.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
 ---
 
 # The venue
 
-The venue is the first building in the [world](world.md): karaoke and concerts.
+The venue is a part of the [portal](README.md) for karaoke and concerts.
 Nora owns the audio path here, which is why two problems that Discord's voice
 cannot solve become solvable.
 
@@ -39,7 +39,7 @@ from one shared start signal.
 - Each listener plays its own instrumental a fixed delay behind the singer and
   places the voice at its tagged position. Network delay and jitter stop
   mattering, because alignment is by song position, not arrival time.
-- Lyrics, avatar animation and any score follow the same clock.
+- Lyrics, the picture of who sings and any score follow the same clock.
 
 **Device latency is still real.** Bluetooth output adds delay the connection
 cannot see, and a browser's reported output latency is unreliable. A one-time

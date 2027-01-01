@@ -58,7 +58,8 @@ privacy and terms texts change only with their next real change of text.
 
 - **W3** The sample answers in the shape and with the kind of value the real API sends, as noted beside the
   contract in `portal/contract/shapes.json`: ids as she makes them, her tools' own names, a model with a
-  stroke in its name, a name of forty letters. A sample that is tidier than she is hides what a page does.
+  stroke in its name, a name of forty letters. A [sample](sample.md) that is tidier than she is hides what a page does,
+  and so does a story told in it that is.
 - **W4** A button says what it does, not where the thing lives.
 
 ## Table, list or cards

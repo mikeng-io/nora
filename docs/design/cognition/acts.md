@@ -92,7 +92,7 @@ executor and reports once, when it ends. Every job is one of three kinds.
 
 | kind | is | runs on | holds |
 |---|---|---|---|
-| **service job** | bounded work of trusted code, Nora's own or a provider's, whose steps code fixes, one call or a fixed pipeline: a video, an image, a document rendered to a file, a world object | a job runner on Nora's side | only the credentials its services need; the artifacts it takes and makes are objects in custody |
+| **service job** | bounded work of trusted code, Nora's own or a provider's, whose steps code fixes, one call or a fixed pipeline: a video, an image, a document rendered to a file | a job runner on Nora's side | only the credentials its services need; the artifacts it takes and makes are objects in custody |
 | **sub-agent job** | a model loop over many steps, Nora behind the scenes ([sub-agents](../subagents/README.md)) | its own executor on Nora's side | a closed tool list; no files on Nora's side: its files are in its own folder in the computer, or in custody |
 | **computer task** | work in the scope's [computer](../computer/README.md), where untrusted code runs: a command, a model-written script, a browser on a page, a coding worker, or a file read, written or moved in or out | that computer | no Nora credential |
 

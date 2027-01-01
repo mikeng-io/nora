@@ -48,6 +48,8 @@ radius, 16 to 24px padding, no eyebrow labels.
   petal-wash disc, with a 2px petal ring while she is active.
 - Where the interface speaks of her alone (the rail, the head of the conversation, her
   own page) the emblem stands in [her rosette](motion.md), which shows what she is doing.
+- The [World](../web/world.md) is the one page on which she stands as a figure. Her state there is
+  the rosette's, in the same words.
 - Her words sit on petal wash; everyone else's on surface. Her presence dot is
   petal; other people's are their person hue.
 

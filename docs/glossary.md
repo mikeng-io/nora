@@ -53,7 +53,6 @@
 | authority order | law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | automatic registration | making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself |  | [design/identity/registration.md](design/identity/registration.md) |
 | autoplay |  |  | [design/voice/music.md](design/voice/music.md) |
-| avatar reading | the items Nora attaches to a person's avatar from what she holds about them in this unit, which that person may hide |  | [design/web/world.md](design/web/world.md) |
 | backup set | the coordinated snapshot of PostgreSQL databases, object store, settings, state directories and optional volumes taken with writers stopped under the deploy lock |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
 | basis | the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | behaviour case | a live case that measures one loop decision from a checkpoint, repeated for a rate |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
@@ -188,6 +187,7 @@
 | graph engine | the two sides of the one way to the graph: the query engine reads it, and what is written goes through the store part, over one schema, one boundary and one set of rules for forgetting |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
+| ground | the piece of the World that stands for one shared room and holds the matters that came from it |  | [design/web/world.md](design/web/world.md) |
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
 | group room | a platform chat or channel Nora takes part in, found by its platform addresses |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
@@ -304,6 +304,7 @@
 | PersonRef | the typed reference to a resolved identity that code passes instead of a raw platform id |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | Petal Rule | petal means Nora and nothing else |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | pick | a person's own explicit choice among an offer's options, recorded as their item |  | [design/web/cards.md](design/web/cards.md) |
+| picture place | a place of the desk that is a picture and fills the window: the map, the graph, the World and a call |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | place resolution |  |  | [design/location/README.md](design/location/README.md) |
 | placement | the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | platform account | one provider-side registration with one or more typed identifiers, held by one identity |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -383,6 +384,7 @@
 | run receipt | the per-run report of execution, measurement validity, behaviour, counts and spend |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | running version | the build stamp baked into the image, the only statement of what this process is |  | [design/agent/version.md](design/agent/version.md) |
 | runtime port | the one interface Nora uses to run commands, read and write files and move bytes in a computer |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
+| sample | the web app built to answer itself with invented people, rooms and matters, with no way to any Nora |  | [design/web/sample.md](design/web/sample.md) |
 | sandboxed production subject | Nora obtained through the production composition root and restored to the state she held at the case's moment |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | scope | the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | scoped authority |  |  | [design/identity/access.md](design/identity/access.md) |
@@ -421,7 +423,7 @@
 | spatial collector |  |  | [design/presence/README.md](design/presence/README.md) |
 | speakability |  |  | [design/voice/README.md](design/voice/README.md) |
 | speech model | a model that hears sound and answers in sound by itself, with no text step between |  | [design/voice/live-call.md](design/voice/live-call.md) |
-| stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
+| stage and desk | the two registers of one system: the public site, which tells an authored story, and the portal and docs, which show what was read |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | stakes | what happens if nobody does anything, to whom and by when; it says what comes first, which nearness does not |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
@@ -474,7 +476,7 @@
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | usage record | what one model call used: whose model, which one and how many tokens, held with the call's entry in the audit log, without a word of it |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
-| venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
+| venue | a part of the portal where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
 | wake gate |  |  | [design/voice/README.md](design/voice/README.md) |
@@ -491,8 +493,7 @@
 | work door | the way to ask Nora for one piece of recorded work when she runs without intervals of her own |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
-| world | a shared 3D place visited in the portal whose fixed base is built by hand and whose contents are a presentation of the unit's graph |  | [design/web/world.md](design/web/world.md) |
-| world placement | Nora's act of making a claim or intention real as an object in her unit's world, with a short spec of how it looks |  | [design/web/world.md](design/web/world.md) |
+| World | the open threads one person may see, drawn as a place: a ground for each room and Nora at home in the middle; it holds nothing and shows nothing that their list of threads does not |  | [design/web/world.md](design/web/world.md) |
 | world response | a non-model external response returned inside a trial's isolated dependency boundary |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | write context | who writes, on whose authority, in which unit and place, and what they were shown; minted by code and never widened by the writer |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | write engine | what stands above the store part for whoever may be refused: it checks what Nora proposes and what people ask, and answers in the form of the query engine |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |

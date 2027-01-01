@@ -3,7 +3,7 @@ class: design
 subject: appearance, the visual system every surface of Nora is drawn in
 owns:
   - paper and thread: "the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes"
-  - stage and desk: "the two registers of one system: the cinematic public site, and the quiet portal and docs"
+  - stage and desk: "the two registers of one system: the public site, which tells an authored story, and the portal and docs, which show what was read"
 area: appearance
 links:
   - {to: docs/design/appearance/identity.md, rel: uses}
@@ -33,10 +33,12 @@ pulls them forward.
   through, an interaction that teaches.
 - **Desk** (the portal and the docs): quiet and legible. A place you look
   things up in; motion confirms, and one living thread runs behind the words.
+  A few of its places [are a picture](motion.md#places-that-are-a-picture).
 
 Both share every token, the type families and the rules of [colour](colour.md)
-and [typography](typography.md). The stage may do what the desk may not: the desk
-has its [one thread](motion.md), and never the stage's camera, scroll or figure.
+and [typography](typography.md). What parts them is where the picture comes from: **the stage tells a story
+somebody wrote**, and the reader's scroll plays it. **The desk shows only what was read**, now and
+for this reader; no scroll plays it, and nothing on it is acted out.
 
 ## What the system rejects
 
@@ -52,7 +54,7 @@ herself.
 | [identity](identity.md) | one Nora in two forms, her recognition anchors, the canonical image, the clasp emblem |
 | [colour](colour.md) | the palette, its roles and the rules that keep copper and petal apart |
 | [typography](typography.md) | the families, the type rules, shape and depth |
-| [motion](motion.md) | how the desk confirms and its one thread lives; how the stage lives; reduced motion; performance |
+| [motion](motion.md) | how the desk confirms, its one thread and its pictures; how the stage lives; reduced motion; performance |
 | [components](components.md) | buttons, inputs, navigation, how Nora appears in the interface, maps, data and states |
 | [stage](stage.md) | the world and its motifs: the Cognitive Graph made visible |
 | [modeling](modeling.md) | evidence levels for modeled and animated forms |

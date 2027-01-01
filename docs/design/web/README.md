@@ -44,6 +44,7 @@ what a person does in it is that person's own recorded act. Its look is [appeara
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
+| **World** | the same threads as a [place](world.md), a ground for each room, with Nora at home in it |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **each [app](../api/callers.md#apps) that the instance names** | no page here: its name in the menu leads straight to it, in a new tab |
@@ -87,9 +88,6 @@ new, so a page that stays open reads it again now and then.
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are
 found from a thread, a room, a search or her message.
-
-The [world](world.md), with its [venue](venue.md), is a further place drawn from
-the same presentations.
 
 ## Getting around
 
@@ -297,4 +295,6 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [health](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |
-| [world](world.md), [venue](venue.md) | the shared 3D place and its first building |
+| [world](world.md) | open threads as a place, with Nora at home in it |
+| [venue](venue.md) | singing together, aligned by song position |
+| [sample](sample.md) | the web app with invented people and no Nora behind it |
