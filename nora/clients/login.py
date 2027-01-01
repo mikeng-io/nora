@@ -14,9 +14,18 @@ from collections.abc import Callable
 from typing import Any, TextIO
 
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
-from .issuer import RENEWAL_SCOPE, discover, origin_of, register, unregister
+from .issuer import (
+    RENEWAL_SCOPE,
+    discover,
+    is_removable,
+    may_be_asked,
+    origin_of,
+    register,
+    unregister,
+)
+from .output import printable
 from .sign_ins import SignIns, name_of, token_fields
-from .transport import DEFAULT_TIMEOUT_SECONDS, exchange
+from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 CLIENT_NAME = "nora command line"
@@ -81,8 +90,8 @@ def run_login(
     sign-in under the name `instance`, or the server's host where none is given."""
     err = sys.stderr if stderr is None else stderr
     origin = origin_of(server)
-    if origin is None:
-        err.write("wrong use: invalid server address; pass https://host\n")
+    if origin is None or not may_be_called(origin):
+        err.write("wrong use: invalid server address; pass https://host, or http on this device\n")
         return EXIT_WRONG_USE
     name = name_of(origin, instance)
     if (taken := COMMAND_LINE_SIGN_INS.taken(origin, name)) is not None:
@@ -100,6 +109,9 @@ def run_login(
     if client is None:
         err.write(f"unavailable: {origin} did not register this device ({why})\n")
         return EXIT_UNAVAILABLE
+    if not is_removable(origin, client):  # nor is that address asked to end it
+        err.write(f"unavailable: {origin} gives no way to end the sign-in again\n")
+        return EXIT_UNAVAILABLE
     reply = exchange("POST", meta["device_authorization_endpoint"],
                      timeout_seconds=timeout_seconds, form={
         "client_id": client["client_id"], "scope": RENEWAL_SCOPE, "audience": meta["resource"]})
@@ -108,13 +120,18 @@ def run_login(
         unregister(client, timeout_seconds)
         err.write(f"unavailable: {origin} did not start a sign-in ({reply.why or reply.status})\n")
         return EXIT_UNAVAILABLE
-    err.write(f"Open {device.get('verification_uri')} where you are signed in to Nora,\n"
-              f"and type this code: {device.get('user_code')}\n")
+    page = device.get("verification_uri")
+    if not isinstance(page, str) or not may_be_asked(origin)(page):
+        unregister(client, timeout_seconds)
+        err.write(f"unavailable: {origin} names no usable page to approve the sign-in on\n")
+        return EXIT_UNAVAILABLE
+    err.write(f"Open {printable(page)} where you are signed in to Nora,\n"
+              f"and type this code: {printable(str(device.get('user_code')))}\n")
     tokens, failed = _wait_for_token(meta, client["client_id"], device,
                                      timeout=timeout_seconds, sleep=sleep, clock=clock)
     if tokens is None:
         unregister(client, timeout_seconds)
-        err.write(f"not signed in: {failed}\n")
+        err.write(f"not signed in: {printable(str(failed))}\n")
         return EXIT_NOT_SIGNED_IN
     COMMAND_LINE_SIGN_INS.save(
         origin, {"server": origin, "instance": name, **client, **token_fields(tokens)})
