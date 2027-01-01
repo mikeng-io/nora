@@ -15,7 +15,7 @@ from scripts import ci_ledger, ci_night, ci_shards
 from tests.architecture.test_ci_plan_ledger import shard_report
 
 ROOT = Path(__file__).resolve().parents[2]
-GREEN = {job: {"result": "success"} for job in ("plan", "backend", "web")}
+GREEN = {job: {"result": "success"} for job in ("plan", "backend", "web", "speed")}
 
 
 def _reports(*, red: str = "", shards: int = ci_shards.SHARDS) -> None:
@@ -47,11 +47,13 @@ def test_a_green_night_says_nothing(night):
 def test_each_red_test_is_named(night, monkeypatch):
     late = "tests/unit/test_generated_3.py"
     _reports(red=late)
-    monkeypatch.setenv("NEEDS", json.dumps({**GREEN, "web": {"result": "failure"}}))
+    failed = {job: {"result": "failure"} for job in ("web", "speed")}
+    monkeypatch.setenv("NEEDS", json.dumps({**GREEN, **failed}))
     assert ci_night.report() == 1
     [told] = night
-    assert told["title"].endswith(": 2") and f"{late}::test_late" in told["description"]
+    assert told["title"].endswith(": 3") and f"{late}::test_late" in told["description"]
     assert "the web app" in told["description"]
+    assert "what the graph's reads cost" in told["description"]
 
 
 def test_a_missing_machine_is_told_and_never_green(night):

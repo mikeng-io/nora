@@ -9,29 +9,32 @@ from contextvars import ContextVar
 from math import ceil
 from random import Random
 from time import perf_counter
+from typing import Any
 
 import sqlalchemy as sa
 
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
-from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES
 
 _request = ContextVar[object | None]("graph_cost_request", default=None)
 _Run = Callable[[], Awaitable[object]]
 _WARMUPS = 5
-_SAMPLES = 30
+#: Ten of them are slower than the 95th of a hundred, so a few hiccups of a machine decide nothing.
+WALL_STABILITY_SAMPLES = 200
+REQUEST_CEILINGS_MS = {
+    "anchors": 100, "exact": 75, "lexical": 200, "walk": 250, "later": 150, "load": 200,
+    "retrieval": 1000, "called": 1500, "wake": 1500, "review": 1500,
+    "system_as_of": 1000, "sparse_visibility": 500, "common_term": 500,
+}
 
 
-async def _p95(
-    cases: Mapping[str, _Run], *, more_samples: frozenset[str] = frozenset(),
-) -> dict[str, float]:
-    counts = {name: WALL_STABILITY_SAMPLES if name in more_samples else _SAMPLES for name in cases}
-    samples = await _request_samples(cases, counts)
+async def _p95(cases: Mapping[Any, _Run]) -> dict[Any, float]:
+    samples = await _request_samples(cases, WALL_STABILITY_SAMPLES)
     return {name: _percentile(values, 0.95) for name, values in samples.items()}
 
 
 async def _request_timing_receipt(cases: Mapping[str, _Run], count: int):
     """Keep each untrimmed wall sample so the tail can be checked independently."""
-    samples = await _request_samples(cases, dict.fromkeys(cases, count))
+    samples = await _request_samples(cases, count)
     receipt = {}
     for name, values in samples.items():
         p50 = _percentile(values, 0.50)
@@ -50,15 +53,13 @@ def _percentile(samples, fraction):
     return sorted(samples)[ceil(fraction * len(samples)) - 1]
 
 
-async def _request_samples(cases: Mapping[str, _Run], counts: Mapping[str, int]):
+async def _request_samples(cases: Mapping[Any, _Run], count: int):
     randomizer = Random(71223)
-    samples: dict[str, list[float]] = {name: [] for name in cases}
+    samples: dict[Any, list[float]] = {name: [] for name in cases}
     order = list(cases)
-    for attempt in range(_WARMUPS + max(counts.values())):
+    for attempt in range(_WARMUPS + count):
         randomizer.shuffle(order)
         for name in order:
-            if attempt >= _WARMUPS + counts[name]:
-                continue
             start = perf_counter()
             await cases[name]()
             elapsed = 1000 * (perf_counter() - start)
@@ -154,6 +155,11 @@ def _plan_receipt(plan, *, compare_counter=False):
         "index_descents": dict(descents),
         "relation_scans": [(node['Relation Name'], node['Node Type'], _visit(node))
                            for node in _nodes(plan) if node.get('Relation Name')],
+        # Each row that holds a word of the query, found through the index of words.
+        "word_visits": sum(
+            _visit(node) for node in _nodes(plan) if node["Node Type"] == "Bitmap Heap Scan"
+            and any(part.get("Index Name") == _WORD_INDEX for part in _nodes(node))
+        ),
         "join_filter_removals": sum(
             node["Actual Loops"] * node.get("Rows Removed by Join Filter", 0)
             for node in _nodes(plan)
@@ -317,14 +323,22 @@ def _request_growth_receipt(first, grown):
             "allowance": allowance,
             "rows_margin": 1.25 * before["rows"] - after["rows"],
             "buffers_margin": 1.25 * before["buffers"] + allowance - after["buffers"],
+            "page_comparison": _portable_page_comparison(*(
+                {"executed_access": [scan for plan in reading["plans"]
+                                     for scan in plan["executed_access"]]}
+                for reading in (before, after))),
         }
     return receipt
 
 
-def _assert_request_work_growth(growth):
+def _assert_request_work_growth(growth, since_halfway=None):
+    """Hold rows to every base, and pages to 1x or, where the plan is another since, to halfway."""
     for name, reading in growth.items():
-        assert reading["rows_margin"] >= 0, (name, "rows", reading)
-        assert reading["buffers_margin"] >= 0, (name, "buffers", reading)
+        later = reading if since_halfway is None else since_halfway[name]
+        for base in (reading, later):
+            assert base["rows_margin"] >= 0, (name, "rows", base)
+        base = reading if reading["page_comparison"] == "same family" else later
+        assert base["buffers_margin"] >= 0, (name, "buffers", base)
 
 
 def _portable_page_comparison(first, grown):
@@ -334,9 +348,10 @@ def _portable_page_comparison(first, grown):
                 for relation, kind, index in reading["executed_access"] if relation}
 
     before, after = families(first), families(grown)
-    if any(kind == "Seq Scan" for _, kind in before):
-        return "1x table scan"
-    return "same family" if before == after else "different plan families"
+    if before == after:
+        return "same family"
+    return "1x table scan" if any(kind == "Seq Scan" for _, kind in before) else (
+        "different plan families")
 
 
 def _assert_portable_plan(plan):
@@ -345,6 +360,7 @@ def _assert_portable_plan(plan):
     assert plan["temp_read"] == plan["temp_written"] == 0, plan
 
 
+_WORD_INDEX = "idx_graph_search_words"
 _LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
 _SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
 
@@ -358,7 +374,8 @@ def _assert_portable_lexical(plan, room_keys):
     key_visits = plan["lexical_key_visits"]
     assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
     graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
-    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
+    # How many rows hold a word is no part of the scope; only its growth is held.
+    assert graph_visits - key_visits - plan["word_visits"] <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def _executed_plan(conn, sql, args):

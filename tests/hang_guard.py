@@ -11,8 +11,12 @@ from typing import Any
 
 import pytest
 
+from scripts.ci_shards import NAMED_TEST_FILES
+
 #: No measure of a test: the longest takes 160 s with its services standing still half the time.
 SECONDS = 600
+#: A measurement that runs by name fills its database with millions of rows first.
+BY_NAME_SECONDS = 7200
 
 
 def _waiting() -> Iterator[str]:
@@ -52,8 +56,9 @@ def pytest_runtest_setup() -> Iterator[None]:
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_runtest_call() -> Iterator[None]:
-    with ends(SECONDS):
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    by_name = item.nodeid.partition("::")[0] in NAMED_TEST_FILES
+    with ends(BY_NAME_SECONDS if by_name else SECONDS):
         return (yield)
 
 

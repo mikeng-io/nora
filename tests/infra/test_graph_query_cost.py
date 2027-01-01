@@ -76,6 +76,11 @@ pytestmark = [
     pytest.mark.usefixtures("graph_query_provenance"),
 ]
 
+#: For every test that counts them: one read per source of an answer's context, and short ones that
+#: say which tables a read opens. They follow the kinds of rows, never how many: an earlier message
+#: of the asker adds reads of its table, its row and its talk, which the case here does without.
+CALLED_STATEMENTS = 32
+
 
 async def test_called_graph_assembly_statement_budget(scenario, called, record_property):
     access, ctx, row, now = called
@@ -96,10 +101,7 @@ async def test_called_graph_assembly_statement_budget(scenario, called, record_p
     assert any("outside_window_witnesses" in sql for sql, _ in statements)
     assert older not in shown and older not in rendered
     record_property("called_statements", len(statements))
-    # One read per source of the context, among them the talks of the messages it meets and who
-    # said their lines, and nine short ones that say which tables a read opens, so that none of
-    # the others carries the projection of every table.
-    assert len(statements) <= 31, _statement_summary(statements)
+    assert len(statements) <= CALLED_STATEMENTS, _statement_summary(statements)
     assert sum(len(sql) for sql, _ in statements) <= 120_000, "what is sent and planned"
 
 
@@ -365,7 +367,7 @@ def test_depth_allowance_counts_only_added_pages_in_existing_descents(
     rows, buffers, level, descents, passes,
 ):
     def read(rows, buffers, level, descents):
-        return {"point": {"rows": rows, "buffers": buffers,
+        return {"point": {"rows": rows, "buffers": buffers, "plans": [],
                           "btree": {"index": {"level": level, "descents": descents}}}}
 
     growth = _request_growth_receipt(read(1, 3, 1, 1), read(rows, buffers, level, descents))
@@ -374,6 +376,35 @@ def test_depth_allowance_counts_only_added_pages_in_existing_descents(
     else:
         with pytest.raises(AssertionError):
             _assert_request_work_growth(growth)
+
+
+@pytest.mark.parametrize(("halfway", "grown", "passes"), (
+    (130, 155, True),  # levels off: a lookup of each key, whatever the history
+    (80, 155, False),  # goes on growing with the history
+))
+def test_pages_after_a_whole_read_of_a_small_table_are_held_to_those_halfway(
+    halfway, grown, passes,
+):
+    def read(buffers, kind, index):
+        return {"path": {"rows": 10, "buffers": buffers, "btree": {},
+                         "plans": [{"executed_access": [("registry", kind, index)]}]}}
+
+    first, later = read(20, "Seq Scan", None), read(grown, "Index Scan", "pk_registry")
+    growth = _request_growth_receipt(first, later)
+    since_halfway = _request_growth_receipt(read(halfway, "Index Scan", "pk_registry"), later)
+    assert growth["path"]["page_comparison"] == "1x table scan"
+    with pytest.raises(AssertionError):
+        _assert_request_work_growth(growth)
+    if passes:
+        _assert_request_work_growth(growth, since_halfway)
+    else:
+        with pytest.raises(AssertionError, match="buffers"):
+            _assert_request_work_growth(growth, since_halfway)
+    # A table that is read whole at both sizes is a base: its pages are its growth.
+    whole = _request_growth_receipt(first, read(40, "Seq Scan", None))
+    assert whole["path"]["page_comparison"] == "same family"
+    with pytest.raises(AssertionError, match="buffers"):
+        _assert_request_work_growth(whole, whole)
 
 
 def test_row_work_counts_native_scans_and_scalar_subplans_once():

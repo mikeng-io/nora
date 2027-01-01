@@ -23,6 +23,8 @@ _MOST_CHARS = 4096  # Discord refuses a longer description.
 #: A hosted machine, or one service on it, stands still about this long now and then.
 _STILL_SECONDS = 3.0
 _BETWEEN_SECONDS = (0.3, 1.2)
+#: The jobs whose failure is a red test, though no report here names which.
+_WITHOUT_REPORT = {"web": "the web app", "speed": "what the graph's reads cost"}
 
 
 def under_load(command: list[str]) -> int:
@@ -124,9 +126,11 @@ def _readable(reports: Path) -> list[ci_ledger.Results]:
 
 def found(reports: Path, attempt: int, needs: dict[str, dict]) -> tuple[list[str], list[str]]:
     """The red tests, and what could not be judged."""
-    red = ["the web app: see the run"] if needs["web"]["result"] == "failure" else []
+    red = [f"{what}: see the run" for job, what in _WITHOUT_REPORT.items()
+           if needs[job]["result"] == "failure"]
     unknown = [f"{job}: {need['result']}" for job, need in sorted(needs.items())
-               if need["result"] not in ("success", *(["failure"] if job == "web" else []))]
+               if need["result"] != "success"
+               and not (job in _WITHOUT_REPORT and need["result"] == "failure")]
     try:
         attempts = ci_ledger.downloaded_attempts(
             reports, attempt, sharded=True, count=ci_shards.SHARDS)
@@ -140,12 +144,12 @@ def _message(red: list[str], unknown: list[str]) -> dict:
     lines = [f"• {line[:200]}" for line in [*red, *unknown][:_SHOWN]]
     more = len(red) + len(unknown) - len(lines)
     return {
-        "title": f"Tests that a busy machine turns red: {len(red)}" if red
+        "title": f"Red tests of the night: {len(red)}" if red
         else "The nightly run under load is incomplete",
         "url": (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
                 f"/actions/runs/{os.environ['GITHUB_RUN_ID']}"),
         "description": "\n".join([
-            "No release is held back. Each of these can stop one some day.",
+            "No release is held back. One that a busy machine turns red can stop one some day.",
             *([f"{more} more are in the run."] if more else []), "", *lines])[:_MOST_CHARS],
         "color": 0xF59E0B,
         "footer": {"text": os.environ["GITHUB_REPOSITORY"]},

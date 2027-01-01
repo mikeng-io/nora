@@ -91,8 +91,6 @@ def test_graph_query_wall_time_collects_only_with_an_explicit_selector():
             "test_graph_seed_window_request_rows[small-above_budget]",
             "test_graph_in_window_real_shape_ceilings[7655]",
             "test_graph_real_lexical_scope_budget_p95[13000]",
-            "test_graph_legacy_request_p95[small-10]",
-            "test_graph_legacy_vector_p95[small-10]",
         ),
     }
     _, serial = gate.partition((str(ROOT / "tests"),))
