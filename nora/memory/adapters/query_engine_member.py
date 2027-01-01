@@ -50,6 +50,7 @@ from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
+from nora.memory.adapters.query_engine_situations import situation_places
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
@@ -79,6 +80,7 @@ from nora.memory.domain.query_engine import (
     SkillAccount,
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.situations import SituationPlace
 from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
 
 
@@ -631,6 +633,13 @@ class SqlMemberRead:
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]:
         return await self._session.anchor_candidates(room, with_event=with_event)
+
+    async def situation_places(
+        self, *, room: str | None, words: str | None, people: tuple[str, ...],
+        thing: str | None, quiet: bool,
+    ) -> GraphReadResult[SituationPlace]:
+        return await situation_places(
+            self._session, room=room, words=words, people=people, thing=thing, quiet=quiet)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
         return await self._session.stopped(intentions)

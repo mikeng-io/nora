@@ -17,6 +17,7 @@ from nora.memory.domain.member_scope import MemberScope
 if TYPE_CHECKING:
     from nora.memory.domain.holdings import Window
     from nora.memory.domain.retrieval import ReadingRoom
+    from nora.memory.domain.situations import SituationPlace
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
 #: Partial and unavailable name their `cause`. A bound that was reached is a `stop`, beside any.
@@ -347,6 +348,11 @@ class MemberGraphRead(Protocol):
     async def anchor_candidates(
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]: ...
+
+    async def situation_places(
+        self, *, room: str | None, words: str | None, people: tuple[str, ...],
+        thing: str | None, quiet: bool,
+    ) -> GraphReadResult[SituationPlace]: ...
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]: ...
 

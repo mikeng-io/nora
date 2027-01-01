@@ -98,6 +98,7 @@ from nora.memory import (
     intake_operations_route,
     offers_route,
     posts_view,
+    situations_route,
     threads_route,
 )
 from nora.music import DoorMusic, music_operations_route, music_routes
@@ -552,6 +553,8 @@ def _member_graph_routes(
                         functools.partial(threads_route, primary_room=primary_room,
                                           place_ids=place_ids, offers=offers),
                         holdings_route)]
+    routes.append(situations_route(graph=graph, bindings=bindings, viewer_access=access,
+                                   screen=screen, room_label=room_label, primary_room=primary_room))
     if herself is not None:
         routes += herself_routes(herself, ByCaller(*(LearnedSkillReads(
             graph=held, bindings=bindings, viewer_access=access, screen=screen).shown

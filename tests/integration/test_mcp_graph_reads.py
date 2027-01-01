@@ -107,10 +107,26 @@ async def _seed(engine: Any) -> None:
                       **of_group)
 
 
+async def _seed_situations(engine: Any) -> None:
+    graph = SqlCognitiveGraph(engine)
+    derived = {"lineage": Lineage.of({ROW: (unresolved(OWN_CHAT),)}).to_json()}
+    of_group = {"unit": UNIT.id, "origin_room": GROUP}
+    for key, more in (("group", {}), ("own-chat", {"origin_room": OWN_CHAT}), ("derived", derived),
+                      ("place", {"exposure": "location"})):
+        await _seed_claim(graph, graph_id=f"s-{key}", part="situation", sort="ongoing",
+                          text=f"The lantern stands at {WHERE}", **{**of_group, **more})
+    for target in ("said", "said-in-private"):
+        await _seed_edge(engine, src="s-group", dst=target, edge_type="cites", unit=UNIT.id)
+    for plan in ("group", "own-chat", "ended"):
+        await _seed_edge(engine, src=f"intention:{plan}", dst="s-group", edge_type="rests_on",
+                         unit=UNIT.id)
+
+
 @dataclass
 class World:
     own: Any  # the person's own session
     mcp: Outside
+    engine: Any
 
     async def person(self, path: str) -> Any:
         async with self.own.get(path, headers=HEADERS) as resp:
@@ -161,7 +177,7 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
             routes=routes, operations=operations, identify=identify, record=lambda *_: None,
             trace_id=lambda: None))
         yield World(own, await outside(
-            aiohttp_client, "alice", routes=routes, operations=operations, kinds=KINDS))
+            aiohttp_client, "alice", routes=routes, operations=operations, kinds=KINDS), engine)
     finally:
         await engine.dispose()
 
@@ -182,6 +198,36 @@ async def test_every_list_of_the_graph_leaves_out_what_may_not_leave(world: Worl
     # What was said in private is not among what a claim rests on.
     [claim] = await world.mcp.items(f"/v1/graph/claims?unit={UNIT.id}")
     assert [source["text"] for source in claim["sources"]] == ["Alice is at [location withheld]"]
+
+
+async def test_situations_leave_out_what_may_not_leave_in_the_list_and_in_a_query(
+    world: World,
+) -> None:
+    await _seed_situations(world.engine)
+    path = f"/v1/graph/situations?unit={UNIT.id}"
+
+    async def asked(client: Any, **body: Any) -> Any:
+        async with client.post("/v1/graph/queries", headers=HEADERS, json={
+                "collection": "situations", "unit": UNIT.id, **body}) as resp:
+            assert resp.status == 200, await resp.text()
+            return (await resp.json())["payload"]["items"]
+
+    for own, told in (
+            ((await world.person(path))["payload"]["items"], await world.mcp.items(path)),
+            *[(await asked(world.own, **body), await asked(world.mcp._client, **body))
+              for body in ({"words": "lantern"}, {"about": "alice"})]):
+        kept = {item["id"]: item for item in own}
+        assert set(kept) == {"s-group", "s-own-chat", "s-derived", "s-place"}
+        assert {one["id"] for one in kept["s-group"]["intentions"]} == {
+            "intention:group", "intention:own-chat"}
+        [item] = told
+        assert (item["id"], item["evidence"], [one["id"] for one in item["intentions"]]) == (
+            "s-group", ["said"], ["intention:group"])
+        whole = json.dumps(told)
+        assert not [part for part in (*OF_A_POINT, *INSIDE.values(), *WITHHELD) if part in whole]
+    for key in ("s-own-chat", "s-derived", "s-place", "c-group"):
+        _, body = await world.mcp.get(f"/v1/graph/situations/{key}")
+        assert (body["outcome"], body["payload"]) == ("nothing_found", None), key
 
 
 async def test_one_thread_or_holding_that_may_not_leave_is_as_one_that_is_not_there(
