@@ -26,6 +26,7 @@ from tests.fixtures.graph_query_vector_probe import (
     measure_retrieval_vector,
     request_database,
 )
+from tests.infra.test_graph_query_cost import CALLED_STATEMENTS
 from tests.infra.test_retrieval_scope import READ, UNIT
 
 _MODEL = "fixture-model"
@@ -195,4 +196,4 @@ async def measure_real_shape(
         assert all(row["temp_blocks"] == 0 and row["p95_ms"] <= row["ceiling_ms"]
                    for row in receipt.values()), receipt
         assert receipt["vector_seed"]["path"] == expected_path
-        assert receipt["called"]["statements"] <= 20
+        assert receipt["called"]["statements"] <= CALLED_STATEMENTS

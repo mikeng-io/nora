@@ -47,11 +47,13 @@ def test_a_green_night_says_nothing(night):
 def test_each_red_test_is_named(night, monkeypatch):
     late = "tests/unit/test_generated_3.py"
     _reports(red=late)
-    monkeypatch.setenv("NEEDS", json.dumps({**GREEN, "web": {"result": "failure"}}))
+    failed = {job: {"result": "failure"} for job in ("web", "speed")}
+    monkeypatch.setenv("NEEDS", json.dumps({**GREEN, **failed}))
     assert ci_night.report() == 1
     [told] = night
-    assert told["title"].endswith(": 2") and f"{late}::test_late" in told["description"]
+    assert told["title"].endswith(": 3") and f"{late}::test_late" in told["description"]
     assert "the web app" in told["description"]
+    assert "what the graph's reads cost" in told["description"]
 
 
 def test_a_missing_machine_is_told_and_never_green(night):
