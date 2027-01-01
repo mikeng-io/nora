@@ -149,7 +149,7 @@ def _values(instance: Instance, env: EnvFile, report: Report) -> None:
             report.warn(f"{recogniser} does not recognise {credential}")
     for platform in PLATFORMS:
         name = GIVEN.get(platform)
-        if given_in_the_web_app(platform, env, profiles):
+        if platform == "signal" or given_in_the_web_app(platform, env, profiles):
             continue
         if platform in profiles and name and not values.get(name):
             report.warn(f"{platform} waits for {name} in .env, and hears nothing until then")
@@ -157,6 +157,18 @@ def _values(instance: Instance, env: EnvFile, report: Report) -> None:
         folder = instance.folder / (values.get("EMBEDDER_MODELS_DIR") or "../../models/embedder")
         if missing := [name for name in _MODEL_FILES if not (folder / name).is_file()]:
             report.warn(f"embedder waits for {', '.join(missing)} in {folder}")
+
+
+def _signal(compose: Compose, env: EnvFile, report: Report) -> None:
+    """Without a number in `.env` its bridge starts signal-cli only for the one linked account."""
+    if "signal" not in profiles_of(env) or env.get(GIVEN["signal"]):
+        return
+    if compose.ask("exec", "-T", "signal-bridge", "curl", "-fsS", "-m", "5",
+                   "http://127.0.0.1:18080/api/v1/check").code == 0:
+        report.fine("signal runs with the account that is linked")
+    else:
+        report.warn("signal does not run with a linked account: it waits for one, or, where "
+                    f"several are linked, for {GIVEN['signal']} in .env")
 
 
 def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
@@ -173,6 +185,7 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
     if not runs:
         report.fine(f"she does not run now; to start her: nora up{instance.named}")
         return
+    _signal(compose, env, report)
     up = set(compose.ask("ps", "--services", "--status", "running").out.split())
     if away := [name for name in compose.lasting(profiles_of(env)) if name not in up]:
         report.warn(f"not running, or starting again and again: {', '.join(away)}")
