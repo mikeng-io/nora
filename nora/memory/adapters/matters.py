@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import split_room
 from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
@@ -23,6 +24,7 @@ from nora.memory.adapters.query_engine_ranges import (
     recorded_room_kinds,
     ties,
 )
+from nora.memory.adapters.query_engine_readable import of_table, perhaps_readable
 from nora.memory.adapters.subject_claims import _content_text
 from nora.memory.app.matters import SAID_CHARS, MatterToJoin
 from nora.memory.domain.admission_ports import NewMatter
@@ -40,10 +42,9 @@ SUMMARY_CHARS = 160
 _C = CLAIM.c
 
 
-def _open(unit: str, at: datetime, tied: sa.CTE) -> tuple[sa.ColumnElement[bool], ...]:
-    return (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
-            _C.exposure != "operator", sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
-            _C.asserted_at <= at, matter_at(_C, at, tied), visible_to_reads(CLAIM))
+def _open(at: datetime, tied: sa.CTE) -> tuple[sa.ColumnElement[bool], ...]:
+    return (_C.part == DATED_PART, _C.state == "live", _C.asserted_at <= at,
+            sa.or_(_C.valid_to.is_(None), _C.valid_to > at), matter_at(_C, at, tied))
 
 
 def _named(title: str | None, summary: str | None, text: str) -> Named:
@@ -61,11 +62,11 @@ def _hangs(at: datetime) -> sa.ColumnElement[bool]:
              sa.or_(main.valid_to.is_(None), main.valid_to > at)))
 
 
-def _goes_on(unit: str, at: datetime, tied: sa.CTE) -> sa.CTE:
+def _goes_on(unit: str, going: tuple[sa.ColumnElement[bool], ...]) -> sa.CTE:
     # A link stays with the version it was made to, so each is told by the id of every version.
     older = CLAIM.alias("older")
     first = sa.select(_C.id, _C.replaces).where(
-        *_open(unit, at, tied), listed(_C, at, tied)).cte("goes_on", recursive=True)
+        *going, visible_to_reads(CLAIM)).cte("goes_on", recursive=True)
     return first.union(sa.select(older.c.id, older.c.replaces).select_from(older.join(
         first, sa.and_(older.c.unit == unit, older.c.id == first.c.replaces))))
 
@@ -98,11 +99,14 @@ class OpenMatter:
     due: date | None = None
 
 
-def open_matters(unit: str, at: datetime) -> sa.Select[Any]:
+def open_matters(
+    unit: str, at: datetime, clearance: Clearance | None = None,
+) -> sa.Select[Any]:
     """Those that go on and hang under no other that does: the ones that end first, and then
     those without an end or a day they are due, the newest first."""
-    tied, e = ties(unit, at), EDGE.c
-    goes_on = _goes_on(unit, at, tied)
+    e, tied = EDGE.c, ties(unit, at)
+    going = *perhaps_readable(CLAIM, unit, clearance), *_open(at, tied), listed(_C, at, tied)
+    goes_on = _goes_on(unit, going)
     inside = sa.exists().where(e.unit == unit, e.src_id == _C.id, e.type == HANGS_BY,
                                e.state == "live", e.dst_id == goes_on.c.id)
     # A part the reviser gave later than `at` is not told of in a read of that moment.
@@ -110,8 +114,8 @@ def open_matters(unit: str, at: datetime) -> sa.Select[Any]:
     return sa.select(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
-        _C.origin_room, _C.valid_from, _C.due,
-    ).where(*_open(unit, at, tied), listed(_C, at, tied), ~inside).order_by(
+        _C.origin_room, _C.valid_from, _C.due, of_table(CLAIM),
+    ).where(*going, ~inside).order_by(
         sa.func.coalesce(_C.valid_to, _C.due).asc().nulls_last(), _C.asserted_at.desc(), _C.id)
 
 
@@ -165,7 +169,10 @@ class SqlMattersToJoin:
                 rows = (await conn.execute(sa.select(
                     _C.id, _C.sort, _C.title, _C.summary, _C.content, _C.valid_to,
                     _C.identities, _C.origin_room, _C.lineage,
-                ).where(*_open(unit, at, ties(unit, at)), ~_hangs(at)).order_by(
+                ).where(
+                    _C.unit == unit, _C.exposure != "operator", visible_to_reads(CLAIM),
+                    *_open(at, ties(unit, at)), ~_hangs(at),
+                ).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
                 rooms = {row.id: rooms_of(row._mapping) for row in rows}
                 parts = await _parts(conn, unit)

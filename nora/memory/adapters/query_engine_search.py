@@ -7,15 +7,19 @@ from typing import Any
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.lineage import SAID
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import withdrawn_messages
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
 from nora.memory.adapters.query_engine_clock import ClockSearch, clock_search
-from nora.memory.adapters.query_engine_readable import in_open_rooms, readable, shared_documents
+from nora.memory.adapters.query_engine_readable import (
+    in_open_rooms,
+    perhaps_readable,
+    shared_documents,
+    surely_readable,
+)
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_words import WordRanks, word_ranks
 from nora.memory.domain.clock_projection import clock_projection
@@ -97,7 +101,7 @@ def _search_scope(
     return (
         s.table_name.is_not(None), *(until if outside else _seed_range(time)),
         sa.or_(s.table_name != "nora_act_outcome", shared_documents(time, audience)),
-        *readable(GRAPH_SEARCH, unit, None if audience is None else audience.clearance))
+        *perhaps_readable(GRAPH_SEARCH, unit, None if audience is None else audience.clearance))
 
 
 async def lexical_ids(
@@ -115,12 +119,14 @@ async def lexical_ids(
     score, and of those that `only` names, where a search names some."""
     scope = _lexical_key_count(unit, time, audience, only)
     clock = None if time.event_ceiling is None else clock_search(unit, time.event_ceiling)
-    ranks = lexical_ranks(unit, time, audience, query, scope=scope, clock=clock, titles=titles)
+    ranks = lexical_ranks(
+        unit, time, audience, query, scope=scope, clock=clock, titles=titles, only=only)
     matches = ranks.rows
     ids = sa.select(sa.func.array_agg(aggregate_order_by(
         matches.c.graph_id, *order(matches), matches.c.score.desc(), matches.c.graph_id,
     ))).select_from(matches if not only else matches.join(
-        GRAPH_SEARCH, GRAPH_SEARCH.c.graph_id == matches.c.graph_id)).scalar_subquery()
+        GRAPH_SEARCH, sa.and_(GRAPH_SEARCH.c.unit == unit,
+                              GRAPH_SEARCH.c.graph_id == matches.c.graph_id))).scalar_subquery()
     outside = None if only else _window_candidates(
         unit, time, audience, (), ranks, scope, clock)
     columns = () if outside is None else _witness_columns(outside)
@@ -151,7 +157,7 @@ def _lexical_key_count(
         # An all-rooms window has no time-ordered access path. Bound the raw
         # key stream first, then apply time before scoring a scope that fits.
         seed_time = time if time.seed_window is None else GraphReadTime(time.clock)
-        stream = _lexical_range(unit, seed_time, (s.graph_id, event_time)).order_by(
+        stream = _lexical_range(unit, seed_time, (s.graph_id, event_time)).where(*only).order_by(
             s.lineage_room, event_time.desc(), s.graph_id,
         ).limit(limit)
     return _counted(stream)
@@ -179,34 +185,29 @@ def _talks(
     unit: str, time: GraphReadTime, audience: RetrievalScope | None, clock: ClockSearch | None,
 ) -> sa.Select[Any]:
     """The newest talks that these readers are surely told, in which words are weighed."""
-    # Each was said in one room that is open to them, rests on nothing else and holds no message
-    # that was withdrawn since. The time that is searched does not matter to how rare a word is.
-    s = GRAPH_SEARCH.c
+    # Nobody opens them, so each is open for certain, was not taken back and holds no message that
+    # was. The time that is searched does not matter to how rare a word is.
+    s, taken_back = GRAPH_SEARCH.c, withdrawn_messages(unit).cte("taken_back")
     # From the few withdrawn messages to the talks they were said in, once for every room.
-    withdrawn = sa.select(EDGE.c.src_id).where(
-        EDGE.c.unit == unit, EDGE.c.type == "cites", EDGE.c.state == "live",
-        EDGE.c.dst_id.in_(withdrawn_messages(unit)),
+    withdrawn = sa.union_all(
+        sa.select(taken_back.c[0].label("id")).where(taken_back.c[0].is_not(None)),
+        sa.select(EDGE.c.src_id).where(
+            EDGE.c.unit == unit, EDGE.c.type == "cites", EDGE.c.state == "live",
+            EDGE.c.dst_id.in_(sa.select(taken_back.c[0]))),
     ).cte("withdrawn_talks").prefix_with("MATERIALIZED", dialect="postgresql")
     stream = sa.select(
         s.graph_id, s.lineage_room, sa.func.octet_length(s.text).label("size"),
         _event_time().label("event_time"),
     ).where(
-        *_search_scope(unit, GraphReadTime(time.clock, time.event_ceiling), audience),
+        *surely_readable(GRAPH_SEARCH, unit, None if audience is None else audience.clearance),
+        *_seed_range(GraphReadTime(time.clock, time.event_ceiling)),
         s.table_name == "graph_exchange", s.state == "live",
-        s.graph_id.not_in(sa.select(withdrawn.c.src_id)),
+        s.graph_id.not_in(sa.select(withdrawn.c.id)),
+        # Whose readers nobody could tell has none that is open for certain.
+        sa.false() if audience is not None and audience.clearance is None else sa.true(),
     )
     if clock is not None:
         stream = stream.where(s.graph_id.not_in(sa.select(clock.rows.c.graph_id)))
-    if audience is not None:
-        # Stored without a source, or with its own room as the only one: open where the room is.
-        row = sa.func.jsonb_build_array
-        own = [row(row("message", known, s.lineage_room)) for known in (None, SAID)]
-        lines_open = audience.clearance is not None and not audience.clearance.before.lines_unread
-        stream = stream.where(
-            sa.true() if lines_open else sa.false(), s.origin_room.is_not(None),
-            sa.or_(s.lineage == sa.cast(sa.literal("{}"), JSONB), sa.and_(
-                s.lineage_room != "",
-                s.lineage.in_((*own, sa.func.jsonb_build_object("row", own[0]))))))
     return _newest(stream, audience, LEXICAL_SCOPE_ROWS, "talk_room_streams")
 
 
@@ -225,7 +226,7 @@ def lexical_ranks(
     *,
     scope: sa.CTE | None = None,
     clock: ClockSearch | None = None,
-    titles: bool = False,
+    titles: bool = False, only: tuple[Any, ...] = (),
 ) -> WordRanks:
     """Rank text after fetching only the keys in the scope's newest prefix. With `titles`, a
     claim is also matched on what it is called and the value it states."""
@@ -240,7 +241,7 @@ def lexical_ranks(
     ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
     rows = sa.select(s.graph_id).select_from(
         GRAPH_SEARCH if clock is None else clock.joined(),
-    ).where(s.graph_id == sa.any_(ids), *_search_scope(unit, time, audience))
+    ).where(s.graph_id == sa.any_(ids), *_search_scope(unit, time, audience), *only)
     return word_ranks(unit, query, rows, _talks(unit, time, audience, clock), clock=clock,
                       called=called_by(time.event_ceiling) if titles else None)
 

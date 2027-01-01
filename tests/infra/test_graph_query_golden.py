@@ -281,11 +281,11 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
     budget = GraphReadBudget(20, 128, 20, 1, 12)
     async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         with (
-            patch.object(read, "_open", wraps=read._open) as confirm,
+            patch.object(read, "_open_by", wraps=read._open_by) as confirm,
             _statement_count(scenario.engine) as statements,
         ):
             result = await read.vector(vector, "fixture-model")
-        opened = tuple(key for call in confirm.await_args_list for key in call.args[0])
+        opened = tuple(key for call in confirm.await_args_list for key in call.args[1])
         plan = await _measure_vector_plan(read, statements)
         record_property("golden_vector_confirmation", json.dumps(plan | {"confirmed_ids": opened}))
         assert "idx_graph_search_embedding_256" in plan["indexes"], plan

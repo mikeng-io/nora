@@ -10,9 +10,9 @@ import sqlalchemy as sa
 
 from nora.domain.presence import haversine_distance_m
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_held import place_at
-from nora.memory.adapters.query_engine_readable import readable
+from nora.memory.adapters.query_engine_readable import perhaps_readable
 from nora.memory.adapters.query_engine_rows import MARKED_PLACE_KINDS
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import scoped_names
@@ -80,10 +80,9 @@ async def _member_places(
 ) -> dict[str, list[Mapping[str, Any]]]:
     """The home and workplaces of other members each stay stands at, as this read admits them."""
     # ponytail: at most the read's rows; a unit has a few members with a few each.
-    found = whole(await find(read, home_work_places(read), read._budget.rows))
-    opened = await read.open_rows(tuple(row.graph_id for row in found[:read._budget.rows]))
+    found = await find(read, home_work_places(read), read._budget.rows, projection="content")
     places = [
-        row.image for row in opened.values
+        row.image for _, row in found.but_unread()[:read._budget.rows]
         if row.image is not None and row.state == "live"
         and row.image.get("source_kind") in MARKED_PLACE_KINDS
     ]
@@ -115,8 +114,8 @@ def home_work_places(
         place.graph_id, *(() if people is None else (
             sa.func.concat(place.subject_id, " ", kind).label("group"),)),
     ).select_from(joined).where(
-        *readable(PRESENCE_DERIVED_PLACES, read.unit, read._clearance), place.state == "live",
-        place.graph_id.is_not(None), kind.in_(MARKED_PLACE_KINDS),
+        *perhaps_readable(PRESENCE_DERIVED_PLACES, read.unit, read._clearance),
+        place.state == "live", place.graph_id.is_not(None), kind.in_(MARKED_PLACE_KINDS),
     ).order_by(held["place_confidence"].desc(), place.graph_id)
     return statement if people is None else statement.where(
         place.subject_id.in_(people), held["valid_from"] <= until, held["valid_to"] >= since)

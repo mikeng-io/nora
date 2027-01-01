@@ -26,7 +26,7 @@ from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
-from nora.memory.adapters.query_engine_find import apart, find, whole
+from nora.memory.adapters.query_engine_find import Hit, apart, find
 from nora.memory.adapters.query_engine_holdings import (
     but_withheld,
     carried,
@@ -218,6 +218,7 @@ class _MemberSession(SqlGraphRead):
         seen = await self._admit(
             {key: rows.routes[key] for key in first},
             {key: rows.versions[key] for key in first if key in rows.versions})
+        self._unsure |= {key for key in rows.routes if heads[key] in self._unsure}
         return {key: (route, rows.versions[key][0] if key in rows.versions else {}, held[2])
                 for key, route in rows.routes.items()
                 if (held := seen.get(heads[key])) is not None}
@@ -283,8 +284,15 @@ class _MemberSession(SqlGraphRead):
 
     async def _carried(self, links: tuple[str, ...]) -> set[str]:
         """A link that only leads to a row is not shown, so Clearance alone is asked about it."""
+        if not links:
+            return set()
         with self.telling(_leads):
-            return await super()._carried(links)
+            return self._there(await self._read_structure(links))
+
+    async def _open_by(
+        self, links: tuple[str, ...], ids: tuple[str, ...], projection: ReadProjection,
+    ) -> tuple[set[str], list[tuple[GraphRow, str | None]]]:
+        return await self._carried(links), await self._open(ids, projection)
 
     def _on_page(self, source: str, image: Mapping[str, Any]) -> bool:
         if any(also(source, image) for also in self._also):
@@ -301,10 +309,12 @@ class _MemberSession(SqlGraphRead):
     def _cleared(self, source: str, image: Mapping[str, Any], record: str | None) -> bool:
         clearance, lineage = self.scope.clearance, image.get("lineage")
         about: dict[str, Any] = {
-            "origin": image.get("origin_room"), "source": source, "record": record}
-        if clearance.permits(lineage, pointer=image.get("pointer_kind") is not None, **about):
+            "origin": image.get("origin_room"), "source": source, "record": record,
+            "pointer": image.get("pointer_kind") is not None}
+        if clearance.permits(lineage, **about):
             return True
-        self._links_missed += clearance.unsure(lineage, **about)
+        if clearance.unsure(lineage, **about):
+            self._unsure.add(record or "")
         return False
 
     async def anchor_candidates(
@@ -317,13 +327,12 @@ class _MemberSession(SqlGraphRead):
         stop, withheld = None, None
         for statement in open_anchors(
                 self, None if room is None else self.searched(room), with_event=with_event):
-            found = await find(self, statement, None, within=self._budget.candidates)
-            opened = await self.open_rows(tuple(row.graph_id for row in found.values))
-            for part in (found, opened):
-                if part.status == "unavailable" and not part.rows_withheld:
-                    return part
-                stop, withheld = stop or part.stop, withheld or part.cause
-            rows.extend(opened.values)
+            part = (await find(self, statement, None, within=self._budget.candidates,
+                               projection="content")).answer()
+            if part.status == "unavailable":
+                return part
+            stop, withheld = stop or part.stop, withheld or part.cause
+            rows.extend(part.values)
         return but_withheld(tuple(rows), withheld, stop)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
@@ -346,15 +355,10 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("ok")
         with self.telling(self._told_as_account):
             found = await find(self, deeds_serving(self, intentions), None,
-                               within=min(self._budget.candidates, self._budget.rows))
-            served = {one.graph_id: one.intention_id for one in found.asked}
-            opened = await self.open_rows(tuple(served), projection=projection)
-        if found.status == "unavailable":
-            return GraphReadResult("unavailable", cause=found.cause)
-        accounts = tuple(
-            _account(row, served[row.graph_id]) for row in opened.values
-            if row.source == "graph_deed" and not row.deleted_source)
-        return replace(opened.carrying(accounts), stop=opened.stop or found.stop)
+                               within=min(self._budget.candidates, self._budget.rows),
+                               projection=projection)
+        return found.making(lambda hits: tuple(
+            _account(row, one.intention_id) for one, row in hits))
 
     async def sighted(
         self, posts: tuple[str, ...],
@@ -435,10 +439,10 @@ class _MemberSession(SqlGraphRead):
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
         """Whether a verdict, deed or answer may count in what the member is told."""
-        missed = self._links_missed
-        cleared = self._told_as_account("graph_deed", image) and self._cleared(
-            "graph_deed", image, None)
-        if self._links_missed > missed:  # A count that is short would not say so.
+        with self.unsure() as unsure:
+            cleared = self._told_as_account("graph_deed", image) and self._cleared(
+                "graph_deed", image, None)
+        if unsure:  # A count that is short would not say so.
             raise RetrievalUnavailableError(LINKS_UNREAD)
         return cleared
 
@@ -513,14 +517,17 @@ class _MemberSession(SqlGraphRead):
         try:
             async with apart(self):
                 found = await find(self, newest_media(self._unit, graph_ids), each)
-                whole(found)
+                found.but_unread()  # Raises in here where nothing could be read.
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        shown = [(one.group, one.ts, carried(one)) for group in dict.fromkeys(graph_ids)
-                 for one in [one for one in found.asked if one.group == group][:each]]
-        return found.carrying(tuple(shown))
+
+        def shown(hits: tuple[Hit, ...]) -> tuple[tuple[str, int, MessageMedia], ...]:
+            return tuple((group, one.ts, carried(one)) for group in dict.fromkeys(graph_ids)
+                         for one, _ in [hit for hit in hits if hit.asked.group == group][:each])
+
+        return found.making(shown)
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         """Each visible id with the id of the row it is told as: its own, or the one row it only

@@ -70,12 +70,13 @@ async def later_evidence(
             about[key].append(root)
             people[key] = row.pointer[1] if row.pointer and row.pointer[0] == "identity" else None
     first = min(roots[root] for root in subjects)
-    found = await find(read, about_items(read, people, first, window_end), None,
-                       keep=lambda row: row.kind == "item" and row.state == "live", within=cap)
+    found = (await find(
+        read, about_items(read, people, first, window_end), None, within=cap,
+        keep=lambda row: row.kind == "item" and row.state == "live")).making(lambda hits: hits)
     selected = sorted({
         (root, row.graph_id): (root, row)
-        for one, row in zip(found.asked, found.values, strict=True)
-        for root in about[one.group]
+        for one, row in found.values
+        for root in about[one.of]
         if row.asserted_at is not None and roots[root] < row.asserted_at <= window_end
     }.values(), key=lambda pair: (
         -(pair[1].asserted_at or until).timestamp(), pair[1].graph_id, pair[0]))

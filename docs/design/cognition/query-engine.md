@@ -41,22 +41,31 @@ things and no more: **what** it selects, in which **order**, and **how many**.
 | part | does | never does |
 |---|---|---|
 | **a reader** | names what it selects, its order and its places; says what it leaves out by design | write who may read, loop, or cut before a row is admitted |
-| **readable** (`query_engine_readable`) | writes [Clearance](../system/read-path.md#parts) for SQL, as far as the columns of a row can tell | keep back what Clearance permits |
+| **readable** (`query_engine_readable`) | writes [Clearance](../system/read-path.md#parts) for SQL, in the two ways below | leave it to a reader which of them holds |
 | **find** (`query_engine_find`) | takes the candidates in the reader's order, admits each, gives the place of a refused one to the next, and says why it ended | know who reads, or what an order means |
 
 - **Several orders, one way.** Words, meaning, time, links and shares each order candidates. None of them admits one.
+- **SQL cannot say all of Clearance, so it says it in two ways.** *Perhaps readable* keeps back nothing that Clearance
+  permits, and is for candidates, each of which is asked about again. *Surely readable* lets through nothing that
+  Clearance refuses, and is for what is computed from rows that nobody opens, such as how rare a word is.
 - **A place belongs to a row that is shown.** What is refused, was taken back or cannot be read takes none, so it
-  pushes no other out. Where groups share an answer, each has places of its own.
-- **Nothing hints at what is kept back.** *Find* tells no reader that a row was refused or taken back, and does not count
-  it: "there is more" is said only of rows that may be told.
-- **A row is open only with what it was reached by.** One found over a link, or that rests on others, is there when each of
-  them is open too. A link that only leads there is asked of Clearance alone: what a page leaves out is what it shows.
+  pushes no other out. Where an answer has several groups, each is a list of its own, with its own places and its own end.
+- **What is refused leaves no trace:** not in a count, an order, a turn, a cause, or whether there is more. A row that
+  nobody could decide about is told as unread, unless it is closed whatever they would have seen.
+- **A row is open only with what it was reached by.** One found over a link, or by what stands in another row, names each
+  of them, and is there when all are open. A link that only leads there is asked of Clearance alone: what a page leaves
+  out is what it shows. The line that code writes together with an item or a talk tells no more than that does, so where
+  the item may be told its line leads to it, unless it was taken back.
+- **What could not be read is told.** What *find* gives has no way to its rows that does not say what becomes of a part
+  that was not read. What lies past the last place is the next page's to tell.
 - **Where a read can go on without a search, that search ends by itself** when it is slow or fails, and what the read
   found before it stands.
+- **An index looks at so many rows before anybody is asked,** and says so where there are more. A closed row that SQL
+  cannot tell is closed may be among those, so near such a bound, and only there, it can take the place of another.
 - Whether a row was taken back is asked when it is admitted, of every key it has, and by no reader.
 - **Apart stay**: the walk along links, which reads a link and both its ends at once and has a bound for each row; what
-  was said next in a talk, which tells that a line is gone; a count, which tells of no row; and what opens a row by its
-  id, which selects nothing. Who may read is the same for all of them.
+  was said next in a talk, which tells that a line is gone; and what opens a row by its id, which selects nothing. Who
+  may read is the same for all of them.
 
 ## Authority
 

@@ -4,18 +4,20 @@ each that is refused to the next. Nothing is picked, counted or cut before it is
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from itertools import batched
 from time import monotonic
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.engine import DRIVER_FAULTS
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.query_engine import (
     LEXICAL_SCOPE_ROWS,
@@ -31,8 +33,8 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
 
-#: The first candidates are as many as there are places and a few to spare, since each one opened
-#: costs pages of the disk. Where too many of them are refused, ever larger batches follow.
+#: A list is first asked for as many as it has places and a few to spare, since each that is opened
+#: costs pages of the disk. Of a longer one so many are opened together, or as many as its places.
 SPARE, LARGER = 25, 251
 GONE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
@@ -40,24 +42,58 @@ GONE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 #: several parts each part may end at the first, for none of them can give more.
 TAKEN, SIZE = (sa.bindparam(name, type_=sa.Integer) for name in ("taken", "size"))
 
-#: Candidates in their order, each with its id first: what gives the next so many after the first
-#: so many. A statement and ids that are known are made into one.
+#: Candidates in their order, each with its id first: a statement, ids that are known, or what gives
+#: the next so many after the first so many.
 Ordered = (sa.Select[Any] | sa.CompoundSelect[Any] | tuple[str, ...]
            | Callable[[int, int], Awaitable[Sequence[Any]]])
+_T = TypeVar("_T")
 
 
 def stands(row: GraphRow) -> bool:
     return row.state not in GONE and not row.deleted_source
 
 
-@dataclass(frozen=True, slots=True)
-class Found(GraphReadResult[GraphRow]):
-    #: The candidate that each of the values was, with whatever else the statement says of it.
-    asked: tuple[Any, ...] = ()
+class Hit(NamedTuple):
+    """A row that was found, and the candidate it was, with whatever the statement says of it."""
 
-    def of(self, group: str, places: int | None = None) -> tuple[GraphRow, ...]:
-        return tuple(row for one, row in zip(self.asked, self.values, strict=True)
-                     if one.group == group)[:places]
+    asked: Any
+    row: GraphRow
+
+
+def rows_of(hits: Sequence[Hit]) -> tuple[GraphRow, ...]:
+    return tuple(hit.row for hit in hits)
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """What was found. Each way to it says what becomes of a part that could not be read."""
+
+    _ended: GraphReadResult[Hit]
+
+    @property
+    def stop(self) -> GraphStop | None:
+        return self._ended.stop
+
+    def answer(self) -> GraphReadResult[GraphRow]:
+        """The rows, with how the search for them ended."""
+        return self.making(rows_of)
+
+    def making(
+        self, made: Callable[[tuple[Hit, ...]], tuple[_T, ...]],
+    ) -> GraphReadResult[_T]:
+        """What is made of the rows, with how the search for them ended."""
+        return self._ended.carrying(made(self._ended.values))
+
+    def complete(self) -> tuple[Hit, ...]:
+        """All of them. Where a part could not be read, this raises."""
+        if self._ended.cause is not None:
+            raise RetrievalUnavailableError(self._ended.cause)
+        return self._ended.values
+
+    def but_unread(self) -> tuple[Hit, ...]:
+        """Without single rows that could not be read, for a reader whose own answer says that the
+        read left some out (`left_out`). Where none could be looked for, this raises."""
+        return unless_unavailable(self._ended)
 
 
 async def find(
@@ -66,169 +102,204 @@ async def find(
     within: int = LEXICAL_SCOPE_ROWS, projection: ReadProjection = "structure",
     phase: str = "find",
 ) -> Found:
-    """The first `places` of `rows` that may be told here and that `keep` takes, as they stand now
-    with `current`, and one more where there is one; without `places` all. It looks at no more than
-    `within` that may be told, and says so where there are more, and what could not be read."""
-    # Each `group` that the candidates name has the places for itself. Every `link` that one was
-    # reached by, and every row that it `rests_on`, must be open too.
-    found: dict[tuple[str, str], tuple[int, Any, GraphRow]] = {}
-    taken, causes, on_page = Counter[str](), dict[str, None](), dict[str, None]()
-    told, missed, started = set[str](), read._links_missed, monotonic()
-    # A quarter of the time is left for loading what is found.
-    limit = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
-
-    # How many more of a group are looked for: one past the last place, or past the bound.
-    def missing(group: str) -> int:
-        return within + 1 - len(told) if places is None else places + 1 - taken[group]
-
-    queue = _Queue(read, rows, missing, places)
+    """The first `places` of `rows` that may be told here and that `keep` takes, and one more where
+    there is one; without `places` all. It looks at no more than `within` that may be told, and
+    says where there are more and what could not be read. `current` gives each as it stands now."""
+    started = monotonic()
+    grouped = isinstance(rows, sa.SelectBase) and "group" in rows.selected_columns
+    lists = defaultdict[str, _List](lambda: _List(places, within, keep))
+    skip, size = 0, (within if places is None else places) + 1 + (0 if grouped else SPARE)
+    together = min(LARGER, read._budget.rows) if projection == "content" else max(
+        (places or 0) + 1 + SPARE, LARGER)
+    going: list[str] | None = None
+    limit = asyncio.timeout_at(read.ends_at)
     try:
         async with limit:
-            while batch := await queue.take(len(told if places is None else found)):
-                read.know_tables({
-                    one[0]: one.source for _, one in batch if getattr(one, "source", None)})
-                read.know_tables({
-                    link: EDGE.name for _, one in batch for link in getattr(one, "link", ())})
-                carried = await read._carried(tuple(dict.fromkeys(
-                    key for _, one in batch for key in _held_by(one))))
-                asked = [(at, one) for at, one in batch if carried.issuperset(_held_by(one))]
-                opened = {row.graph_id: row for row, _ in await read._open(
-                    tuple(dict.fromkeys(one[0] for _, one in asked)), projection)}
-                here: list[tuple[int, Any, GraphRow]] = []
-                for at, one in asked:
-                    if (row := opened.get(one[0])) is None:
-                        continue
-                    # How much is refused or was taken back is told nobody, so it is not counted.
-                    if not row.deleted_source:
-                        told.add(row.graph_id)
-                    if len(told) > within:
-                        break
-                    here.append((at, one, row))
-                if current:
-                    now, short = await read._resolve_from(
-                        {row.graph_id: row for *_, row in here if not row.deleted_source}, False)
-                    here = [(batch[-1][0], None, row) for row in now]
-                    causes |= {REVISIONS_UNREAD: None} if short else {}
-                if read._links_missed > missed:  # Of which is not told: each reads as absent.
-                    causes[LINKS_UNREAD] = None
-                for at, one, row in here:
-                    group = _group(one)
-                    if (places is not None and missing(group) < 1) or not keep(row) or (
-                            group, row.graph_id) in found:
-                        continue
-                    if row.unavailable is not None:
-                        causes[row.unavailable] = None
-                        continue
-                    found[group, row.graph_id] = at, one, row
-                    taken[group] += 1
-                    if taken[""] == places:
-                        on_page = dict(causes)
-                if places is not None and missing("") < 1:
-                    causes = on_page  # Past the last place it is the next page's to name.
-                    break
-                if len(told) > within:
-                    break
+            # Each list is asked for the same next few, and how far it has come is its own alone.
+            while going is None or going:
+                size = min(size, LEXICAL_SCOPE_ROWS + 1)
+                page = await _page(read, rows, skip, size, going if grouped else None)
+                for part in batched(page, together):
+                    wanted = [(at, one) for at, one in part if lists[_group(one)].open]
+                    seen = await _look(read, [one for _, one in wanted], projection, current)
+                    for (at, one), what in zip(wanted, seen, strict=True):
+                        lists[_group(one)].take(at, one, what)
+                given = Counter(_group(one) for _, one in page)
+                going = [name for name, many in given.items() if many == size and lists[name].open]
+                skip, size = skip + size, skip + size
     except GraphReadError as exc:
-        return Found("unavailable", cause=str(exc))
+        return Found(GraphReadResult("unavailable", cause=str(exc)))
     except (sa.exc.SQLAlchemyError, *DRIVER_FAULTS, TimeoutError) as exc:
-        return Found("unavailable", cause=statement_failure(
-            phase, exc, started, expired=limit.expired()))
-    # What each group still missed was opened first, and may stand before what was found already.
-    values = sorted(found.values(), key=lambda one: one[0])
-    return Found(
-        "partial" if causes else "ok", tuple(row for *_, row in values),
-        GraphStop("range", "candidates") if len(told) > within and (
-            places is None or missing("") > 0) else None,
-        ", ".join(causes) or None, asked=tuple(one for _, one, _ in values))
+        return Found(GraphReadResult("unavailable", cause=statement_failure(
+            phase, exc, started, expired=limit.expired())))
+    causes = dict.fromkeys(cause for one in lists.values() for cause in one.unread.values())
+    return Found(GraphReadResult(
+        "partial" if causes else "ok",
+        tuple(hit for _, hit in sorted(
+            (hit for one in lists.values() for hit in one.found.values()), key=lambda hit: hit[0])),
+        GraphStop("range", "candidates") if any(one.stopped for one in lists.values()) else None,
+        ", ".join(causes) or None))
+
+
+class _Seen(NamedTuple):
+    """What is to be had of a candidate: nothing at all, where it is refused."""
+
+    #: The row itself, and what stands in its place now.
+    row: GraphRow | None = None
+    now: GraphRow | None = None
+    #: Why nobody can say whether it may be told, or how it stands now.
+    unread: str | None = None
+
+
+@dataclass(slots=True)
+class _List:
+    """How far one list has come. It knows of no other, and its candidates come in their order."""
+
+    places: int | None
+    within: int
+    keep: Callable[[GraphRow], bool]
+    found: dict[tuple[str, str], tuple[int, Hit]] = field(default_factory=dict)
+    unread: dict[tuple[str, str], str] = field(default_factory=dict)
+    open: bool = True
+    stopped: bool = False
+    _told: set[str] = field(default_factory=set)
+    _on_page: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def take(self, at: int, one: Any, seen: _Seen) -> None:
+        if not self.open:
+            return
+        # How much is refused or was taken back is told nobody, so it is not counted.
+        if seen.row is not None and not seen.row.deleted_source:
+            self._told.add(seen.row.graph_id)
+        if len(self._told) > self.within:
+            self.open, self.stopped = False, True
+            return
+        # What it was found for: one row may be found for several.
+        row, unread, of = seen.now, seen.unread, getattr(one, "of", "")
+        if row is not None:
+            if (row.graph_id, of) in self.found or not self.keep(row):
+                return
+            unread = row.unavailable
+        if unread is not None:
+            self.unread.setdefault((one[0], of), unread)
+        elif row is not None:
+            self.found[row.graph_id, of] = at, Hit(one, row)
+            self.unread.pop((one[0], of), None)  # It was found another way.
+            if len(self.found) == self.places:
+                self._on_page = dict(self.unread)
+            elif self.places is not None and len(self.found) > self.places:
+                # Past the last place it is the next page's to name.
+                self.open, self.unread = False, self._on_page
+
+
+async def _look(
+    read: SqlGraphRead, those: list[Any], projection: ReadProjection, current: bool,
+) -> list[_Seen]:
+    """What is to be had of each of `those`, with all that it was reached by."""
+    read.know_tables({one[0]: one.source for one in those if getattr(one, "source", None)})
+    read.know_tables({link: EDGE.name for one in those for link in getattr(one, "link", ())})
+    with read.unsure() as unsure:
+        held, opened = await read._open_by(
+            tuple(dict.fromkeys(key for one in those for key in _held_by(one))),
+            tuple(dict.fromkeys(one[0] for one in those)), projection)
+    missing = [{*_held_by(one)} - held for one in those]
+    rows = {row.graph_id: row for row, _ in opened}
+    now, later = rows, set[str]()
+    if current:
+        with read.unsure() as later:
+            now, _ = await advance_revisions(
+                read, {key: row for key, row in rows.items() if not row.deleted_source})
+
+    def seen(key: str, lost: set[str]) -> _Seen:
+        row = rows.get(key)
+        # One that is closed whatever nobody could look at is simply closed, and leaves no trace.
+        if not lost <= unsure or (row is None and key not in unsure):
+            return _Seen()
+        if lost or row is None:
+            return _Seen(unread=LINKS_UNREAD)
+        if not current or row.deleted_source:
+            return _Seen(row, None if current else row)
+        if (head := now.get(key)) is None:
+            return _Seen(row, unread=REVISIONS_UNREAD)
+        if head.state == "superseded" and later:
+            return _Seen(row, unread=LINKS_UNREAD)
+        return _Seen(row, None if head.state in ("ended", *GONE) else head)
+
+    return [seen(one[0], lost) for one, lost in zip(those, missing, strict=True)]
 
 
 def _group(candidate: Any) -> str:
+    """The list it is of. Each has the places and the bound for itself."""
     return getattr(candidate, "group", "")
 
 
 def _held_by(candidate: Any) -> tuple[str, ...]:
+    """The links it was reached by, and other rows it stands on: each must be open too."""
     return (*getattr(candidate, "link", ()), *getattr(candidate, "rests_on", ()))
 
 
-class _Queue:
-    """The candidates in their order, as many at a time as are still missing and a few to spare."""
-
-    def __init__(
-        self, read: SqlGraphRead, rows: Ordered, missing: Callable[[str], int], places: int | None,
-    ) -> None:
-        if isinstance(rows, sa.SelectBase) and not rows._order_by_clauses:
-            raise ValueError("what is asked for by its place needs an order")
-        self._read, self._rows, self._missing, self._places = read, rows, missing, places
-        # Which groups are still to come is known at the end alone, so all are asked for at once.
-        self._of_groups = places is not None and isinstance(
-            rows, sa.SelectBase) and "group" in rows.selected_columns
-        self._waiting: list[tuple[int, Any]] = []
-        self._asked, self._turn, self._ended = 0, 0, False
-
-    async def take(self, found: int) -> list[tuple[int, Any]]:
-        """The next ones with their places in the order, after those before gave `found`."""
-        waiting = self._still_missing(self._waiting)
-        while not waiting and not self._ended:
-            waiting = self._still_missing(await self._ask(found))
-        taken = self._first(waiting)
-        gone = {at for at, _ in taken}
-        self._waiting = [one for one in waiting if one[0] not in gone]
-        return taken
-
-    def _still_missing(self, those: list[tuple[int, Any]]) -> list[tuple[int, Any]]:
-        return [one for one in those if self._missing(_group(one[1])) > 0]
-
-    def _first(self, waiting: list[tuple[int, Any]]) -> list[tuple[int, Any]]:
-        """Of each group what it misses; where much of it is refused, every time more."""
-        at_once = max((self._places or 0) + SPARE, LARGER)
-        held: dict[str, set[str]] = {
-            _group(one) if self._of_groups else "": set() for _, one in waiting}
-        spare = SPARE // max(len(held), 1)
-        most = {group: (self._missing(group) + spare) * 4 ** self._turn for group in held}
-        self._turn, taken = self._turn + 1, list[tuple[int, Any]]()
-        for at, one in waiting:
-            group = _group(one) if self._of_groups else ""
-            if one[0] in held[group] or len(held[group]) < most[group]:
-                held[group].add(one[0])
-                taken.append((at, one))
-        return taken[:at_once]
-
-    async def _ask(self, found: int) -> list[tuple[int, Any]]:
-        """The next page, as large as what is missing asks for."""
-        # To ask for a candidate costs little and to open one much, so at first twice as many are
-        # asked for as are missing, and then as many as the share of those before that was found.
-        skip, missing = self._asked, self._missing("")
-        size = LEXICAL_SCOPE_ROWS if self._of_groups else 2 * missing + SPARE if not skip else (
-            min(max(missing * skip // max(found, 1), skip), 4 * skip) + SPARE)
-        size = min(size, LEXICAL_SCOPE_ROWS + 1)
-        if isinstance(self._rows, tuple):
-            page: Sequence[Any] = [(key,) for key in self._rows[skip:skip + size]]
-        elif isinstance(self._rows, sa.SelectBase):
-            page = (await self._read._conn.execute(
-                self._rows.offset(skip).limit(size), {TAKEN.key: skip + size})).all()
-        else:
-            page = await self._rows(skip, size)
-        self._asked, self._ended = skip + len(page), len(page) < size
-        return list(enumerate(page, skip))
+async def _page(
+    read: SqlGraphRead, rows: Ordered, skip: int, size: int, groups: list[str] | None,
+) -> list[tuple[int, Any]]:
+    """The `size` candidates after the first `skip`, or so many of each of `groups`."""
+    read.may_begin()
+    if isinstance(rows, tuple):
+        return list(enumerate(((key,) for key in rows[skip:skip + size]), skip))
+    if not isinstance(rows, sa.SelectBase):
+        return list(enumerate(await rows(skip, size), skip))
+    asked = {TAKEN.key: skip + size}
+    if "group" not in rows.selected_columns:
+        ordered = rows.order_by(*_own_key(rows)).offset(skip).limit(size)
+        return list(enumerate(await read._conn.execute(ordered, asked), skip))
+    order = [*rows._order_by_clauses, *_own_key(rows)]
+    number, group = sa.func.row_number(), _bare(rows.selected_columns["group"])
+    numbered = rows.order_by(None).add_columns(
+        number.over(order_by=order).label("among_all"),
+        number.over(partition_by=group, order_by=order).label("in_group"),
+    ).subquery("numbered")
+    those = sa.select(numbered).where(
+        numbered.c.in_group > skip, numbered.c.in_group <= skip + size,
+        *(() if groups is None else (numbered.c.group.in_(groups),))).order_by(numbered.c.among_all)
+    return [(one.among_all, one) for one in await read._conn.execute(those, asked)]
 
 
-def whole(found: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
-    """Its rows, where it could be read at all."""
-    if found.status == "unavailable":
-        raise RetrievalUnavailableError(found.cause or "graph_read_unavailable")
-    return found.values
+def _own_key(rows: sa.Select[Any] | sa.CompoundSelect[Any]) -> list[Any]:
+    """What ends each order, so that no two candidates change places between two pages."""
+    if not rows._order_by_clauses:
+        raise ValueError("what is asked for by its place needs an order")
+    said = rows.selected_columns
+    own = [said[0], *(said[name] for name in ("group", "of", "link", "rests_on") if name in said)]
+    # What is put together of several parts knows its columns by their names alone.
+    return [sa.column(one.key) if isinstance(rows, sa.CompoundSelect) else _bare(one)
+            for one in own]
+
+
+def _bare(column: Any) -> Any:
+    return column.element if isinstance(column, sa.Label) else column
+
+
+def unless_unavailable(result: GraphReadResult[_T]) -> tuple[_T, ...]:
+    """What was read, where anything could be: none at all is not the same as none there."""
+    if result.status == "unavailable":
+        raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
+    return result.values
 
 
 @asynccontextmanager
 async def apart(read: SqlGraphRead) -> AsyncIterator[None]:
     """What is read in here ends by itself where it is slow or fails, and what was read before
     stands. Whatever it could not read has to be raised."""
-    # Postgres ends what is slow, for a statement that is cancelled from here loses its connection.
-    left = read._deadline - asyncio.get_running_loop().time()
+    # Postgres alone ends what is slow: one cancelled from here loses its connection. Nothing begins
+    # in the second half of the time, and nothing lasts longer than a half of it.
+    now = asyncio.get_running_loop().time()
+    left = read._deadline - read._budget.seconds / 4 - now
+    if left <= 0:
+        raise TimeoutError
     before = sa.func.current_setting("statement_timeout")
     limit = sa.func.set_config("statement_timeout", sa.bindparam("to", type_=sa.Text), True)
     async with read._conn.begin_nested():
         was, _ = (await read._conn.execute(
             sa.select(before, limit), {"to": str(max(1, int(left * 500)))})).one()
-        yield
+        with read.beginning_by(now + left / 2):
+            yield
         await read._conn.execute(sa.select(limit), {"to": was})

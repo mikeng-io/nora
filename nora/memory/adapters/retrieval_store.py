@@ -15,7 +15,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import apart, find, unless_unavailable
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
     claim_seeds,
@@ -131,10 +131,11 @@ class _EngineRetrieval:
                 listed = await time_matches(self._read, request, limit)
             elif request.exact_terms or filtered:
                 listed = await exact_matches(self._read, request)
-            exact, complete = whole(listed), listed.stop is None
+            exact, complete = unless_unavailable(listed), listed.stop is None
             if request.query and complete:
                 words = await ranked_matches(self._read, request, limit, titles=self._titles)
-                near, cause = await self._near(request, vector, (*exact, *whole(words)[:limit]))
+                near, cause = await self._near(
+                    request, vector, (*exact, *unless_unavailable(words)[:limit]))
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -185,15 +186,15 @@ class _EngineRetrieval:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return (), "query_embedding_failed"
         try:
-            async with self._read._conn.begin_nested():
-                near = whole(await ranked_matches(
+            async with apart(self._read):
+                near = unless_unavailable(await ranked_matches(
                     self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
                     besides=tuple(row.graph_id for row in found)))
             return near[:NEAR_ROWS], None
-        except RetrievalUnavailableError as exc:
+        except (RetrievalUnavailableError, TimeoutError) as exc:
             if not found:
                 raise
-            return (), str(exc)
+            return (), str(exc) or "statement_timeout"
 
     async def recent_settled(self) -> Candidates:
         return await self._newest(
@@ -210,8 +211,10 @@ class _EngineRetrieval:
         if self._read._audience is None:
             return Candidates(reasons=("reading_room_unavailable",))
         found = await find(self._read, listed(self._read), places, keep=keep)
-        return Candidates(reasons=(unread,)) if found.status == "unavailable" else (
-            Candidates(tuple(row.graph_id for row in found.values[:places])))
+        try:
+            return Candidates(tuple(row.graph_id for _, row in found.but_unread()[:places]))
+        except RetrievalUnavailableError:
+            return Candidates(reasons=(unread,))
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
         try:

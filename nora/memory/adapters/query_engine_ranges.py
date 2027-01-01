@@ -1,6 +1,5 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
-import asyncio
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
@@ -44,20 +43,22 @@ from nora.infra.sql.schema import (
     ROLLUP_OUTING,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
-from nora.memory.adapters.query_engine_find import TAKEN, apart
+from nora.memory.adapters.query_engine_find import TAKEN, apart, find, unless_unavailable
 from nora.memory.adapters.query_engine_readable import (
+    item_lines,
+    of_a_room,
     of_rooms,
     of_table,
-    readable,
+    perhaps_readable,
     readable_by_room,
 )
-from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.exchanges import EXCHANGE_GAP_MS
 from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.query_engine import GraphReadResult, GraphStop
 from nora.memory.domain.registration import ITEM_SOURCES
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -70,24 +71,29 @@ def about_items(
     first. A subject that is somebody has their id."""
     e, m, r = EDGE.c, MESSAGES.c, REGISTRY.c
     none = sa.cast(sa.literal([], pg.ARRAY(sa.Text)), pg.ARRAY(sa.Text))
+    people = {subject: person for subject, person in subjects.items() if person is not None}
+    there = (*perhaps_readable(MESSAGES, read.unit, read._clearance), m.graph_id.is_not(None),
+             m.asserted_at > since, m.asserted_at <= until)
+    # What somebody said is theirs without a link: by both it would come twice.
+    spoken = [sa.and_(e.dst_id == subject, sa.exists().where(
+        m.graph_id == e.src_id, m.identities.overlap([person]), *there))
+        for subject, person in people.items()]
+    link, lines = item_lines(EDGE, read.unit, read._clearance)
     direct = sa.select(
-        e.src_id.label("id"), e.dst_id.label("group"), pg.array([e.id]).label("link"),
+        e.src_id.label("id"), e.dst_id.label("of"), link,
         e.asserted_at.label("at"), r.table_name.label("source"),
     ).join(REGISTRY, sa.and_(r.unit == e.unit, r.id == e.src_id)).where(
-        *readable(EDGE, read.unit, read._clearance), e.dst_id.in_(subjects),
-        e.type == "about", e.state == "live",
+        *lines, e.dst_id.in_(subjects), e.type == "about", e.state == "live",
         sa.func.coalesce(e.occurred_at, e.asserted_at) <= until,
         r.kind == "item",  # Most links to somebody start from what is held of them.
-    ).order_by(e.asserted_at.desc(), e.src_id).limit(TAKEN)
+        sa.not_(sa.or_(sa.false(), *spoken)),
+    ).order_by(e.asserted_at.desc(), e.src_id, e.dst_id, e.id).limit(TAKEN)
     said = [sa.select(
         m.graph_id, sa.literal(subject), none, m.asserted_at, of_table(MESSAGES),
-    ).where(
-        *readable(MESSAGES, read.unit, read._clearance), m.graph_id.is_not(None),
-        m.identities.overlap([person]), m.asserted_at > since, m.asserted_at <= until,
-    ).order_by(m.asserted_at.desc(), m.graph_id).limit(TAKEN)
-        for subject, person in subjects.items() if person is not None]
+    ).where(*there, m.identities.overlap([person])).order_by(
+        m.asserted_at.desc(), m.graph_id).limit(TAKEN) for subject, person in people.items()]
     found = sa.union_all(direct, *said).subquery().c
-    return sa.select(found.id, found.group, found.link, found.source).order_by(
+    return sa.select(found.id, found.of, found.link, found.source).order_by(
         found.at.desc(), found.id)
 
 
@@ -166,7 +172,7 @@ async def delivery_keys(
 def standing_candidates(read: "SqlGraphRead", rooms: tuple[str, ...]) -> sa.Select[Any]:
     c = INTENTION.c
     return sa.select(c.id, of_table(INTENTION)).where(
-        *readable(INTENTION, read.unit, read._clearance), c.state == "open",
+        *perhaps_readable(INTENTION, read.unit, read._clearance), c.state == "open",
         of_rooms(INTENTION, rooms, roomless=True),
     ).order_by(c.id)
 
@@ -223,11 +229,12 @@ def open_anchors(
     i, c, tied = INTENTION.c, CLAIM.c, ties(read.unit, at)
 
     def here(table: sa.Table) -> tuple[sa.ColumnElement[bool], ...]:
-        return (*readable(table, read.unit, read._clearance), shown_on_a_page(table),
+        return (*perhaps_readable(table, read.unit, read._clearance), shown_on_a_page(table),
                 *(() if room is None else (of_rooms(table, room),)))
 
-    intentions = sa.select(i.id).where(*here(INTENTION), i.state == "open").order_by(i.id)
-    situations = sa.select(c.id).where(
+    intentions = sa.select(i.id, of_table(INTENTION)).where(
+        *here(INTENTION), i.state == "open").order_by(i.id)
+    situations = sa.select(c.id, of_table(CLAIM)).where(
         *here(CLAIM), c.part == "situation", c.state == "live",
         matter_at(c, at, tied), listed(c, at, tied)).order_by(c.id)
     if with_event:
@@ -262,30 +269,26 @@ async def count_since(
     enough: int | None = None,
 ) -> GraphReadResult[int | None]:
     """How many items of a room may be told here after each of `since`: one more than `enough`
-    stands for all beyond. None is more than a read looks at."""
+    stands for all beyond. None is more than a read looks at, or where some could not be read."""
     most = read._budget.candidates if enough is None else min(enough, read._budget.candidates)
-    items, size, times = room_items(read.unit, refs, min(since), until), most + 1, list[datetime]()
     try:
-        async with asyncio.timeout_at(read._deadline), apart(read):
-            while True:
-                found = (await read._conn.execute(items.limit(size), {TAKEN.key: size})).all()
-                read.know_tables({one.graph_id: one.source for one in found})
-                opened = {row.graph_id for row, _ in await read._open(
-                    tuple(one.graph_id for one in found), "structure") if not row.deleted_source}
-                times = [one.at for one in found if one.graph_id in opened]
-                # That some are kept back is not told, so for them it looks further.
-                if len(times) > most or len(found) < size:
-                    break
-                size *= 4
-    except GraphReadError as exc:
+        async with apart(read):
+            found = (await find(
+                read, room_items(read.unit, refs, min(since), until), most,
+                keep=lambda row: not row.deleted_source,
+            )).making(lambda hits: tuple(one.at for one, _ in hits))
+            times = unless_unavailable(found)
+    except RetrievalUnavailableError as exc:
         return GraphReadResult("unavailable", cause=str(exc))
     except (sa.exc.SQLAlchemyError, TimeoutError):
         return GraphReadResult("unavailable", cause="statement_failed")
     beyond = most + 1 if most == enough else None
-    totals = tuple(beyond if n > most else n for n in (
+    short = found.cause is not None
+    totals = tuple(beyond if n > most else None if short else n for n in (
         sum(at > start for at in times) for start in since))
     return GraphReadResult(
-        "ok", totals, GraphStop("range", "candidates") if None in totals else None)
+        found.status, totals, GraphStop("range", "candidates")
+        if len(times) > most and beyond is None else None, found.cause)
 
 
 @lru_cache(maxsize=16)
@@ -343,9 +346,9 @@ async def private_line_said(
 def deeds_serving(read: "SqlGraphRead", intentions: tuple[str, ...]) -> sa.Select[Any]:
     """What was done for each of `intentions` in a room, the newest first."""
     d = GRAPH_DEED.c
-    return sa.select(d.graph_id, d.intention_id).where(
-        *readable(GRAPH_DEED, read.unit, read._clearance), d.intention_id.in_(intentions),
-        d.state == "live", d.graph_id.is_not(None), d.origin_room.is_not(None),
+    return sa.select(d.graph_id, d.intention_id, of_table(GRAPH_DEED)).where(
+        *perhaps_readable(GRAPH_DEED, read.unit, read._clearance), d.intention_id.in_(intentions),
+        d.state == "live", d.graph_id.is_not(None), of_a_room(GRAPH_DEED),
     ).order_by(sa.func.coalesce(d.occurred_at, d.asserted_at).desc(), d.graph_id)
 
 
@@ -390,7 +393,7 @@ def _at(read: "SqlGraphRead") -> datetime:
 def _here(table: sa.Table, read: "SqlGraphRead") -> tuple[sa.ColumnElement[bool], ...]:
     """What these readers may be shown of this place, or of the unit when it is thought over."""
     audience = read._audience
-    return (*readable(table, read.unit, read._clearance), *(
+    return (*perhaps_readable(table, read.unit, read._clearance), *(
         () if audience is None or audience.scope.whole_unit
         else (of_rooms(table, audience.aliases, roomless=True),)))
 
@@ -409,7 +412,7 @@ def deed_candidates(read: "SqlGraphRead") -> sa.Select[Any]:
     roomless = read._audience is not None and read._audience.scope.whole_unit
     return sa.select(d.graph_id, of_table(GRAPH_DEED)).where(
         *_here(GRAPH_DEED, read), d.state == "live", d.asserted_at <= _at(read),
-        sa.true() if roomless else d.origin_room.is_not(None),
+        sa.true() if roomless else of_a_room(GRAPH_DEED),
     ).order_by(d.asserted_at.desc(), d.graph_id)
 
 
@@ -442,9 +445,9 @@ def preceding_gatherings(
     ):
         row = table.c
         nearest = sa.select(row.graph_id, started.label("started")).where(
-            *readable(table, read.unit, read._clearance), row.state == "live",
+            *perhaps_readable(table, read.unit, read._clearance), row.state == "live",
             row.graph_id.is_not(None), started <= targets.c.at_ms, member,
-        ).order_by(started.desc(), row.graph_id).limit(NEAREST).correlate(targets).lateral()
+        ).order_by(started.desc(), row.graph_id).limit(TAKEN).correlate(targets).lateral()
         paths.append(sa.select(
             nearest.c.graph_id, sa.func.concat_ws(
                 " ", targets.c.person, targets.c.at_ms, family).label("group"),
@@ -491,8 +494,6 @@ async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -
 #: The words of a plan that are told, the newest; the lines that are told after each; how long
 #: after a word they may come; and how far a message's own time may lie from its act's.
 _WORDS, _LINES, _LATER, _BESIDE = 3, 4, timedelta(days=1), timedelta(minutes=10)
-#: How many episodes before an event are looked at for the few that may be told.
-NEAREST = 32
 #: How long a stretch of talk may pause.
 PAUSE = timedelta(milliseconds=EXCHANGE_GAP_MS)
 

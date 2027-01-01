@@ -33,7 +33,7 @@ from nora.infra.sql.graph_time_schema import (
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.query_engine_find import LARGER, SIZE, SPARE, TAKEN, find
 from nora.memory.adapters.query_engine_ranges import never_sent
-from nora.memory.adapters.query_engine_readable import of_table, readable, readable_by_room
+from nora.memory.adapters.query_engine_readable import of_table, perhaps_readable, readable_by_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, media_reading
 from nora.memory.adapters.query_engine_told import (
     NOTES,
@@ -198,7 +198,7 @@ def media_shown(
         p.graph_id, of_table(media), m.graph_id.label("message"),
         sa.func.left(p.sha256, HANDLE_CHARS).label("handle"), said.label("description"),
     ).join(MESSAGES, m.id == p.message_id).where(
-        *readable(media, unit, clearance), m.unit == unit, m.graph_id.in_(sorted(messages)),
+        *perhaps_readable(media, unit, clearance), m.unit == unit, m.graph_id.in_(sorted(messages)),
         p.state == "live", said != "").order_by(p.graph_id)
 
 
@@ -208,10 +208,10 @@ def _open_holdings(session: _MemberSession, after: str | None) -> sa.CompoundSel
     unit, clearance = session.unit, session.scope.clearance
     return sa.union_all(
         sa.select(i.id.label("id")).where(
-            *readable(INTENTION, unit, clearance), i.state == "open",
+            *perhaps_readable(INTENTION, unit, clearance), i.state == "open",
             shown_on_a_page(INTENTION), i.id > (after or "")),
         sa.select(c.id).where(
-            *readable(CLAIM, unit, clearance), c.part == "situation", c.state == "live",
+            *perhaps_readable(CLAIM, unit, clearance), c.part == "situation", c.state == "live",
             shown_on_a_page(CLAIM), c.id > (after or ""),
             c.valid_to.is_(None) | (c.valid_to > session._time.clock)),
     ).order_by("id")
@@ -277,14 +277,15 @@ async def window_rows(
         return () if statement is None else (await session._conn.execute(
             statement, asked | {TAKEN.key: skip + size, SIZE.key: size})).all()
 
-    return await find(session, newest, limit, keep=keep, within=examined(limit), projection="shape")
+    return (await find(session, newest, limit, keep=keep, within=examined(limit),
+                       projection="shape")).answer()
 
 
 async def open_rows_range(
     session: _MemberSession, after: str | None, limit: int, keep: Callable[[GraphRow], bool],
 ) -> GraphReadResult[GraphRow]:
-    return await find(session, _open_holdings(session, after), limit, keep=keep,
-                      within=examined(limit), projection="shape")
+    return (await find(session, _open_holdings(session, after), limit, keep=keep,
+                       within=examined(limit), projection="shape")).answer()
 
 
 async def holding_lines(
@@ -365,8 +366,10 @@ async def note_ids(
     """The live claims that rest on or cite each of `targets`, newest first: (target, claim),
     where the member may see the line and both its ends."""
     found = await find(session, note_edges(session.unit, targets), NOTES)
-    return found.carrying(tuple((row.edge.target, row.edge.source) for target in targets
-                                for row in found.of(target, NOTES) if row.edge is not None))
+    return found.making(lambda hits: tuple(
+        (row.edge.target, row.edge.source) for target in targets
+        for _, row in [hit for hit in hits if hit.asked.group == target][:NOTES]
+        if row.edge is not None))
 
 
 async def _admitted_lines(

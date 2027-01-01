@@ -62,8 +62,9 @@ def _names_a_unit(function: ast.AST, columns: set[str]) -> bool:
             if not (_names(other) & columns):
                 return True
         # Who may read is said for one unit, which is asked for next to the table.
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
-                and node.func.id in ("readable", "readable_by_room") and len(node.args) > 1 \
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and len(node.args) > 1 \
+                and node.func.id in ("perhaps_readable", "surely_readable", "readable_by_room",
+                                     "item_lines") \
                 and not (_names(node.args[1]) & columns):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \

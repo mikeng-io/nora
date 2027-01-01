@@ -3,14 +3,21 @@ Generated rows, real Postgres; statements and opened rows are counted, and no ti
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 
+from nora.domain.lineage import ROW, Lineage, message
+from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine_evidence import later_evidence
-from nora.memory.adapters.query_engine_find import SPARE, TAKEN
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+from nora.memory.adapters.query_engine_find import SPARE, TAKEN, apart, find
+from nora.memory.adapters.query_engine_matches import claim_seeds
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 from tests.infra.test_graph_query_seed_window import _engine
 from tests.infra.test_pass_anchors import pointers
 from tests.infra.test_retrieval_scope import AT, OTHER, PERSON, READ, write_edge
@@ -82,3 +89,59 @@ async def test_what_came_after_notes_about_a_few_people_is_asked_for_once(scenar
     assert len({row.graph_id for _, row in later.values}) == 80
     assert len(pages) == 1 and pages[0] < 200, pages
     assert sum(opened[1:]) <= 80 + 1 + SPARE, opened
+
+
+async def test_a_claim_that_is_kept_back_takes_no_turn(scenario):
+    """Nobody can tell in SQL that it is closed, for it was written in a room that is open."""
+    await pointers(scenario)
+    for n in range(8):
+        for who, pointer in ABOUT.items():
+            await scenario.claim(f"{pointer}-{n}", part="fact", identities=[who],
+                                 asserted_at=AT - timedelta(hours=n + 1))
+            await write_edge(scenario, f"{pointer}-{n}", pointer, "about")
+    time = GraphReadTime(AT, seed_window=SeedWindow(AT - timedelta(days=9), AT))
+
+    async def seeds() -> tuple[str, ...]:
+        async with _engine(scenario).open_audience(
+            READ, frozenset(), time, GraphReadBudget(80, 80, 512, 80, 12),
+        ) as read:
+            return (await claim_seeds(read, tuple(ABOUT.values()), 6)).ids
+
+    alone = await seeds()
+    assert sorted(alone) == sorted(f"{who}-{n}" for who in ABOUT.values() for n in range(3))
+    for n in range(4):
+        await scenario.claim(f"closed-{n}", part="fact", identities=[PERSON], asserted_at=AT,
+                             lineage=Lineage.of({ROW: [message("signal:nobody-here")]}).to_json())
+        await write_edge(scenario, f"closed-{n}", ABOUT[PERSON], "about")
+    assert await seeds() == alone
+
+
+@pytest.mark.parametrize("left", [2.0, 0.8])
+async def test_a_search_apart_ends_by_itself_and_what_was_read_before_stands(scenario, left):
+    """Also where most of the time is gone: a statement that is cancelled takes its connection."""
+    await scenario.claim("note")
+    slow = sa.select(CLAIM.c.id).where(sa.func.pg_sleep(20).is_not(None)).order_by(CLAIM.c.id)
+    async with _engine(scenario).open_audience(
+        READ, frozenset(), GraphReadTime(AT + timedelta(days=1)), GraphReadBudget(8, 8, 8, 8, 2),
+    ) as read:
+        now = asyncio.get_running_loop().time()
+        # As it is where nothing stretches the time of a test.
+        read._deadline = now + left
+        read._budget = SimpleNamespace(anchors=8, candidates=8, edges=8, rows=8, seconds=2)
+        with pytest.raises(RetrievalUnavailableError, match="statement_timeout"):
+            async with apart(read):
+                (await find(read, slow, None)).complete()
+        assert [row.graph_id for row in (await read.open_rows(("note",))).values] == ["note"]
+
+
+async def test_what_is_asked_for_after_a_read_is_over_says_so(scenario):
+    """Its snapshot is gone then, so that what is found could be of another moment."""
+    await scenario.claim("note")
+    async with _engine(scenario).open_audience(
+        READ, frozenset(), GraphReadTime(AT + timedelta(days=1)), GraphReadBudget(8, 8, 8, 8, 2),
+    ) as read:
+        notes = sa.select(CLAIM.c.id).order_by(CLAIM.c.id)
+        assert len((await find(read, notes, None)).complete()) == 1
+        read.close()
+        with pytest.raises(RetrievalUnavailableError, match="snapshot_closed"):
+            (await find(read, notes, None)).complete()

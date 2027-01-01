@@ -10,11 +10,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import array
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-from nora.memory.adapters.query_engine_find import find, whole
-from nora.memory.adapters.query_engine_readable import readable
+from nora.memory.adapters.query_engine_find import find
+from nora.memory.adapters.query_engine_readable import perhaps_readable
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import GraphRow
-from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
 
 
@@ -36,27 +35,18 @@ async def sighted_people(
         standing |= (c.state == "superseded") & sa.exists().where(
             later.unit == c.unit, later.replaces == c.id, later.asserted_at > ceiling)
     seen = await find(read, sa.select(
-        c.id, e.dst_id.label("group"), array([e.id]).label("link"),
+        c.id, e.dst_id.label("of"), array([e.id]).label("link"),
     ).join_from(
         CLAIM, EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id, e.type == "cites"),
     ).where(
-        *readable(CLAIM, read.unit, read._clearance), c.part == SIGHTING_PART,
+        *perhaps_readable(CLAIM, read.unit, read._clearance), c.part == SIGHTING_PART,
         e.dst_id.in_(items), *(() if past else (standing,)),
     ).order_by(c.id), None, within=read._budget.candidates,
-        keep=lambda row: not row.deleted_source)
-    cited: dict[str, list[str]] = defaultdict(list)
-    for one in seen.asked:
-        cited[one.id].append(one.group)
+        projection="content", keep=lambda row: not row.deleted_source)
     people: dict[str, set[str]] = defaultdict(set)
-    whole(seen)
-    opened = await read.open_rows(tuple(cited))
-    if opened.status == "unavailable" and opened.cause != "tombstoned_since":
-        raise RetrievalUnavailableError(opened.cause or "sightings_unavailable")
-    for row in opened.values:
-        if row.image is None or row.deleted_source or (past and row.state != "live"):
-            continue
-        for item in cited[row.graph_id]:
-            people[item].update(filter(None, row.image.get("identities") or ()))
+    for one, row in seen.complete():
+        if row.image is not None and not (past and row.state != "live"):
+            people[one.of].update(filter(None, row.image.get("identities") or ()))
     found: dict[str, dict[str, Any]] = {
         item: {"sighted": tuple(sorted(names))} for item, names in people.items()}
     sent = [item for item in items if selected[item].source == "media_item"]

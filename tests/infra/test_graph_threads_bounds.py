@@ -76,7 +76,7 @@ async def test_a_list_asks_for_what_it_needs_once(world, scenario):
         assert (await reads.list_threads(A, unit=UNIT)).payload.items
     finally:
         sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", _statement)
-    assert len(asked) <= 23, [one[:60] for one in asked]
+    assert len(asked) <= 22, [one[:60] for one in asked]
 
 
 async def test_a_deed_told_of_a_matter_is_still_no_row_to_open(world, scenario):

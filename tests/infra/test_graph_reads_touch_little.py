@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import timedelta
 from types import SimpleNamespace as Row
 from typing import Any
@@ -163,29 +163,34 @@ async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
     opened: list[int] = []
 
     class _Session:
-        _deadline, _budget, _links_missed = 1e9, Row(seconds=5), 0
+        _budget, ends_at = Row(seconds=5, rows=200), None
         _conn = Row(begin_nested=nullcontext_async, execute=AsyncMock())
+
+        def may_begin(self) -> None: ...
+
+        @contextmanager
+        def unsure(self) -> Any:
+            yield set()
 
         def know_tables(self, tables: Any) -> None:
             assert not tables
 
-        async def _carried(self, links: tuple[str, ...]) -> set[str]:
-            assert not links
-            return set()
-
-        async def _open(self, ids: tuple[str, ...], projection: str) -> Any:
-            assert projection == "shape"
+        async def _open_by(
+            self, links: tuple[str, ...], ids: tuple[str, ...], projection: str,
+        ) -> Any:
+            assert projection == "shape" and not links
             opened.append(len(ids))
-            return [(Row(graph_id=key, unavailable=None, deleted_source=False,
-                         shown=int(key) >= hidden), None) for key in ids]
+            return set(), [(Row(graph_id=key, unavailable=None, deleted_source=False,
+                                shown=int(key) >= hidden), None) for key in ids]
 
     async def _next(skip: int, size: int) -> list[tuple[str]]:
         return [(str(n),) for n in range(skip, min(skip + size, 5000))]
 
     async def _page() -> Any:
         opened.clear()
-        return await find(_Session(), _next, 125, keep=lambda row: row.shown,  # type: ignore[arg-type]
-                          within=examined(125), projection="shape")
+        return (await find(
+            _Session(), _next, 125, keep=lambda row: row.shown,  # type: ignore[arg-type]
+            within=examined(125), projection="shape")).answer()
 
     hidden = 0
     assert (len((await _page()).values), opened) == (126, [151])

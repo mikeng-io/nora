@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine import open_mechanical_graph
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_review import (
     audience_guesses,
     due_guesses,
@@ -70,9 +70,11 @@ async def review_anchors(
         tuple(ref for ref, key in scope.room_keys.items() if key == scope.room)
     )
     cap = read._budget.candidates
-    guessed = await find(read, audience_guesses(read, now, room_aliases, data.guesses), None,
-                         within=cap)
-    keys = tuple(dict.fromkeys((*data.lessons, *(row.graph_id for row in whole(guessed)))))
+    guessed = (await find(read, audience_guesses(read, now, room_aliases, data.guesses), None,
+                          within=cap)).answer()
+    if guessed.status == "unavailable":
+        raise RetrievalUnavailableError(guessed.cause or "review_targets_unavailable")
+    keys = tuple(dict.fromkeys((*data.lessons, *(row.graph_id for row in guessed.values))))
     readback = await read.open_rows(keys[:cap])
     if readback.status == "unavailable":
         raise RetrievalUnavailableError(readback.cause or "review_targets_unavailable")
@@ -99,7 +101,7 @@ async def review_anchors(
     )
     page = chosen[:_DUE_ROWS_PER_RUN]
     return await _review_page(
-        read, page, priority, now, incomplete=len(keys) > cap or guessed.stop is not None)
+        read, page, priority, now, incomplete=len(keys) > cap or not guessed.whole)
 
 
 async def _review_page(
@@ -124,7 +126,7 @@ async def _review_page(
             fact_cap = 2
         else:
             fact_cap = 1 + _LESSON_VERDICT_CAP
-            found = await find(read, lesson_evidence(read, id_, now), fact_cap)
+            found = (await find(read, lesson_evidence(read, id_, now), fact_cap)).answer()
         partial.extend(found.reasons)
         covering = found.values[:fact_cap]
         since = min(since or now, *(row.event_time or now for row in (target, *covering)))

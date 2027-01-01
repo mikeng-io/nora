@@ -3,6 +3,7 @@ may show."""
 
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -38,7 +39,7 @@ from nora.memory.domain.acts import Act, ActIdentity, Outcome
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Scope
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
-from nora.memory.domain.query_engine import GraphReadBudget
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.skill_admission import SkillRules
 from nora.policy import Conversation, Policy
 from nora.skills.catalogue import SkillCatalogueSource
@@ -220,6 +221,24 @@ async def skills_in(scenario, room, unit=UNIT, live=None):
     return [s.name for s in await source.available(scope, limit=8)]
 
 
+async def test_a_skill_stands_though_a_note_it_cites_was_revised_or_a_newer_one_is_broken(
+    scenario, checker,
+):
+    """Only what was taken back takes a skill along, and what is no skill takes no place."""
+    deeds = await three_deeds(scenario)
+    skill = await admit(service(scenario, checker), deeds)
+    assert isinstance(skill, Stored), skill
+    await scenario.claim("note", state="superseded")
+    await write_edge(scenario, skill.id, "note", "cites")
+    for n in range(3):
+        await scenario.claim(f"broken-{n}", part="skill", content={"broken": n},
+                             asserted_at=AT + timedelta(days=1))
+        await write_edge(scenario, f"broken-{n}", deeds[0], "cites")
+    source = catalogue_source(scenario)
+    found = await source.available(SkillScope(UNIT, "signal", ROOM, None), limit=1)
+    assert [one.name for one in found] == ["rain-report"]
+
+
 async def test_three_achieved_fetches_admit_a_skill_listed_only_where_its_deeds_show(
     scenario, checker,
 ):
@@ -393,7 +412,8 @@ async def test_a_revision_keeps_both_provenances(scenario, checker):
     assert claims[first.id]["state"] == "superseded"
     assert claims[revised.id]["replaces"] == first.id
     async with scenario.engine.connect() as conn:
-        [(_, cited, _)] = await conn.execute(live_skills(UNIT, NOW))
+        read = SimpleNamespace(unit=UNIT, _clearance=None, _time=GraphReadTime(NOW))
+        [(_, cited, _)] = await conn.execute(live_skills(read))
     assert set(cited) == {*deeds, *more}
     assert await skills_in(scenario, ROOM) == ["rain-report"]
 

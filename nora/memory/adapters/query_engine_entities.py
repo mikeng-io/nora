@@ -5,9 +5,9 @@ from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, array
 
 from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_matches import _indexed
-from nora.memory.adapters.query_engine_readable import readable
+from nora.memory.adapters.query_engine_readable import perhaps_readable
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import (
@@ -33,8 +33,8 @@ async def nearest_entities(
         s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
             e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
     ).order_by(s.embedding.cosine_distance(embedding), s.graph_id)
-    found = await find(read, query, places, current=True,
-                       keep=lambda row: read._time.admits_seed(row.event_time))
+    found = (await find(read, query, places, current=True,
+                        keep=lambda row: read._time.admits_seed(row.event_time))).answer()
     return found.carrying(found.values[:places])
 
 
@@ -73,10 +73,10 @@ async def notes_about(read: SqlGraphRead, versions: list[str], places: int) -> l
     at = time.event_ceiling or time.system_at or time.clock
     notes = sa.select(c.id, array([e.id]).label("link")).join(
         EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id)).where(
-        *readable(CLAIM, read.unit, read._clearance), c.state == "live",
+        *perhaps_readable(CLAIM, read.unit, read._clearance), c.state == "live",
         e.dst_id.in_(versions), e.type == "about", e.state == "live", not_about_sighting(e),
         sa.func.coalesce(e.occurred_at, e.asserted_at) <= end,
         sa.or_(c.valid_to.is_(None), c.valid_to > at),  # one that is over would take a place
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= end,
     ).order_by(c.asserted_at.desc(), c.id)
-    return [row.graph_id for row in whole(await find(read, notes, places))[:places]]
+    return [row.graph_id for _, row in (await find(read, notes, places)).but_unread()[:places]]

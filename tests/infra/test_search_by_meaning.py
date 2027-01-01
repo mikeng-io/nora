@@ -151,7 +151,8 @@ async def test_a_failed_look_for_the_meaning_leaves_what_the_words_found(
             return await real(read, *asked, **more)
         n = sa.func.generate_series(1, 300).column_valued("n")
         gone = sa.literal(0) if fault == "at once" else 200 - n
-        return await find(read, sa.select(sa.cast(1 / gone, sa.Text)).order_by(n), None)
+        return (await find(read, sa.select(
+            sa.cast(1 / gone, sa.Text).label("id")).order_by(n), None)).answer()
 
     monkeypatch.setattr(retrieval_store, "ranked_matches", broken)
     assert (await _search(scenario))["status"] == "unavailable"

@@ -31,6 +31,8 @@ from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.adapters import query_engine_search
 from nora.memory.adapters.query_engine_find import find
+from nora.memory.adapters.query_engine_matches import exchange_rows
+from nora.memory.adapters.query_engine_ranges import about_items
 from nora.memory.adapters.query_engine_search import lexical_ids, vector_ids
 from nora.memory.adapters.query_engine_told import lineage_now
 from nora.memory.domain.query_engine import SeedWindow
@@ -41,6 +43,7 @@ from nora.policy import Conversation, Policy
 from tests.infra.test_document_sources_migration import _connect
 from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, OTHER_ROOM, PERSON, UNIT, references
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_search_by_words_untold import _forget as forget
 from tests.infra.test_what_a_note_repeats import WIDER, tell_across_rooms
 from tests.infra.test_what_a_note_repeats import unit as unit
 from tests.test_discord_parser import OWN_ID, FakeAttachment, FakeUser, _message
@@ -249,6 +252,31 @@ async def test_a_closed_talk_of_another_room_takes_no_place_among_the_talks_with
         now=now)
     assert (found.status, found.match_count) == ("ok", 1), found
     assert "ninety" in str(found.rows[0].content)
+
+
+@pytest.mark.parametrize("gone", [False, True])
+async def test_the_line_of_an_item_that_may_be_told_leads_to_it_until_it_is_taken_back(unit, gone):
+    """Code writes the line with the item or the talk, and it names no source of its own."""
+    room, e = Room(unit), EDGE.c
+    row = await room.says(content="The cedar lantern costs ninety")
+    await room.says(minute=1440, content="The cedar lantern", **PICTURE)  # It is not told.
+    async with unit.engine.connect() as conn:
+        line = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == row))
+        about, where = (await conn.execute(sa.select(e.id, e.dst_id).where(
+            e.src_id == line, e.dst_id.contains(":room:")))).one()
+        cites, talk = (await conn.execute(sa.select(e.id, e.src_id).where(
+            e.dst_id == line, e.type == "cites"))).one()
+    for one in (about, cites) if gone else ():
+        await forget(unit, one)
+    tell_across_rooms(unit)
+    now = datetime.now(UTC)
+    async with _reading(unit, GraphReadTime(now)) as read:
+        came = await find(read, about_items(
+            read, {where: None}, AT - timedelta(days=1), now), None)
+        talks = await exchange_rows(read, (line,))
+    assert [row.graph_id for _, row in came.complete()] == ([] if gone else [line])
+    assert {key: row.graph_id for key, row in talks.items()} == ({} if gone else {line: talk})
+    assert read.left_out is None
 
 
 async def test_a_limit_that_a_message_has_already_is_kept_by_it_and_its_talk(unit):

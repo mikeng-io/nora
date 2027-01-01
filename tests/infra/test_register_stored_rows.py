@@ -636,7 +636,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]
     assert any(kind == "item" for kind, _ in result["keys"]), result
-    assert [(one.group, one.id) for one in reached] == [(pointer, key)]
+    assert [(one.of, one.id) for one in reached] == [(pointer, key)]
 
 
 @pytest.mark.parametrize("rebuild_search", [False, True])

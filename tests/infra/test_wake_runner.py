@@ -514,6 +514,7 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     assert [item.get("room_id") for item in agenda] == [room_handle(f"signal:{OTHER_ROOM}")]
 
 
+@pytest.mark.beside_closed_rows("query_engine_session.anchor_keys")
 async def test_a_unit_wake_shows_every_rooms_intentions_and_situations(scenario):
     for key, origin in (("first-intention", ORIGIN), ("second-intention", f"signal:{OTHER_ROOM}"),
                         ("direct-intention", f"signal:{DM}")):

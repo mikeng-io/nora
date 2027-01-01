@@ -160,6 +160,7 @@ async def test_rows_of_a_room_the_unit_does_not_list_change_no_byte(scenario, wh
     assert "hidden" not in "".join(before)
 
 
+@pytest.mark.beside_closed_rows("query_engine_ranges.count_since")
 async def test_the_same_rows_in_the_listed_room_show_to_its_viewer(scenario):
     address = await _plan(scenario)
     await _rows_in(scenario, LISTED, "shown")

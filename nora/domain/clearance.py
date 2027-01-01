@@ -88,11 +88,13 @@ class Clearance:
         return self.unread or self.could_tell is not None
 
     def unsure(
-        self, raw: Any, *, origin: str | None, source: str, record: str | None = None,
+        self, raw: Any, *, origin: str | None, source: str, pointer: bool = False,
+        record: str | None = None,
     ) -> bool:
         """Whether a record is closed only because nobody could look who an acquaintance is or who
         tells where they are. One that is closed whatever those say is simply closed."""
-        about: dict[str, Any] = {"origin": origin, "source": source, "record": record}
+        about: dict[str, Any] = {
+            "origin": origin, "source": source, "pointer": pointer, "record": record}
         if self.permits(raw, **about):
             return False
         read = replace(self, before=replace(self.before, unread=False, lines_unread=False))

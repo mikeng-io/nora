@@ -27,7 +27,7 @@ from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_find import whole
+from nora.memory.adapters.query_engine_find import unless_unavailable
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.adapters.retrieval_scope import read_cause
@@ -270,7 +270,7 @@ class GraphReadTools:
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
                     found = await exact_matches(read, anchors)
-                    selected = whole(found)[: bounds.rows]
+                    selected = unless_unavailable(found)[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
                         fan_out=bounds.fan_out,

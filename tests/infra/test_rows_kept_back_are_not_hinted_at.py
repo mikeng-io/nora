@@ -23,7 +23,7 @@ async def _ask(scenario, places, within):
     async with _engine(scenario).open_audience(
         READ, frozenset(), GraphReadTime(AT + timedelta(days=1)), budget,
     ) as read:
-        found = await find(read, newest, places, within=within)
+        found = (await find(read, newest, places, within=within)).answer()
     return found.status, [row.graph_id for row in found.values], found.stop, found.cause
 
 

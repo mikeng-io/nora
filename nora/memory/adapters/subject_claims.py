@@ -20,10 +20,10 @@ from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_holdings import media_shown
 from nora.memory.adapters.query_engine_member import _MemberSession
-from nora.memory.adapters.query_engine_readable import of_table, readable
+from nora.memory.adapters.query_engine_readable import of_table, perhaps_readable
 from nora.memory.app.subject_claims import _SHOWN_PARTS, DEFAULT_READ_TIMEOUT_SECONDS
 from nora.memory.domain.matters import MATTERS
 from nora.memory.domain.operations import MemoryOperationKind
@@ -136,11 +136,11 @@ async def _read(
 
     # What is held of several people is shown to each of them here, and on no other page.
     with read.telling(of_the_viewer):
-        claims = whole(await find(read, _claims(read, viewer), None, keep=_listed))
+        claims = (await find(read, _claims(read, viewer), None, keep=_listed)).complete()
     if not claims:
         return ()
     visible = (await read._conn.execute(_said_of(read.unit, tuple(
-        claim.graph_id for claim in claims)))).mappings().all()
+        claim.graph_id for _, claim in claims)))).mappings().all()
     links = await _links(read, [claim["id"] for claim in visible], EDGE.c.type == HANGS_BY,
                          shown_on_a_page(EDGE, outside=read.scope.outside))
     under = await _under(read._conn, read.unit, visible, [link.id for link in links])
@@ -187,7 +187,7 @@ def _claims(read: _MemberSession, viewer: str) -> sa.Select[Any]:
     """The claims about `viewer`, the newest first."""
     # A sighting is never shown there, and one person can have any number of them.
     return sa.select(CLAIM.c.id, of_table(CLAIM)).where(
-        *readable(CLAIM, read.unit, read.scope.clearance), _about(viewer),
+        *perhaps_readable(CLAIM, read.unit, read.scope.clearance), _about(viewer),
         CLAIM.c.part != SIGHTING_PART).order_by(_TOLD.desc(), CLAIM.c.id)
 
 
@@ -226,12 +226,10 @@ async def _evidence(
     """By claim the messages it cites, with their words and what their pictures show."""
     cites = await _links(read, claims, EDGE.c.type == "cites")
     said = await find(read, _messages(read, {link.dst_id for link in cites}, viewer_rooms), None)
-    whole(said)
-    words = {one.graph_id: one for one in said.asked}
+    words = {one.graph_id: one for one, _ in said.complete()}
     shows: defaultdict[str, dict[str, str]] = defaultdict(dict)
     pictures = await find(read, media_shown(read.unit, words, read.scope.clearance), None)
-    whole(pictures)
-    for one in pictures.asked:
+    for one, _ in pictures.complete():
         shows[one.message][one.handle] = one.description
     evidence: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     for claim, key in sorted({(link.src_id, link.dst_id) for link in cites}):
@@ -284,7 +282,7 @@ def _messages(
     """Messages as they read now, only of rooms the portal viewer belongs to now."""
     msg = MESSAGES.c
     messages = transcript_select().add_columns(msg.graph_id).where(
-        *readable(MESSAGES, read.unit, read.scope.clearance), msg.graph_id.in_(asked),
+        *perhaps_readable(MESSAGES, read.unit, read.scope.clearance), msg.graph_id.in_(asked),
         # design/cognition/boundaries.md reserves raw evidence for its room.
         sa.tuple_(msg.platform, msg.conversation_id).in_(sorted(viewer_rooms)),
         # What was said in private stays so when its address is nobody's now.

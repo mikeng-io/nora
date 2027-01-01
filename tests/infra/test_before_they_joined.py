@@ -273,7 +273,9 @@ async def test_a_search_that_could_not_look_says_so(world) -> None:
     for ids in (("claim:plan", "claim:note"), ("claim:plan",), ("claim:note",)):
         walked = await service.retrieve(
             THE_ROOM, RetrievalAnchors(graph_ids=ids), bounds, now=now)
-        assert (walked.status, walked.cause) == ("partial", LINKS_UNREAD)
+        # Nor does it know then how many lines came since what it shows.
+        causes = ("items_since_unavailable", LINKS_UNREAD)["claim:plan" not in ids:]
+        assert (walked.status, walked.cause) == ("partial", ", ".join(causes))
         assert {found.graph_id for found in walked.rows} == {"claim:plan"} & set(ids)
 
 

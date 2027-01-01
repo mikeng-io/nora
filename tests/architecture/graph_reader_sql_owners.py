@@ -220,7 +220,7 @@ ENGINE_SQL_OWNERS = (
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
     # The one loop runs the statements its readers give it, and writes none.
-    | {("nora.memory.adapters.query_engine_find", "_Queue._ask")}
+    | {("nora.memory.adapters.query_engine_find", "_page")}
     | {("nora.memory.adapters.query_engine_standing", name)
        for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the
@@ -239,6 +239,7 @@ ENGINE_SQL_OWNERS = (
     | {
         ("nora.memory.adapters.query_engine_review", name)
         for name in (
+            "_due",
             "due_guesses",
             "_due_lessons",
             "lesson_evidence",

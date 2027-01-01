@@ -117,8 +117,9 @@ def _beside_closed_rows(request: pytest.FixtureRequest) -> Iterator[None]:
         return
     from tests.infra.nothing_lost import watched
 
-    with watched(request.getfixturevalue("monkeypatch")) as what:
+    with watched(request.getfixturevalue("monkeypatch"), marked.args) as what:
         yield
+    what.right()
     for reader in marked.args:
         what.met(reader)
 

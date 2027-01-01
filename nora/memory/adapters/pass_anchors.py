@@ -19,7 +19,7 @@ from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.memory.adapters.matters import MATTERS_SHOWN, OpenMatter, matter_of, open_matters
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
-from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_find import Hit, find
 from nora.memory.adapters.query_engine_places import PREFETCH_PER_KIND, home_work_places
 from nora.memory.adapters.query_engine_ranges import preceding_gatherings, preceding_verdicts
 from nora.memory.adapters.query_engine_refusals import latest_revisions, refused_for_good
@@ -531,30 +531,31 @@ class _AnchorQueries:
     ) -> tuple[GraphRow, ...]:
         found = await find(self._read, home_work_places(
             self._read, people, bounds.since, bounds.until), PREFETCH_PER_KIND)
-        whole(found)
+        hits = found.but_unread()
         return await self._open_found(tuple(
-            row for group in sorted({one.group for one in found.asked})
-            for row in found.of(group, PREFETCH_PER_KIND)))
+            hit for group in sorted({one.group for one, _ in hits})
+            for hit in [hit for hit in hits if hit.asked.group == group][:PREFETCH_PER_KIND]))
 
     async def gathering(
         self, triggers: tuple[tuple[str, int], ...], time: GraphReadTime,
     ) -> tuple[GraphRow, ...]:
         """Up to three episodes per family, person and event time."""
         found = await find(self._read, preceding_gatherings(self._read, triggers), 2)
-        return tuple(row for row in await self._open_found(whole(found))
+        return tuple(row for row in await self._open_found(found.but_unread())
                      if time.admits_seed(row.event_time))
 
-    async def _open_found(self, rows: tuple[GraphRow, ...]) -> tuple[GraphRow, ...]:
+    async def _open_found(self, hits: tuple[Hit, ...]) -> tuple[GraphRow, ...]:
         return _live(await self._read.open_rows(tuple(dict.fromkeys(
-            row.graph_id for row in rows))[:_ANCHOR_BUDGET.candidates]))
+            row.graph_id for _, row in hits))[:_ANCHOR_BUDGET.candidates]))
 
     async def _earlier_verdicts(self, claimed: tuple[str, ...]) -> tuple[str, ...]:
         admitted = _records(await self._read.open_rows(claimed, projection="structure"))
         seeds = tuple(row.graph_id for row in admitted if row.source == "intention_verdict")
         if not seeds:
             return ()
-        earlier = whole(await find(self._read, preceding_verdicts(self._scope.unit, seeds), 9))
-        return tuple(dict.fromkeys(row.graph_id for row in earlier))[:_ANCHOR_BUDGET.candidates]
+        earlier = (await find(
+            self._read, preceding_verdicts(self._scope.unit, seeds), 9)).but_unread()
+        return tuple(dict.fromkeys(row.graph_id for _, row in earlier))[:_ANCHOR_BUDGET.candidates]
 
     async def _touched_intentions(self, refs: tuple[str, ...]) -> tuple[frozenset[str], bool]:
         # A full batch can have more links than one read holds: it is read in halves, never
@@ -593,10 +594,9 @@ class _AnchorQueries:
         return pointers
 
     async def _matters(self) -> tuple[OpenMatter, ...]:
-        found = await find(
-            self._read, open_matters(self._scope.unit, self._read._time.clock), MATTERS_SHOWN)
-        whole(found)
-        return tuple(map(matter_of, found.asked))
+        found = await find(self._read, open_matters(
+            self._scope.unit, self._read._time.clock, self._read._clearance), MATTERS_SHOWN)
+        return tuple(matter_of(one) for one, _ in found.but_unread())
 
     async def pass_keys(
         self,

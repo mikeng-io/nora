@@ -204,8 +204,8 @@ async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch,
     assert result["status"] == "unavailable"
     assert result.get("cause") == "statement_timeout", result
     # The two limits compared, not the time taken: a busy machine stretches a second.
-    [read], [scan] = reads, given
-    assert read._deadline - scan == pytest.approx(0.25), "a quarter is left to load the rows"
+    [read] = reads
+    assert read._deadline - min(given) == pytest.approx(0.25), "a quarter is left to load the rows"
     assert "phase=exact_scan cause=statement_timeout" in caplog.text
     assert "fixture observatory" not in caplog.text
 

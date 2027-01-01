@@ -665,7 +665,8 @@ async def _waits(world, reading, *, origin=None, entries=()) -> bool:
     """Whether a row that is refused there is refused only for now."""
     target, scope, _ = await world.reader.authority(reading, frozenset(), None)
     return _may_recover(SimpleNamespace(target=target, scope=scope, reading=reading), "claim", {
-        "origin_room": origin, "lineage": Lineage.of({ROW: entries}).to_json() if entries else {}})
+        "origin_room": origin, "lineage": Lineage.of({ROW: entries}).to_json() if entries else {},
+    }, "asked")
 
 
 async def test_a_thought_about_the_unit_counts_nobody_by_that_room_and_waits(unknown):

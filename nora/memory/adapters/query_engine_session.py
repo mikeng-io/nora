@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from itertools import batched, islice
+from itertools import islice
 from time import monotonic
 from typing import Any, cast
 
@@ -28,10 +29,10 @@ from nora.memory.adapters.query_engine_clock import (
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence, newer_items
-from nora.memory.adapters.query_engine_find import Found, find, stands
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_ranges import standing_candidates
-from nora.memory.adapters.query_engine_readable import readable
-from nora.memory.adapters.query_engine_refusals import hides_somebody
+from nora.memory.adapters.query_engine_readable import perhaps_readable
+from nora.memory.adapters.query_engine_refusals import only_links_unread
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse, read_contents
@@ -116,7 +117,8 @@ class SqlGraphRead:
         self._clearance = audience.scope.clearance if audience is not None else None
         self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
-        self._links_missed = 0  # Rows left out while nobody could look who is whom.
+        self._unsure: set[str] = set()  # Left out while nobody could look who is whom.
+        self._begin_by: float | None = None
         self.context = self.follows_links = False  # For what a pass is shown; for an answer.
 
     def reuse_retrieval_work(self) -> None:
@@ -135,7 +137,38 @@ class SqlGraphRead:
 
     @property
     def left_out(self) -> str | None:
-        return LINKS_UNREAD if self._links_missed else None
+        return LINKS_UNREAD if self._unsure else None
+
+    @contextmanager
+    def unsure(self) -> Iterator[set[str]]:
+        """The ids of what is asked about in here and is closed only because nobody could look.
+        One that is closed whatever they would have seen is not among them."""
+        before, self._unsure = self._unsure, set()
+        here = self._unsure
+        try:
+            yield here
+        finally:
+            self._unsure = before | here
+
+    @property
+    def ends_at(self) -> float | None:
+        """When a search is given up; where it is `apart`, Postgres says so itself."""
+        return self._deadline if self._begin_by is None else None
+
+    @contextmanager
+    def beginning_by(self, time: float) -> Iterator[None]:
+        self._begin_by = time
+        try:
+            yield
+        finally:
+            self._begin_by = None
+
+    def may_begin(self) -> None:
+        """Raises where this read is over, or it is too late to begin another statement."""
+        if self._closed:
+            raise GraphReadError("snapshot_closed")
+        if asyncio.get_running_loop().time() >= (self._begin_by or self._deadline):
+            raise TimeoutError
 
     def shows_origin(self, origin: str | None) -> bool:
         """A row grounded in a private chat shows only in its holder's own ones."""
@@ -159,17 +192,17 @@ class SqlGraphRead:
         s, e = SESSION.c, EVENT.c
         found = await find(self, sa.union_all(
             sa.select(s.graph_id, s.valid_from.label("at")).where(
-                *readable(SESSION, self.unit, self._clearance), s.person_id.in_(people),
+                *perhaps_readable(SESSION, self.unit, self._clearance), s.person_id.in_(people),
                 s.valid_from <= end, sa.or_(s.valid_to.is_(None), s.valid_to > start)),
             sa.select(e.graph_id, e.occurred_at).where(
-                *readable(EVENT, self.unit, self._clearance), e.person_id.in_(people),
+                *perhaps_readable(EVENT, self.unit, self._clearance), e.person_id.in_(people),
                 e.event == "milestone", e.occurred_at.between(start, end)),
-        ).order_by("at", "graph_id"), None, keep=lambda row: row.state == "live")
-        if not found.whole or found.stop:
+        ).order_by("at", "graph_id"), None, keep=lambda row: row.state == "live",
+            projection="content")
+        if not (page := found.answer()).whole:
             raise GraphReadError("activity_page_unavailable")
-        for page in batched(found.values, self._budget.rows):
-            for row in (await self.open_rows(tuple(one.graph_id for one in page))).values:
-                yield row
+        for row in page.values:
+            yield row
 
     async def review_targets(self) -> AsyncIterator[tuple[ReviewTarget, ...]]:
         if self._closed or self._authority != "mechanical":
@@ -228,11 +261,12 @@ class SqlGraphRead:
         requested = tuple(dict.fromkeys(islice(graph_ids, cap)))
         if not requested:
             return GraphReadResult("ok")
-        started, missed = monotonic(), self._links_missed
+        started = monotonic()
         deadline = asyncio.timeout_at(self._deadline)
         try:
             async with deadline:
-                rows = await self._open(requested, projection)
+                with self.unsure() as unsure:
+                    rows = await self._open(requested, projection)
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -240,7 +274,7 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=cause)
         withheld = next((cause for _, cause in rows if cause is not None), None)
         selected = tuple(row for row, _ in (rows if withheld else rows[: self._budget.rows]))
-        if self._links_missed > missed and withheld in (None, *ROW_UNAVAILABLE):
+        if unsure.intersection(requested) and withheld in (None, *ROW_UNAVAILABLE):
             withheld = LINKS_UNREAD  # What else withholds a row, the row itself says.
         return GraphReadResult(
             "unavailable" if withheld else "ok", selected,
@@ -379,7 +413,9 @@ class SqlGraphRead:
                     rows = tuple(by_id[key] for key in await rerank_vector_ids(
                         self._conn, self._unit, cast(str, model), cast("list[float]", embedding),
                         tuple(by_id)[:places]))
-                    result, outside = result if result.cause else more, outside or beyond
+                    # What nobody could look for outweighs single rows that were not read.
+                    result = result if result.cause and more.status != "unavailable" else more
+                    outside = outside or beyond
                 seen: OutsideSeedWindow = "witness" if outside else "none"
                 if not outside and found.outside.ids:
                     # Whether one that the time leaves out would have been found as well.
@@ -411,7 +447,7 @@ class SqlGraphRead:
             return admitted and row.unavailable is None  # A search does not tell of what it lacks.
 
         found = await find(self, ids, places, keep=inside, current=True, phase="search")
-        return found, bool(outside)
+        return found.answer(), bool(outside)
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
         if self._closed or self._audience is None:
@@ -493,9 +529,9 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=str(exc)), ()
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed"), ()
-        standing = Found("ok") if standing_rooms is None else await find(
+        standing = GraphReadResult[GraphRow]("ok") if standing_rooms is None else (await find(
             self, standing_candidates(self, standing_rooms), None, within=cap,
-            keep=lambda row: row.state == "open")
+            keep=lambda row: row.state == "open")).answer()
         if standing.status == "unavailable" or standing.stop:
             return GraphReadResult(
                 "unavailable", cause=standing.cause or "standing_candidate_bound"), ()
@@ -520,14 +556,23 @@ class SqlGraphRead:
         chosen = tuple(key for key in ids if key in admitted)
         return await self._finish(chosen, admitted, projection)
 
-    async def _carried(self, links: tuple[str, ...]) -> set[str]:
-        """Those of `links` that may be known here; both ends of one are asked about apart."""
-        rows = self._structural_rows(await self._read_structure(links)) if links else {}
-        return {key for key, row in rows.items() if stands(row)}
+    async def _open_by(
+        self, links: tuple[str, ...], ids: tuple[str, ...], projection: ReadProjection,
+    ) -> tuple[set[str], list[tuple[GraphRow, str | None]]]:
+        """Those of `links` that may be known here, and the rows of `ids`, in one look at both."""
+        admitted = await self._read_structure(tuple(dict.fromkeys((*links, *ids))))
+        own, _ = await self._admit_endpoints({key: admitted[key] for key in ids if key in admitted})
+        return self._there({key: admitted[key] for key in links if key in admitted}), (
+            await self._finish(tuple(key for key in ids if key in own), own, projection))
+
+    def _there(self, admitted: _Admitted) -> set[str]:
+        """What was not taken back. What was revised since was said, and what rests on it stands."""
+        return {key for key, row in self._structural_rows(admitted).items()
+                if not (row.revoked or row.deleted_source)}
 
     async def _read_structure(self, ids: tuple[str, ...]) -> _Admitted:
-        if ids and asyncio.get_running_loop().time() >= self._deadline:
-            raise TimeoutError
+        if ids:
+            self.may_begin()
         if self._time.system_at is None:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
@@ -574,13 +619,11 @@ class SqlGraphRead:
         if len(endpoints) > self._budget.edges:
             raise GraphReadError("edge_endpoint_bound")
         visible = await self._read_structure(endpoints) if known is None else known
-        admitted = {
-            key: (route, image, removed)
-            for key, (route, image, removed) in admitted.items()
-            if route.kind != "edge"
-            or (image.get("src_id") in visible and image.get("dst_id") in visible)
-        }
-        return admitted, visible
+        lost = {key: ends for key, (route, image, _) in admitted.items() if route.kind == "edge"
+                and (ends := {image.get("src_id"), image.get("dst_id")} - visible.keys())}
+        # Of a line nobody can say more than of its ends.
+        self._unsure |= {key for key, ends in lost.items() if ends <= self._unsure}
+        return {key: one for key, one in admitted.items() if key not in lost}, visible
 
     def _structural_rows(self, admitted: _Admitted) -> dict[str, GraphRow]:
         return {
@@ -679,11 +722,14 @@ class SqlGraphRead:
             return False
         if scope.clearance is None:
             return False
-        self._links_missed += hides_somebody(scope.clearance.before, route.source, image)
-        return scope.clearance.permits(
+        if scope.clearance.permits(
             image.get("lineage"), origin=image.get("origin_room"), source=route.source,
             pointer=image.get("pointer_kind") is not None, record=route.graph_id,
-        )
+        ):
+            return True
+        if only_links_unread(scope.clearance, route.source, image, route.graph_id):
+            self._unsure.add(route.graph_id)
+        return False
 
     def _project(
         self,

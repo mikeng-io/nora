@@ -93,7 +93,6 @@ async def test_wake_act_pass_refuses_an_act(scenario):
 
 @pytest.mark.beside_closed_rows(
     "pass_anchors._earlier_verdicts",
-    "query_engine_session.anchor_keys",
     "retrieval_store._newest",
 )
 async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(scenario):

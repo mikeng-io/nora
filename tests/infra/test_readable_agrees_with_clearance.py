@@ -1,4 +1,5 @@
-"""What SQL says of who may be shown a row never keeps back what Clearance permits."""
+"""What SQL says of who may be shown a row: the one form never keeps back what Clearance permits,
+and the other never lets through what it refuses."""
 
 from __future__ import annotations
 
@@ -60,14 +61,15 @@ CLEARANCES = {
     "nothing": Clearance(frozenset(), frozenset(), unit=False),
     "held before": replace(_ROOM, before=Before(
         acquaintances=frozenset({"bob"}), records=frozenset({"k1", "k2", "k30"}))),
+    "no line is known to be open": replace(_ROOM, before=Before(unread=True, lines_unread=True)),
 }
 
 
 @pytest.mark.parametrize("name", CLEARANCES)
-async def test_sql_lets_through_whatever_clearance_permits(scenario, monkeypatch, name):
+async def test_sql_agrees_with_clearance_in_the_one_way_or_the_other(scenario, monkeypatch, name):
     # Which build is current is no question of who may see a row.
     monkeypatch.setattr(query_engine_readable, "current_build_id", lambda: sa.literal(1))
-    clearance, kept_back, closed = CLEARANCES[name], [], 0
+    clearance, kept_back, let_through, closed, sure = CLEARANCES[name], [], [], 0, 0
     async with scenario.engine.connect() as conn:
         for source in (*KINDS, GRAPH_SEARCH.name):
             table = METADATA.tables[source]
@@ -86,8 +88,9 @@ async def test_sql_lets_through_whatever_clearance_permits(scenario, monkeypatch
             if search:
                 await conn.execute(sa.update(table).values(
                     lineage_room=sa.func.nora_graph_lineage_room(table.c.lineage)))
-            found = set(await conn.scalars(sa.select(row_key(table)).where(
-                *query_engine_readable.readable(table, "u", clearance))))
+            found, certain = [set(await conn.scalars(sa.select(row_key(table)).where(
+                *said(table, "u", clearance)))) for said in (
+                    query_engine_readable.perhaps_readable, query_engine_readable.surely_readable)]
             for row in rows:
                 permitted = clearance.permits(
                     row["lineage"], origin=row["origin_room"], source=row["table_name"],
@@ -95,6 +98,13 @@ async def test_sql_lets_through_whatever_clearance_permits(scenario, monkeypatch
                 if permitted and row[key] not in found:
                     kept_back.append((source, row["table_name"], row["origin_room"],
                                       row["lineage"]))
+                if not permitted and row[key] in certain:
+                    let_through.append((source, row["table_name"], row["origin_room"],
+                                        row["lineage"]))
                 closed += row[key] not in found
+                sure += row[key] in certain
     assert not kept_back, (len(kept_back), kept_back[:6])
-    assert closed, "the rule keeps something back at all"
+    assert not let_through, (len(let_through), let_through[:6])
+    assert closed, "the one keeps something back at all"
+    assert sure or not clearance.rooms or clearance.before.lines_unread, (
+        "the other lets something through at all")

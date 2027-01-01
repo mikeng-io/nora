@@ -99,8 +99,12 @@ async def _items(scenario, keys, at, *, body=QUERY, embedding=None, model=MODEL)
             ).values(embedding=embedding, embedding_model=model))
 
 
-@pytest.mark.parametrize("approximate", (False, True), ids=("exact", "approximate"))
-@pytest.mark.beside_closed_rows("query_engine_session._current")
+# The index finds the nearest before anybody is asked who may be shown them, and looks at so many.
+@pytest.mark.parametrize("approximate", [
+    pytest.param(False, id="exact", marks=pytest.mark.beside_closed_rows(
+        "query_engine_session._current")),
+    pytest.param(True, id="approximate"),
+])
 async def test_vector_window_precedes_count_and_global_shortlist(
     scenario, monkeypatch, approximate,
 ):
