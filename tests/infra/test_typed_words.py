@@ -29,7 +29,8 @@ from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES
 from nora.memory import GraphReadBudget, GraphReadTime
-from nora.memory.adapters import query_engine_matches, query_engine_search
+from nora.memory.adapters import query_engine_search
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_search import lexical_ids, vector_ids
 from nora.memory.adapters.query_engine_told import lineage_now
 from nora.memory.domain.query_engine import SeedWindow
@@ -221,7 +222,7 @@ async def test_a_closed_message_of_another_room_takes_no_place_in_a_search(unit,
     row = await room.says(content="The cedar lantern costs ninety")
     for minute in range(1, 5):
         await room.says(minute=minute, content="The cedar lantern", **PICTURE)
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     tell_across_rooms(unit)
     now = datetime.now(UTC)
     found = await unit.service().search(
@@ -239,7 +240,7 @@ async def test_a_closed_talk_of_another_room_takes_no_place_among_the_talks_with
     for day in range(1, 5):  # What is typed in it may be told; the talk with its picture may not.
         await room.says(minute=day * 1440, content="The cedar lantern")
         await room.says(minute=day * 1440 + 1, content="", **PICTURE)
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     tell_across_rooms(unit)
     now = datetime.now(UTC)
     found = await unit.service().search(

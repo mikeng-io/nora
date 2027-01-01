@@ -505,11 +505,11 @@ async def _trip(scenario, build: int, key: str, start: datetime, roads: list[str
 async def _ranked(scenario, clock: datetime | None, query: str, *, vector=None, budget=BUDGET):
     time = GraphReadTime(_at(23, 0)) if clock is None else GraphReadTime(clock, clock)
     async with _graph(scenario).open_audience(READ, frozenset(), time, budget) as read:
-        rows, _ = await ranked_matches(
+        found = await ranked_matches(
             read, RetrievalAnchors(query=query), 5,
             **({} if vector is None else {"model": MODEL, "embedding": vector}),
         )
-    return tuple(row.graph_id for row in rows)
+    return tuple(row.graph_id for row in found.values[:budget.candidates])
 
 
 async def test_history_search_ignores_a_trips_later_roads(scenario):

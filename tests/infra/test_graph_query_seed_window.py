@@ -116,7 +116,7 @@ async def test_a_plan_is_found_from_when_it_was_told_and_not_only_once_its_day_h
                              asserted_at=told, valid_from=LATER, valid_to=LATER)
     window = GraphReadTime(AT, seed_window=SeedWindow(RECENT, AT))
     async with _engine(scenario).open_audience(READ, frozenset(), window, BUDGET) as read:
-        rows, *_ = await exact_matches(read, RetrievalAnchors(person_ids=(PERSON,)), 9)
+        rows = (await exact_matches(read, RetrievalAnchors(person_ids=(PERSON,)))).values
     assert {row.graph_id for row in rows} == {"dinner", "long-told"}
 
 

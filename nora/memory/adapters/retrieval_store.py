@@ -15,6 +15,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
+from nora.memory.adapters.query_engine_find import whole
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
     claim_seeds,
@@ -28,6 +29,7 @@ from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.presentations import DEED_LIMIT, SETTLED_LIMIT
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     GraphReadBudget,
     GraphReadResult,
     GraphReadTime,
@@ -120,34 +122,26 @@ class _EngineRetrieval:
     async def search_matches(
         self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches:
-        limit = self._bounds.rows
-        exact: tuple[GraphRow, ...] = ()
-        count = None
-        complete = True
-        unavailable = False
+        limit, nothing = self._bounds.rows, GraphReadResult[GraphRow]("ok")
+        listed, words, near, cause = nothing, nothing, tuple[GraphRow, ...](), None
         filtered = not request.query and request.asks
         started = monotonic()
         try:
             if request.only_time:
-                exact, count, complete, unavailable = await time_matches(
-                    self._read, request, limit,
-                )
+                listed = await time_matches(self._read, request, limit)
             elif request.exact_terms or filtered:
-                exact, count, complete, unavailable = await exact_matches(
-                    self._read, request, limit + 1,
-                )
-            ranked: tuple[GraphRow, ...] = ()
-            near: tuple[GraphRow, ...] = ()
-            whole, cause = True, None
+                listed = await exact_matches(self._read, request)
+            exact, complete = whole(listed), listed.stop is None
             if request.query and complete:
-                ranked, whole = await ranked_matches(
-                    self._read, request, limit, titles=self._titles)
-                near, cause = await self._near(request, vector, (*exact, *ranked))
+                words = await ranked_matches(self._read, request, limit, titles=self._titles)
+                near, cause = await self._near(request, vector, (*exact, *whole(words)[:limit]))
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
             cause = statement_failure("search_scan", exc, started)
             raise RetrievalUnavailableError(cause) from exc
+        count = len(exact) if request.only_time or request.exact_terms or filtered else None
+        exact, ranked = exact[:limit if request.only_time else limit + 1], words.values[:limit]
         primary = {row.graph_id: row for row in (*exact, *ranked)}
         # Each search gives its best rows first; only the records it rests on come after them.
         derived = [row for row in primary.values() if row.kind != "item"]
@@ -168,9 +162,9 @@ class _EngineRetrieval:
             complete and not self.left_out and (count is None or returned_exact == count),
             complete and not self.left_out,
             bool(raw) and not derived,
-            unavailable_inputs=unavailable,
+            unavailable_inputs=bool({listed.cause, words.cause} - {None, LINKS_UNREAD}),
             near=tuple(row.graph_id for row in near), reasons=tuple(filter(None, (
-                cause, None if whole else "lexical_breadth",
+                cause, words.stop and words.stop.cause,
                 # By time the newest come first, so past the end of that scan are only older ones.
                 None if complete else "rows" if request.only_time else "exact_scan_unfinished",
                 "rows" if count is not None and count > returned_exact else None))),
@@ -192,10 +186,10 @@ class _EngineRetrieval:
             return (), "query_embedding_failed"
         try:
             async with self._read._conn.begin_nested():
-                near, _ = await ranked_matches(
+                near = whole(await ranked_matches(
                     self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
-                    besides=tuple(row.graph_id for row in found))
-                return near, None
+                    besides=tuple(row.graph_id for row in found)))
+            return near[:NEAR_ROWS], None
         except RetrievalUnavailableError as exc:
             if not found:
                 raise

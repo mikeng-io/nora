@@ -15,7 +15,7 @@ from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.managed import AccessUnreadError
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, GRAPH_EXCHANGE, REGISTRY
 from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
-from nora.memory.adapters import query_engine_matches
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.persons import Life360Membership
 from nora.policy import Policy
@@ -131,7 +131,7 @@ async def test_kinds_take_turns_and_a_list_that_was_cut_says_so(scenario):
 
 
 async def test_a_window_of_more_than_one_read_scans_says_that_it_was_cut(scenario, monkeypatch):
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     await scenario.claim("claim:theirs", identities=[PERSON], asserted_at=AT - timedelta(hours=2))
     search = specs(scenario)["graph_search"]
     assert (await search(person=PERSON, **DAY))["status"] == "ok"
@@ -151,7 +151,7 @@ async def test_what_was_said_in_a_room_is_listed_only_where_its_people_are(scena
 
 
 async def test_rows_of_a_closed_room_take_no_place_in_a_list(scenario, monkeypatch):
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     await scenario.claim("claim:here", asserted_at=AT - timedelta(hours=1))
     for number in range(3):
         await scenario.claim(f"claim:{number}", origin_room=f"signal:{OTHER_ROOM}")
@@ -280,7 +280,7 @@ async def test_a_name_is_unavailable_while_who_is_in_the_rooms_cannot_be_read(
 
 
 async def test_a_scan_that_was_not_finished_and_more_than_fit_are_both_told(scenario, monkeypatch):
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     for index in range(3):
         await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
     for anchors in (RetrievalAnchors(kind="claim"),

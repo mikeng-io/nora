@@ -23,6 +23,7 @@ from nora.domain.lineage import RoomFacts
 from nora.memory import ActAuthority, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.tools.search import MAX_MEMORY_RESULT_CHARS
 from nora.memory.app.act_scope import act_event, pass_shown, resolve_graph_handle
 from nora.memory.domain.admission import Refusal
@@ -146,9 +147,7 @@ async def test_person_filter_applies_even_without_a_pointer(scenario):
 
 
 async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch):
-    from nora.memory.adapters import query_engine_matches
-
-    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    monkeypatch.setitem(find.__kwdefaults__, "within", 2)
     for index in range(3):
         await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
     result = await specs(scenario)["graph_search"](exact_terms=["generated repeated phrase"])

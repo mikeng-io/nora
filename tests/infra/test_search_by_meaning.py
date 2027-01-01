@@ -11,7 +11,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.memory.adapters import query_engine_matches, retrieval_store
+from nora.memory.adapters import retrieval_store
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import NEAR_ROWS
 from tests.infra.test_graph_read_tools import NOW, specs
@@ -147,12 +148,9 @@ async def test_a_failed_look_for_the_meaning_leaves_what_the_words_found(
     async def broken(read, *asked, embedding=None, **more):
         if embedding is None:
             return await real(read, *asked, **more)
-        async with query_engine_matches._scan(read, "ranked_scan"):
-            if fault == "at once":
-                await read._conn.execute(sa.text("SELECT 1 / 0"))
-            async with read._conn.stream(sa.text(
-                "SELECT 1 / (200 - n) FROM generate_series(1, 300) n")) as rows:
-                [row async for row in rows]
+        n = sa.func.generate_series(1, 300).column_valued("n")
+        gone = sa.literal(0) if fault == "at once" else 200 - n
+        return await find(read, sa.select(sa.cast(1 / gone, sa.Text)).order_by(n), None)
 
     monkeypatch.setattr(retrieval_store, "ranked_matches", broken)
     assert (await _search(scenario))["status"] == "unavailable"

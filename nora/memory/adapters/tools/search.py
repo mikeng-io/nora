@@ -27,6 +27,7 @@ from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_find import whole
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.adapters.retrieval_scope import read_cause
@@ -42,6 +43,7 @@ from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     GraphReadBudget,
     GraphReadTime,
     SeedWindow,
@@ -267,12 +269,14 @@ class GraphReadTools:
                 async with self._engine.open_audience(
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
-                    exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
-                    selected = exact[: bounds.rows]
+                    found = await exact_matches(read, anchors)
+                    selected = whole(found)[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
                         fan_out=bounds.fan_out,
                     )
+            count, scan_complete = len(found.values), found.stop is None
+            missing = found.cause not in (None, LINKS_UNREAD)
             output_complete = scan_complete and not read.left_out and count <= bounds.rows
             result = RetrievalResult(
                 "unavailable" if missing and not rows else "ok", bounds, rows,

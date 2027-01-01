@@ -126,7 +126,7 @@ async def test_what_is_known_of_somebody_is_found_without_every_talk_about_them(
         READ, RetrievalAnchors(), BOUNDS, claim_subjects=("somebody",))
     assert result.claims is not None
     assert [row.graph_id for row in result.claims.rows] == ["known"]
-    (asked,) = [one for one in sent if "array_agg" in one[0] and "row_number" in one[0]]
+    (asked,) = [one for one in sent if "row_number" in one[0] and "claim" in one[0]]
     assert await _pages(scenario, *asked) < 5000
 
 

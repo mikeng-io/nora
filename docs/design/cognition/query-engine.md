@@ -3,6 +3,7 @@ class: design
 subject: "the query engine every graph read goes through, and what every read may cost"
 owns:
   - query engine: "the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place"
+  - finding rows: "the one way every read takes the rows it selects: what its readers may open, in an order, until its places are full"
   - read context: "what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer"
 area: cognition
 links:
@@ -31,6 +32,31 @@ A read is one engine session whose operations share one snapshot.
 | **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), unavailable, or the operation and bound that stopped it ([what that means](#more-is-not-unread)) |
 
 Each operation runs on its own indexed path ([storage](storage.md#access)).
+
+## Finding rows
+
+Every read that selects rows, for a pass, a tool, a page or a list, finds them in one way. It says three
+things and no more: **what** it selects, in which **order**, and **how many**.
+
+| part | does | never does |
+|---|---|---|
+| **a reader** | names what it selects, its order and its places; says what it leaves out by design | write who may read, loop, or cut before a row is admitted |
+| **readable** (`query_engine_readable`) | writes [Clearance](../system/read-path.md#parts) for SQL, as far as the columns of a row can tell | keep back what Clearance permits |
+| **find** (`query_engine_find`) | takes the candidates in the reader's order, admits each, gives the place of a refused one to the next, and says why it ended | know who reads, or what an order means |
+
+- **Several orders, one way.** Words, meaning, time, links and shares each order candidates. None of them admits one.
+- **A place belongs to a row that is shown.** What is refused, was taken back or cannot be read takes none, so it
+  pushes no other out. Where groups share an answer, each has places of its own.
+- **Nothing hints at what is kept back.** *Find* tells no reader that a row was refused or taken back, and does not count
+  it: "there is more" is said only of rows that may be told.
+- **A row is open only with what it was reached by.** One found over a link, or that rests on others, is there when each of
+  them is open too. A link that only leads there is asked of Clearance alone: what a page leaves out is what it shows.
+- **Where a read can go on without a search, that search ends by itself** when it is slow or fails, and what the read
+  found before it stands.
+- Whether a row was taken back is asked when it is admitted, of every key it has, and by no reader.
+- **Apart stay**: the walk along links, which reads a link and both its ends at once and has a bound for each row; what
+  was said next in a talk, which tells that a line is gone; a count, which tells of no row; and what opens a row by its
+  id, which selects nothing. Who may read is the same for all of them.
 
 ## Authority
 
@@ -111,12 +137,9 @@ examined, frontier edges, evidence rows, returned rows and
 time), never by the size of the unit, the depth of its history, the number of
 revisions or sources unrelated to the request.
 
-- **Generate, confirm, admit.** An operation generates candidates through its
-  path, narrowed by the planes that path carries, and confirms full scope on
-  each (lineage, social opt-outs, forget requests and hides)
-  before admitting it to a ranked slot, a frontier or a load. A search score
-  orders candidates; it is not admission. A set of everything visible is never
-  built first. One snapshot of policy and authority may be reused within a
+- **A set of everything visible is never built first.** Candidates come through an index, and only as many are looked at as
+  the places need, within a bound. A search score orders them; it is not admission.
+  One snapshot of policy and authority may be reused within a
   request. A reused one is asked for after the request's data snapshot has
   begun, so no row is newer than the answer that admits it, and it serves reads
   of that snapshot alone.
@@ -139,15 +162,10 @@ revisions or sources unrelated to the request.
   approximate index with the scope applied inside the search. The engine
   re-orders its shortlist by exact full-vector distance and confirms full scope
   on each candidate. Approximate search does not claim the nearest match in
-  the unit. When scope or forget requests reject candidates and
-  the search's breadth is reached before the request's slots are filled, the
-  answer says how many slots stayed empty; vector ranking never decides
-  coverage.
+  the unit, and never decides coverage.
 
-- Every operation runs under its own work bound. Except for vector ranking's
-  unfilled slots (above), candidates left unexamined when a bound is reached
-  are said, never a silent omission and
-  never a scan of the unit. A count stopped by its bound is a lower
+- Every operation runs under its own work bound. Candidates left unexamined when it is reached
+  are said, never a silent omission and never a scan of the unit. A count stopped by its bound is a lower
   bound, never an exact-looking number.
 - A read's content is serialised only for the rows it selects.
 
@@ -200,7 +218,8 @@ they only narrow what the audience at τ admits.
 ## Why
 
 Authority, scope, forget requests and cost bounds held right in one place hold
-for every consumer. A pass has a fixed time bound; a read that grows with
+for every consumer. Each way of finding rows once worked out for itself what a readable row is and when its places were
+full: each was right when it was written, and a repair reached one of them. A pass has a fixed time bound; a read that grows with
 history misses it as the graph grows, and Nora then answers without her
 memory. Rejected: SQL per consumer, which re-implements those rules or skips
 them; a generic view over every table, which made every read cost the unit's
@@ -212,4 +231,5 @@ which no consumer needs.
 **The reading that would reopen this**: a consumer whose read cannot be
 composed from these operations within its budget, or an interactive read whose
 correctness needs an unbounded slice of unit history that no indexed path or
-maintained aggregate answers.
+maintained aggregate answers; or a reader that *find* serves only with a rule of its own inside it, for that is a copy
+again.

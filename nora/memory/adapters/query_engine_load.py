@@ -32,8 +32,8 @@ from nora.memory.adapters.query_engine_ranges import (
     occurrence_counts,
     own_words,
 )
+from nora.memory.adapters.query_engine_readable import shared_documents
 from nora.memory.adapters.query_engine_rows import _as_of, handoff_note_revoked
-from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.retrieval_load import (
@@ -380,7 +380,7 @@ async def _document_entries(
         search.graph_id, search.text, search.lineage, search.origin_room,
     ).where(
         search.unit == read.unit, search.graph_id.in_(outcomes),
-        search.table_name == "nora_act_outcome", document_scope(read._time, read._audience.scope),
+        search.table_name == "nora_act_outcome", shared_documents(read._time, read._audience.scope),
     ))
     told: dict[str, dict[str, Any] | None] = {}
     for row in found:

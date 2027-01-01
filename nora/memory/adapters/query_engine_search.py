@@ -1,5 +1,6 @@
 """Generate bounded live candidates for the graph engine."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -9,12 +10,12 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.graph_registration import MAY_BE_WORDS
 from nora.domain.lineage import SAID
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import withdrawn_messages
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
 from nora.memory.adapters.query_engine_clock import ClockSearch, clock_search
+from nora.memory.adapters.query_engine_readable import in_open_rooms, readable, shared_documents
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_words import WordRanks, word_ranks
 from nora.memory.domain.clock_projection import clock_projection
@@ -84,67 +85,19 @@ def _ann_settings(candidates: int) -> dict[str, str]:
     }
 
 
-def document_scope(time: GraphReadTime, audience: RetrievalScope | None) -> Any:
-    # Only a live, explicitly shared destination may see the current document projection.
-    if audience is None or time.event_ceiling is not None or time.system_at is not None:
-        return sa.false()
-    return GRAPH_SEARCH.c.origin_room.in_(sorted(audience.document_rooms))
-
-
 def _search_scope(
     unit: str,
     time: GraphReadTime,
     audience: RetrievalScope | None,
     *, outside: bool = False,
 ) -> tuple[Any, ...]:
+    """What these readers may be shown of the search table, in the time that is searched."""
     s = GRAPH_SEARCH.c
-    filters: list[Any] = [s.unit == unit, s.table_name.is_not(None)]
-    if outside:
-        if time.event_ceiling is not None:
-            filters.append(_event_time() <= time.event_ceiling)
-    else:
-        filters.extend(_seed_range(time))
-    filters.append(sa.or_(s.table_name != "nora_act_outcome", document_scope(time, audience)))
-    if audience is not None:
-        filters.append(s.exposure != "operator")
-        if audience.search_rooms is not None:
-            filters.extend(_room_lineage_scope(audience))
-        if audience.clearance is not None and (held := audience.clearance.before.records):
-            filters.append(s.graph_id != sa.all_(sa.cast(sorted(held), ARRAY(sa.Text))))
-    return tuple(filters)
-
-
-def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
-    s = GRAPH_SEARCH.c
-    permitted = audience.search_rooms or frozenset()
-    return (_written_here(permitted), s.lineage_room.in_(sorted(permitted | {""})),
-            *_told_alone(audience))
-
-
-def may_be_told(audience: RetrievalScope, lineage: Any) -> sa.ColumnElement[bool]:
-    """Whether a lineage holds nothing but what `Clearance` lets Nora tell here."""
-    open_ = () if audience.clearance is None else audience.clearance.tellable
-    return sa.type_coerce(lineage, JSONB).contained_by(
-        sa.cast([entry.to_json() for entry in open_], JSONB))
-
-
-def _told_alone(audience: RetrievalScope) -> tuple[Any, ...]:
-    """Of a room that is searched for telling alone, only what may be told."""
-    # So a closed row there neither takes a place nor counts.
-    if audience.clearance is None or not audience.clearance.told:
-        return ()
-    s, rooms = GRAPH_SEARCH.c, audience.clearance.rooms
-    return (sa.or_(
-        sa.and_(_written_here(rooms), s.lineage_room.in_(sorted(rooms | {""}))),
-        sa.and_(s.table_name.in_(MAY_BE_WORDS), may_be_told(audience, s.lineage)),
-    ),)
-
-
-def _written_here(permitted: frozenset[str]) -> sa.ColumnElement[bool]:
-    """In a permitted room, or in none; an entity may only name a room."""
-    s = GRAPH_SEARCH.c
-    return sa.or_(s.origin_room.is_(None), s.origin_room.in_(sorted(permitted)),
-                  s.table_name == "entity")
+    until = () if time.event_ceiling is None else (_event_time() <= time.event_ceiling,)
+    return (
+        s.table_name.is_not(None), *(until if outside else _seed_range(time)),
+        sa.or_(s.table_name != "nora_act_outcome", shared_documents(time, audience)),
+        *readable(GRAPH_SEARCH, unit, None if audience is None else audience.clearance))
 
 
 async def lexical_ids(
@@ -155,15 +108,21 @@ async def lexical_ids(
     query: str,
     *,
     titles: bool = False,
+    only: tuple[Any, ...] = (),
+    order: Callable[[Any], tuple[Any, ...]] = lambda found: (),
 ) -> SeedCandidates:
-    scope = _lexical_key_count(unit, time, audience)
+    """The rows that hold enough of the words, the best first: in an `order` before that of the
+    score, and of those that `only` names, where a search names some."""
+    scope = _lexical_key_count(unit, time, audience, only)
     clock = None if time.event_ceiling is None else clock_search(unit, time.event_ceiling)
     ranks = lexical_ranks(unit, time, audience, query, scope=scope, clock=clock, titles=titles)
     matches = ranks.rows
     ids = sa.select(sa.func.array_agg(aggregate_order_by(
-        matches.c.graph_id, matches.c.score.desc(), matches.c.graph_id,
-    ))).scalar_subquery()
-    outside = _window_candidates(unit, time, audience, (), ranks, scope, clock)
+        matches.c.graph_id, *order(matches), matches.c.score.desc(), matches.c.graph_id,
+    ))).select_from(matches if not only else matches.join(
+        GRAPH_SEARCH, GRAPH_SEARCH.c.graph_id == matches.c.graph_id)).scalar_subquery()
+    outside = None if only else _window_candidates(
+        unit, time, audience, (), ranks, scope, clock)
     columns = () if outside is None else _witness_columns(outside)
     result = (await conn.execute(sa.select(scope.c.size, ids, *columns).where(sa.text("""
         EXISTS (SELECT 1 FROM pg_index
@@ -181,12 +140,12 @@ async def lexical_ids(
 
 
 def _lexical_key_count(
-    unit: str, time: GraphReadTime, audience: RetrievalScope | None,
+    unit: str, time: GraphReadTime, audience: RetrievalScope | None, only: tuple[Any, ...] = (),
 ) -> sa.CTE:
     s = GRAPH_SEARCH.c
     limit = LEXICAL_SCOPE_ROWS + 1
     if audience is not None and audience.search_rooms is not None:
-        stream = _newest_lexical_scope(unit, time, audience, (s.graph_id,), limit=limit)
+        stream = _newest_lexical_scope(unit, time, audience, (s.graph_id,), only, limit=limit)
     else:
         event_time = _event_time().label("event_time")
         # An all-rooms window has no time-ordered access path. Bound the raw
@@ -196,21 +155,6 @@ def _lexical_key_count(
             s.lineage_room, event_time.desc(), s.graph_id,
         ).limit(limit)
     return _counted(stream)
-
-
-async def newest_scope(
-    conn: AsyncConnection, stream: sa.Select[Any], audience: RetrievalScope | None,
-) -> tuple[sa.CTE, bool]:
-    """The newest keys of `stream`, a selection of `graph_search`, as many as a search by words
-    ranks, and whether these are all of them."""
-    keys = stream.add_columns(_event_time().label("event_time"))
-    size, ids = (await conn.execute(sa.select(
-        _counted(_newest(keys, audience, LEXICAL_SCOPE_ROWS + 1, "ranked_room_streams"))))).one()
-    # Given on as they were read, so that the search does not look for them again.
-    return sa.select(
-        sa.literal(size).label("size"),
-        sa.literal(ids or [], ARRAY(sa.Text)).label("sample_ids"),
-    ).cte("lexical_scope_read"), size <= LEXICAL_SCOPE_ROWS
 
 
 def _newest(
@@ -308,12 +252,12 @@ def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> 
 
 
 def _newest_lexical_scope(
-    unit: str, time: GraphReadTime, audience: RetrievalScope, columns: tuple[Any, ...], *,
-    limit: int = LEXICAL_SCOPE_ROWS,
+    unit: str, time: GraphReadTime, audience: RetrievalScope, columns: tuple[Any, ...],
+    only: tuple[Any, ...] = (), *, limit: int = LEXICAL_SCOPE_ROWS,
 ) -> sa.Select[Any]:
     event_time = _event_time().label("event_time")
     stream = _lexical_range(unit, time, (*columns, event_time)).where(
-        _written_here(audience.search_rooms or frozenset()), *_told_alone(audience))
+        *_reachable(audience), *only)
     # Merge the ordered room streams lazily. The prefix costs at most its
     # budget, one lookahead per requested key, and one witness row.
     return _merge_room_keys((stream,), _permitted_room_keys(audience), limit,
@@ -336,6 +280,12 @@ def _merge_room_keys(
     return sa.select(*merged.c).order_by(
         merged.c.event_time.desc(), merged.c.graph_id,
     ).limit(limit)
+
+
+def _reachable(audience: RetrievalScope) -> tuple[Any, ...]:
+    """What the index by room and time holds of who may be shown a row."""
+    return () if audience.clearance is None else (
+        in_open_rooms(GRAPH_SEARCH, audience.clearance),)
 
 
 def _permitted_room_keys(audience: RetrievalScope) -> tuple[str, ...]:
@@ -374,7 +324,7 @@ def _window_candidates(
     if audience is not None and audience.search_rooms is not None:
         # One overflow key, with at most one more lookahead per side and room.
         keys = _merge_room_keys(
-            tuple(stream.where(side, _written_here(audience.search_rooms), *_told_alone(audience))
+            tuple(stream.where(side, *_reachable(audience))
                   for side in sides),
             _permitted_room_keys(audience), OUTSIDE_SEED_KEYS + 1, "outside_room_streams",
         )
@@ -615,7 +565,10 @@ def _ordered_vector_keys(
     stream = sa.select(s.graph_id, newest).where(s.unit == unit, *model_rows)
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
     if audience is not None and audience.search_rooms is not None:
-        stream = stream.where(room.in_(_permitted_room_keys(audience)), *_told_alone(audience))
+        stream = stream.where(
+            room.in_(_permitted_room_keys(audience)),
+            # Where a row was written this index does not hold; it is asked of each key found.
+            *(_reachable(audience) if audience.clearance and audience.clearance.told else ()))
     elif time.seed_window is not None:
         # Unscoped window reads need the raw pre-ceiling keys for their witness.
         time = GraphReadTime(time.clock, time.event_ceiling)

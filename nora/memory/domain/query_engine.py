@@ -171,8 +171,8 @@ class GraphReadResult(Generic[_Row]):
 
     @property
     def rows_withheld(self) -> bool:
-        """Unavailable for single rows only: its other values are the rest of the answer."""
-        return self.status == "unavailable" and self.cause in ROW_UNAVAILABLE
+        """Not read for single rows only: its other values are the rest of the answer."""
+        return self.cause is not None and set(self.cause.split(", ")) <= set(ROW_UNAVAILABLE)
 
 
 @dataclass(frozen=True, slots=True)

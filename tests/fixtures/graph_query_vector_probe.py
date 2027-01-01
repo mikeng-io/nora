@@ -28,6 +28,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
 )
 from nora.memory import GraphReadBudget, GraphReadTime, wire
+from nora.memory.adapters import query_engine_find
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import _INACTIVE
 from nora.memory.adapters.retrieval_store import SqlRetrieval
@@ -427,7 +428,7 @@ async def measure_retrieval_vector(
 async def assert_vector_confirmation_equal(read, result, vector, model):
     # The comparison reads the same snapshot and index, without information
     # cached by the first confirmation pass.
-    with patch.object(read, "_lazy_vector_confirmation", False), patch.object(read, "_reuse", None):
+    with patch.object(query_engine_find, "SPARE", 1_000), patch.object(read, "_reuse", None):
         eager = await read.vector(vector, model)
     assert eager == result, (result, eager)
 

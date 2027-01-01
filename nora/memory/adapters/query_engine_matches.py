@@ -2,14 +2,12 @@
 
 import asyncio
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Iterable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from time import monotonic
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, array
 
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -19,25 +17,20 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_SEARCH,
     REGISTRY,
 )
-from nora.infra.sql.engine import DRIVER_FAULTS
-from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.record_store import _latest_edit
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.query_engine_clock import clock_search, join_held_episode
-from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_find import GONE, find, whole
 from nora.memory.adapters.query_engine_held import place_at
+from nora.memory.adapters.query_engine_ranges import never_sent
+from nora.memory.adapters.query_engine_readable import of_rooms, of_table, readable
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import (
-    _search_scope,
-    lexical_ranks,
-    may_be_told,
-    newest_scope,
-)
+from nora.memory.adapters.query_engine_search import _search_scope, lexical_ids
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.query_engine_told import lineage_now
+from nora.memory.adapters.query_engine_told import _stands, lineage_now
 from nora.memory.adapters.sighting_limits import not_about_sighting
-from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
+from nora.memory.domain.query_engine import GraphReadResult, GraphRow, GraphStop
 from nora.memory.domain.registration import (
     EPISODE_SOURCES,
     ITEM_SOURCES,
@@ -49,16 +42,13 @@ from nora.memory.domain.retrieval import (
     DEFAULT_EXACT_SEARCH_SOURCES,
     SEARCH_KINDS,
     Candidates,
-    ClaimShare,
     RetrievalAnchors,
     RetrievalUnavailableError,
 )
 
-_BATCH_SIZE = 64
 # Measured on some 4,000 notes and talks: what a question means lies up to 0.49 from it, and
 # what lies nearest to a question about nothing in them begins at 0.54.
 _SEMANTIC_DISTANCE = 0.50
-_INACTIVE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
 
 def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
@@ -69,147 +59,56 @@ def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
 
 def _indexed(
     read: SqlGraphRead, request: RetrievalAnchors, *, outside: bool = False,
-) -> sa.Select[Any]:
-    s = GRAPH_SEARCH.c
-    scope = read._audience.scope if read._audience is not None else None
-    query = sa.select(s.graph_id).where(
+) -> tuple[sa.ColumnElement[bool], ...]:
+    """What of the search table a request asks for."""
+    s, scope = GRAPH_SEARCH.c, read._audience.scope if read._audience is not None else None
+    return (
         *_search_scope(read.unit, read._time, scope, outside=outside),
-        s.table_name != "messages",
-        s.state.not_in(_INACTIVE),
-    )
-    if request.kind is not None:
-        query = query.where(s.table_name.in_(SEARCH_KINDS[request.kind]))
-    if request.person_ids:
-        query = query.where(s.identities.overlap(list(request.person_ids)))
-    return query
+        s.table_name != "messages", s.state.not_in(GONE),
+        *(() if request.kind is None else (s.table_name.in_(SEARCH_KINDS[request.kind]),)),
+        *((s.identities.overlap(list(request.person_ids)),) if request.person_ids else ()))
 
 
 def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
-    m, d = MESSAGES.c, MESSAGE_DELETE.c
-    window, end = read._time.seed_window, read._time.seed_end
+    m, window, end = MESSAGES.c, read._time.seed_window, read._time.seed_end
     if window is None or end is None:
         raise RetrievalUnavailableError("search_window_unavailable")
     start_ms, end_ms = int(window.since.timestamp() * 1000), int(end.timestamp() * 1000)
     ceiling = read._time.event_ceiling
     latest = _latest_edit(edits_before=int(ceiling.timestamp() * 1000) if ceiling else None)
     has_edit = latest.c.ts.is_not(None)
-    safe_edit = sa.and_(
-        latest.c.exposure == m.exposure,
-        latest.c.lineage == m.lineage,
-    )
-    body = sa.case((has_edit, latest.c.body), else_=m.body)
     statement = sa.select(m.graph_id).select_from(MESSAGES.outerjoin(latest, sa.true())).where(
-        m.unit == read.unit, m.ts.between(start_ms, end_ms),
-        m.graph_id.is_not(None), m.hidden_at.is_(None), graph_visible(MESSAGES),
-        sa.or_(~has_edit, safe_edit),
-        sa.or_(m.is_nora == 0, m.delivery_status == "sent"),
-        ~sa.exists(sa.select(d.id).where(
-            d.message_id == m.id, d.ts <= end_ms, graph_visible(MESSAGE_DELETE),
-        )),
+        *readable(MESSAGES, read.unit, read._clearance, lineage=lineage_now(ceiling)),
+        m.ts.between(start_ms, end_ms), m.graph_id.is_not(None),
+        sa.or_(~has_edit, sa.and_(latest.c.exposure == m.exposure, latest.c.lineage == m.lineage)),
+        sa.not_(never_sent(m)), _stands(m.id, end),
     )
-    scope = read._audience.scope if read._audience is not None else None
-    if scope is not None and scope.search_rooms is not None:
-        statement = statement.where(m.origin_room.in_(scope.search_rooms))
-        if scope.clearance is not None and scope.clearance.told:
-            statement = statement.where(sa.or_(
-                m.origin_room.in_(scope.clearance.rooms),
-                may_be_told(scope, lineage_now(ceiling))))
     if read._audience is not None and request.this_room:
-        statement = statement.where(m.origin_room.in_(sorted(read._audience.aliases)))
-    if request.person_ids:
-        statement = statement.where(m.identities.overlap(list(request.person_ids)))
-    if request.sender_ids:
-        statement = statement.where(m.identities.overlap(list(request.sender_ids)))
+        statement = statement.where(of_rooms(MESSAGES, read._audience.aliases))
+    for people in filter(None, (request.person_ids, request.sender_ids)):
+        statement = statement.where(m.identities.overlap(list(people)))
     if request.exact_terms:
-        statement = statement.where(_literal(body, request.exact_terms))
+        statement = statement.where(_literal(
+            sa.case((has_edit, latest.c.body), else_=m.body), request.exact_terms))
     return statement
 
 
 def _exchange_citations(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     """Exchanges whose in-scope member messages hold an exact term."""
+    # What was taken back of a talk closes the talk itself, so its link is not asked about.
     e, x = EDGE.c, GRAPH_EXCHANGE.c
     matched = _messages(read, request).subquery("exchange_exact_messages")
-    statement = sa.select(e.src_id).select_from(
+    ceiling = read._time.event_ceiling
+    return sa.select(e.src_id).select_from(
         EDGE.join(matched, e.dst_id == matched.c.graph_id).join(
             GRAPH_EXCHANGE, sa.and_(x.graph_id == e.src_id, x.unit == e.unit),
         ),
     ).where(
-        e.unit == read.unit, e.type == "cites", e.state == "live", graph_visible(EDGE),
-        x.state == "live",
-    )
-    scope = read._audience.scope if read._audience is not None else None
-    if scope is not None and scope.clearance is not None and scope.clearance.told:
-        statement = statement.where(sa.or_(
-            x.origin_room.in_(scope.clearance.rooms), may_be_told(scope, x.lineage)))
-    ceiling = read._time.event_ceiling
-    if ceiling is not None:
-        statement = statement.where(sa.func.coalesce(e.occurred_at, e.asserted_at) <= ceiling)
-    return statement.distinct()
-
-
-async def _admitted(
-    read: SqlGraphRead, ids: tuple[str, ...],
-) -> tuple[tuple[GraphRow, ...], bool]:
-    admitted = await read._read_structure(ids)
-    unavailable = {
-        key for key, (_, image, _) in admitted.items() if image.get("aggregate_unavailable")
-    }
-    rows = tuple(
-        row for row in read._structural_rows(admitted).values()
-        if row.state not in _INACTIVE and not row.deleted_source
-        and row.graph_id not in unavailable
-    )
-    return rows, bool(unavailable)
-
-
-@asynccontextmanager
-async def _scan(read: SqlGraphRead, name: str) -> AsyncIterator[None]:
-    """The time a search may look for its rows, and the one way it tells that it could not."""
-    started = monotonic()
-    # Leave a quarter of the session budget for loading the selected rows.
-    scan = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
-    try:
-        async with scan:
-            yield
-    # A fault while the rows stream in comes as the driver's own.
-    except (sa.exc.SQLAlchemyError, *DRIVER_FAULTS, TimeoutError) as exc:
-        cause = statement_failure(name, exc, started, expired=scan.expired())
-        raise RetrievalUnavailableError(cause) from exc
-
-
-@dataclass(slots=True)
-class _Told:
-    rows: list[GraphRow] = field(default_factory=list)
-    whole: bool = True  # everything that matched was asked about
-    unavailable: bool = False
-
-
-async def _told(
-    read: SqlGraphRead, statement: sa.Select[Any] | sa.CompoundSelect[Any],
-    places: int | None = None, *, by_source: bool = False,
-) -> _Told:
-    """The rows of `statement` that may be told, in its order: all, or until `places` are full."""
-    # Every search takes its rows here. A row that may not be told is left out before anything is
-    # picked, counted or cut, so it neither pushes another out nor shows that it is there.
-    # With `by_source` each source has the places for itself, and the second column names it.
-    told, taken, scanned = _Told(), Counter[str](), 0
-    async with read._conn.stream(statement.limit(LEXICAL_SCOPE_ROWS + 1)) as found:
-        async for page in found.partitions(min(_BATCH_SIZE, read._budget.rows)):
-            left = LEXICAL_SCOPE_ROWS - scanned
-            scanned += len(page)
-            sources = {row[0]: row[1] if by_source else "" for row in page[:left]}
-            keys = tuple(key for key, source in sources.items()
-                         if places is None or taken[source] < places)
-            if keys:
-                rows, missing = await _admitted(read, keys)
-                told.unavailable |= missing
-                by_id = {row.graph_id: row for row in rows}
-                told.rows.extend(by_id[key] for key in keys if key in by_id)
-                taken.update(sources[key] for key in by_id)
-            told.whole = scanned <= LEXICAL_SCOPE_ROWS
-            if not told.whole or (places is not None and not by_source and taken[""] >= places):
-                break
-    return told
+        *readable(GRAPH_EXCHANGE, read.unit, read._clearance),
+        e.unit == read.unit, e.type == "cites", e.state == "live", x.state == "live",
+        *(() if ceiling is None else (
+            sa.func.coalesce(e.occurred_at, e.asserted_at) <= ceiling,)),
+    ).distinct()
 
 
 def _by_turns(rows: Iterable[GraphRow], whose: Callable[[GraphRow], str]) -> list[GraphRow]:
@@ -229,85 +128,59 @@ def _priority(row: GraphRow) -> tuple[int, float, str]:
 
 
 async def exact_matches(
-    read: SqlGraphRead, request: RetrievalAnchors, limit: int,
-) -> tuple[tuple[GraphRow, ...], int, bool, bool]:
+    read: SqlGraphRead, request: RetrievalAnchors,
+) -> GraphReadResult[GraphRow]:
+    """All that holds one of the exact terms or is of the kind or person asked for, in the order of
+    what is worked out, and then the newest first."""
     if read._time.system_at is not None or read._time.seed_window is None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
-    needs_build = False
     s = GRAPH_SEARCH.c
-    messages_only = request.kind == "message" or bool(request.sender_ids)
     kinds = SEARCH_KINDS[request.kind] if request.kind is not None else DEFAULT_EXACT_SEARCH_SOURCES
     rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
-    indexed_kinds = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
-    unmeasured = bool(
-        request.exact_terms and not messages_only
-        and set(kinds).difference(rollups, indexed_kinds)
-    )
-    if unmeasured and not (rollups or indexed_kinds):
-        raise RetrievalUnavailableError("exact_term_scope_unavailable")
-    full_text_exchanges = bool(
-        request.exact_terms and not messages_only and "graph_exchange" in indexed_kinds
-    )
-    indexed_exact_kinds = (
-        indexed_kinds - {"graph_exchange"} if full_text_exchanges else indexed_kinds
-    )
-    indexed = _indexed(read, request)
-    if request.exact_terms and indexed_exact_kinds:
-        ceiling = read._time.event_ceiling
-        clock = None if ceiling is None or "media_item" not in indexed_exact_kinds else (
-            clock_search(read.unit, ceiling, sources=("media_item",))
-        )
-        indexed = indexed.where(
-            _literal(s.text if clock is None else clock.text, request.exact_terms),
-            s.table_name.in_(sorted(indexed_exact_kinds)),
-        )
-        if clock is not None:
-            indexed = indexed.select_from(clock.joined())
-    statement: sa.Select[Any] | sa.CompoundSelect[Any]
-    if messages_only:
-        statement = _messages(read, request)
+    indexed = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
+    unmeasured, needs_build = False, False
+    if request.kind == "message" or request.sender_ids:
+        selects: list[sa.Select[Any]] = [_messages(read, request)]
     else:
-        needs_build = (
-            bool(rollups) and set(kinds) == set(rollups)
-            and (
-                bool(request.exact_terms) or all("build_id" in METADATA.tables[k].c for k in kinds)
-            )
-        )
-        if request.exact_terms:
-            selects = [_kind_statement(read, kind, request) for kind in rollups]
-            if indexed_exact_kinds:
-                selects.append(indexed)
-            if full_text_exchanges:
-                selects.append(_exchange_citations(read, request))
-        else:
-            selects = [_kind_statement(read, kind, request) for kind in kinds]
-        statement = selects[0] if len(selects) == 1 else sa.union_all(*selects)
-    async with _scan(read, "exact_scan"):
-        if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
-            raise RetrievalUnavailableError("rollup_build_unavailable")
-        told = await _told(read, statement)
-    kept = tuple(sorted(told.rows, key=_priority)[:limit])
-    return kept, len(told.rows), not unmeasured and told.whole, told.unavailable
+        unmeasured = bool(request.exact_terms and set(kinds).difference(rollups, indexed))
+        if unmeasured and not (rollups or indexed):
+            raise RetrievalUnavailableError("exact_term_scope_unavailable")
+        needs_build = bool(rollups) and set(kinds) == set(rollups) and (
+            bool(request.exact_terms) or all("build_id" in METADATA.tables[k].c for k in kinds))
+        selects = [_kind_statement(read, kind, request)
+                   for kind in (rollups if request.exact_terms else kinds)]
+        if request.exact_terms and (words := sorted(indexed - {"graph_exchange"})):
+            ceiling = read._time.event_ceiling
+            clock = None if ceiling is None or "media_item" not in words else (
+                clock_search(read.unit, ceiling, sources=("media_item",)))
+            selects.append(sa.select(s.graph_id).select_from(
+                GRAPH_SEARCH if clock is None else clock.joined()).where(
+                *_indexed(read, request), s.table_name.in_(words),
+                _literal(s.text if clock is None else clock.text, request.exact_terms)))
+        if request.exact_terms and "graph_exchange" in indexed:
+            selects.append(_exchange_citations(read, request))
+    if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
+        raise RetrievalUnavailableError("rollup_build_unavailable")
+    matches = sa.union_all(*selects).subquery().c[0]
+    found = await find(read, sa.select(matches).order_by(matches), None, phase="exact_scan")
+    return replace(found, values=tuple(sorted(found.values, key=_priority)),
+                   stop=GraphStop("range", "candidates") if unmeasured else found.stop)
 
 
 async def time_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
-) -> tuple[tuple[GraphRow, ...], int, bool, bool]:
-    """What is remembered of the window without words to match, its kinds by turns; and how
-    many rows were found, whether those are all, and whether one could not be read."""
+) -> GraphReadResult[GraphRow]:
+    """What is remembered of the window without words to match, its kinds by turns."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
-    async with _scan(read, "time_scan"):
-        # One more than the places tells that there are others.
-        told = await _told(read, _of_time(read, request), limit + 1, by_source=True)
+    found = await find(read, _of_time(read, request), limit, phase="time_scan")
     # The sources of a kind take turns, and then the kinds do.
-    by_source = _by_turns(told.rows, lambda row: row.source)
-    chosen = _by_turns(by_source, lambda row: row.kind)[:limit]
-    return tuple(chosen), len(told.rows), told.whole, told.unavailable
+    by_source = _by_turns(found.values, lambda row: row.source)
+    return found.carrying(tuple(_by_turns(by_source, lambda row: row.kind)))
 
 
 def _of_time(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
-    """The keys of the window, the newest first, and the source of each."""
+    """The keys of the window, the newest first, each source with places for itself."""
     s = GRAPH_SEARCH.c
     window, end = read._time.seed_window, read._time.seed_end
     scope = read._audience.scope if read._audience is not None else None
@@ -318,11 +191,12 @@ def _of_time(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     # for 10,000 claims); one is due when a unit holds some hundred thousand.
     lasting = (_kind_statement(read, kind, request)
                for kind in ("claim", "graph_exchange", *sorted(EPISODE_SOURCES)))
-    keys = sa.union(_indexed(read, request), *lasting)
+    keys = sa.union(sa.select(s.graph_id).where(*_indexed(read, request)), *lasting)
     at = sa.case((s.valid_from.between(window.since, window.until), s.valid_from),
                  else_=sa.func.least(sa.func.coalesce(s.occurred_at, s.asserted_at), end))
-    return _indexed(read, request, outside=True).where(s.graph_id.in_(keys)).add_columns(
-        s.table_name).order_by(at.desc(), s.graph_id)
+    return sa.select(s.graph_id, s.table_name.label("group")).where(
+        *_indexed(read, request, outside=True), s.graph_id.in_(keys),
+    ).order_by(at.desc(), s.graph_id)
 
 
 def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) -> sa.Select[Any]:
@@ -358,15 +232,14 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
         ahead = read._time.seed_window.until if read._time.seed_window else None
         within = sa.or_(event.between(start, end), sa.and_(begins <= ahead, ends >= start))
     statement = sa.select(key).where(
-        c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None), within,
+        *readable(table, read.unit, read._clearance), c.state.not_in(GONE),
+        key.is_not(None), within,
     )
     if joined is not table:
         statement = statement.select_from(joined)
     if ceiling is not None:
         # An episode open at the clock is shown as it stood then, so it is listed by its start.
         statement = statement.where((lower if kind in EPISODE_SOURCES else upper) <= ceiling)
-    if "build_id" in c:
-        statement = statement.where(c.build_id == current_build_id())
     if request.person_ids:
         people = c.persons if "persons" in c else c.identities
         explicit = people.overlap(list(request.person_ids))
@@ -401,40 +274,31 @@ async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
     besides: tuple[str, ...] = (),
-) -> tuple[tuple[GraphRow, ...], bool]:
-    """The rows nearest to the query, by its words or by `embedding`, without `besides`, and whether
-    the words were looked for in all rows, not in the newest alone. With `titles`, a claim also
-    matches by what it is called and the value it states, and then ranks before a mere mention."""
+) -> GraphReadResult[GraphRow]:
+    """The rows nearest to the query, by its words or by `embedding`, without `besides`. With
+    `titles`, a claim also matches by what it is called and the value it states, and then ranks
+    before a mere mention. Where there are too many rows, its words are looked for in the newest."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
-        return (), True
-    s, complete = GRAPH_SEARCH.c, True
-    query = _indexed(read, request)
-    ceiling = read._time.event_ceiling
-    clock = None if ceiling is None else clock_search(read.unit, ceiling)
+        return GraphReadResult("ok")
+    s, places = GRAPH_SEARCH.c, min(limit, read._budget.candidates)
+    asked, ceiling = _indexed(read, request), read._time.event_ceiling
     if model is not None and embedding is not None:
         distance = s.embedding.cosine_distance(embedding)
-        query = query.where(
-            s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
-            s.graph_id.not_in(besides),
-            *(() if clock is None else (clock.stands,)),
-        ).order_by(distance, s.graph_id)
-    else:
-        scope = read._audience.scope if read._audience is not None else None
-        async with _scan(read, "ranked_scan"):
-            keys, complete = await newest_scope(read._conn, query, scope)
-        found = lexical_ranks(
-            read.unit, read._time, scope, request.query, scope=keys, clock=clock, titles=titles,
-        ).rows
-        # What was worked out comes before the records it rests on.
-        query = sa.select(s.graph_id).join(found, found.c.graph_id == s.graph_id).where(
-            s.unit == read.unit).order_by(
-            s.table_name.in_(sorted(ITEM_SOURCES)), found.c.named.desc(), found.c.score.desc(),
-            s.graph_id)
-    async with _scan(read, "ranked_scan"):
-        told = await _told(read, query, min(limit, read._budget.candidates))
-    return tuple(told.rows[:limit]), complete
+        stands = () if ceiling is None else (clock_search(read.unit, ceiling).stands,)
+        return await find(read, sa.select(s.graph_id).where(
+            *asked, s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
+            s.graph_id.not_in(besides), *stands,
+        ).order_by(distance, s.graph_id), places, phase="ranked_scan")
+    scope = read._audience.scope if read._audience is not None else None
+    async with asyncio.timeout_at(read._deadline):
+        words = await lexical_ids(
+            read._conn, read.unit, read._time, scope, request.query, titles=titles, only=asked,
+            # What was worked out comes before the records it rests on.
+            order=lambda found: (s.table_name.in_(sorted(ITEM_SOURCES)), found.c.named.desc()))
+    found = await find(read, words.ids, places, phase="ranked_scan")
+    return replace(found, stop=GraphStop("lexical", "breadth")) if words.exceeded else found
 
 
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:
@@ -447,14 +311,14 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
     )).where(
         e.unit == read.unit, e.dst_id.in_(members), e.type == "cites", e.state == "live",
         r.table_name == "graph_exchange", r.state == "live",
-    ).limit(len(members) + 1)
+    )
     if read.follows_links and read._time.event_ceiling is not None:
         # An answer at a past clock keeps a message that joined its talk only later.
         statement = statement.where(e.asserted_at <= read._time.event_ceiling)
     async with asyncio.timeout_at(read._deadline):
         links = dict((await read._conn.execute(statement)).tuples().all())
-        rows, _ = await _admitted(read, tuple(dict.fromkeys(links.values())))
-        available = {row.graph_id: row for row in rows if read._time.admits_seed(row.event_time)}
+    talks = whole(await find(read, tuple(dict.fromkeys(links.values())), None))
+    available = {row.graph_id: row for row in talks if read._time.admits_seed(row.event_time)}
     return {member: available[key] for member, key in links.items() if key in available}
 
 
@@ -462,39 +326,28 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
     """The claims about `subjects`, each share of them within its own places."""
     if not subjects:
         return Candidates()
-    found: list[str] = []
-    cut: set[ClaimShare] = set()
-    size = min(_BATCH_SIZE, read._budget.rows)
-    async with asyncio.timeout_at(read._deadline):
-        about = await _claims_about(read, subjects)
-        for share, (_, portion) in CLAIM_SHARES.items():
-            places = max(1, int(limit * portion))
-            held: list[str] = []
-            ids = about.get(share, ())
-            for start in range(0, len(ids), size):
-                keys = tuple(ids[start:start + size])
-                batch, _ = await _admitted(read, keys)
-                states = {row.graph_id: row.state for row in batch}
-                held.extend(key for key in keys
-                            if states.get(key) in ("live", "awaiting_weighing"))
-                if len(held) > places:
-                    cut.add(share)
-                    break
-            found.extend(held[:places])
-    return Candidates(tuple(found), cut=frozenset(cut))
+    places = {share: max(1, int(limit * part)) for share, (_, part) in CLAIM_SHARES.items()}
+    found = await find(read, _claims_about(read, subjects), max(places.values()),
+                       keep=lambda row: row.state in ("live", "awaiting_weighing"))
+    whole(found)
+    return Candidates(
+        tuple(row.graph_id for share in places for row in found.of(share, places[share])),
+        cut=frozenset(share for share in places if len(found.of(share)) > places[share]))
 
 
-async def _claims_about(
-    read: SqlGraphRead, subjects: tuple[str, ...],
-) -> dict[ClaimShare, list[str]]:
+def _claims_about(read: SqlGraphRead, subjects: tuple[str, ...]) -> sa.Select[Any]:
     """Each share's claims, the newest by turns, so no subject or part crowds out another."""
     c, e = CLAIM.c, EDGE.c
     shares = {part: share for share, (parts, _) in CLAIM_SHARES.items() for part in parts}
-    # Talks and trips are about somebody far more often than claims are, and whether a row was
-    # taken back is a query of its own: only what is chosen here is asked about.
-    chosen = sa.select(
-        e.id.label("edge"), e.unit, e.dst_id, c.id, c.part, c.asserted_at,
+    turn = sa.func.row_number().over(
+        partition_by=(e.dst_id, c.part), order_by=(c.asserted_at.desc(), c.id))
+    about = sa.select(
+        c.id, c.asserted_at, sa.case(shares, value=c.part).label("group"),
+        array([e.id]).label("link"),
+        # A fact holds however old it is: it comes round twice as often as newer habits.
+        (turn * sa.case((c.part == "fact", 1), else_=2)).label("turn"),
     ).select_from(EDGE.join(CLAIM, sa.and_(c.unit == e.unit, c.id == e.src_id))).where(
+        *readable(CLAIM, read.unit, read._clearance),
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about", e.state == "live",
         not_about_sighting(e), c.state.in_(("live", "awaiting_weighing")),
         c.part.in_(tuple(shares)),
@@ -502,27 +355,7 @@ async def _claims_about(
         sa.or_(c.part != "situation", e.dst_id.in_(sa.select(ENTITY.c.id).where(
             ENTITY.c.unit == read.unit, ENTITY.c.pointer_kind == "room"))),
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
-    ).cte("chosen").prefix_with("MATERIALIZED")
-    claim = sa.select(chosen.c.id, chosen.c.part, chosen.c.asserted_at, chosen.c.dst_id).where(*(
-        ~sa.func.nora_graph_revoked(chosen.c.unit, chosen.c[key], table.name, chosen.c[key])
-        for table, key in ((EDGE, "edge"), (CLAIM, "id"))
-    )).distinct().subquery()
-    turn = sa.func.row_number().over(
-        partition_by=(claim.c.dst_id, claim.c.part),
-        order_by=(claim.c.asserted_at.desc(), claim.c.id),
-    )
-    # A fact holds however old it is: it comes round twice as often as newer habits.
-    waits = turn * sa.case((claim.c.part == "fact", 1), else_=2)
-    turns = sa.select(
-        claim.c.id, claim.c.asserted_at, waits.label("turn"),
-        sa.case(shares, value=claim.c.part).label("share"),
-    ).subquery()
-    first = sa.select(
-        turns.c.share, turns.c.id, turns.c.asserted_at, sa.func.min(turns.c.turn).label("turn"),
-    ).group_by(turns.c.share, turns.c.id, turns.c.asserted_at).subquery()
-    shares = await read._conn.execute(sa.select(
-        first.c.share, sa.func.array_agg(aggregate_order_by(
-            first.c.id, first.c.turn, first.c.asserted_at.desc(), first.c.id,
-        )),
-    ).group_by(first.c.share))
-    return dict(shares.all())
+    ).subquery().c
+    return sa.select(
+        about.id, about.group, about.link, of_table(CLAIM)).order_by(
+        about.turn, about.asserted_at.desc(), about.id)

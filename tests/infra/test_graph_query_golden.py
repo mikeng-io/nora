@@ -24,6 +24,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.memory import wire
+from nora.memory.adapters.query_engine_find import SPARE
 from nora.memory.adapters.query_engine_rows import (
     ROUTE_UNIT,
     ROUTED,
@@ -291,8 +292,9 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
         assert result.status == "ok"
         assert tuple(row.graph_id for row in result.values) == (search_keys["generated-message"],)
         # The closest row passes SQL's shortlist filter but fails full audience
-        # admission. Its denial consumes no slot and no lower row is opened.
-        assert opened == (search_keys["generated-dm"], search_keys["generated-message"])
+        # admission. Its denial consumes no slot, and only a few to spare are opened.
+        assert opened[:2] == (search_keys["generated-dm"], search_keys["generated-message"])
+        assert len(opened) <= budget.rows + 1 + SPARE
         await assert_vector_confirmation_equal(read, result, vector, "fixture-model")
 
 

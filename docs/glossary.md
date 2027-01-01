@@ -178,6 +178,7 @@
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | finding | an answer that holds beyond one installation, on a page of its own with its evidence and its limits |  | [research/README.md](research/README.md) |
+| finding rows | the one way every read takes the rows it selects: what its readers may open, in an order, until its places are full |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | followed face | one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture |  | [design/voice/live-call.md](design/voice/live-call.md) |

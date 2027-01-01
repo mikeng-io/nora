@@ -1,19 +1,17 @@
 """The entities nearest to a meaning, every version of an entity, and the newest notes about it."""
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, array
 
 from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH
-from nora.infra.sql.graph_revocations import graph_visible
-from nora.memory.adapters.query_engine_matches import _indexed, _told
-from nora.memory.adapters.query_engine_seeds import confirm_seeds
+from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_matches import _indexed
+from nora.memory.adapters.query_engine_readable import readable
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import (
-    LEXICAL_SCOPE_ROWS,
     REVISIONS_FOLLOWED,
-    REVISIONS_UNREAD,
     GraphReadResult,
     GraphRow,
 )
@@ -30,14 +28,14 @@ async def nearest_entities(
     s, e = GRAPH_SEARCH.c, ENTITY.c
     person = sa.func.jsonb_path_exists(sa.cast(e.lineage, JSONB), sa.cast(
         sa.literal(f'$.** ? (@ == "{ACQUAINTANCE}")'), JSONPATH))
-    query = _indexed(read, RetrievalAnchors(kind="entity")).where(
+    query = sa.select(s.graph_id).where(
+        *_indexed(read, RetrievalAnchors(kind="entity")),
         s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
             e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
-    ).order_by(s.embedding.cosine_distance(embedding), s.graph_id).limit(LEXICAL_SCOPE_ROWS)
-    ids = tuple(await read._conn.scalars(query))
-    rows, cut, _ = await confirm_seeds(read, ids, limit=places)
-    return GraphReadResult(
-        "partial" if cut else "ok", rows, cause=REVISIONS_UNREAD if cut else None)
+    ).order_by(s.embedding.cosine_distance(embedding), s.graph_id)
+    found = await find(read, query, places, current=True,
+                       keep=lambda row: read._time.admits_seed(row.event_time))
+    return found.carrying(found.values[:places])
 
 
 async def versions_of(
@@ -73,13 +71,12 @@ async def notes_about(read: SqlGraphRead, versions: list[str], places: int) -> l
     c, e = CLAIM.c, EDGE.c
     end, time = read._time.seed_end, read._time
     at = time.event_ceiling or time.system_at or time.clock
-    about = sa.select(e.src_id).where(
-        e.unit == read.unit, e.dst_id.in_(versions), e.type == "about", e.state == "live",
+    notes = sa.select(c.id, array([e.id]).label("link")).join(
+        EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id)).where(
+        *readable(CLAIM, read.unit, read._clearance), c.state == "live",
+        e.dst_id.in_(versions), e.type == "about", e.state == "live", not_about_sighting(e),
         sa.func.coalesce(e.occurred_at, e.asserted_at) <= end,
-        graph_visible(EDGE), not_about_sighting(e))
-    notes = sa.select(c.id).where(
-        c.unit == read.unit, c.id.in_(about), c.state == "live",
         sa.or_(c.valid_to.is_(None), c.valid_to > at),  # one that is over would take a place
-        sa.func.coalesce(c.occurred_at, c.asserted_at) <= end, graph_visible(CLAIM),
+        sa.func.coalesce(c.occurred_at, c.asserted_at) <= end,
     ).order_by(c.asserted_at.desc(), c.id)
-    return [row.graph_id for row in (await _told(read, notes, places)).rows[:places]]
+    return [row.graph_id for row in whole(await find(read, notes, places))[:places]]

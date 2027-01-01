@@ -28,6 +28,7 @@ from nora.memory.adapters.query_engine_clock import (
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence, newer_items
+from nora.memory.adapters.query_engine_find import find, stands
 from nora.memory.adapters.query_engine_ranges import standing_candidates
 from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
@@ -51,7 +52,6 @@ from nora.memory.adapters.query_engine_search import (
     rerank_vector_ids,
     vector_ids,
 )
-from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.retrieval_scope import opted_out_rows, read_cause
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
@@ -68,6 +68,7 @@ from nora.memory.domain.query_engine import (
     GraphRow,
     GraphStop,
     MessageGraphKey,
+    OutsideSeedWindow,
     ReadAuthority,
     ReadBound,
     ReadOperation,
@@ -92,7 +93,6 @@ class _Audience:
 
 
 class SqlGraphRead:
-    _lazy_vector_confirmation = True
     def __init__(
         self,
         conn: AsyncConnection,
@@ -125,6 +125,11 @@ class SqlGraphRead:
         if self._time.system_at is None:
             cap = min(self._budget.anchors, self._budget.edges)
             self._reuse = RetrievalReadReuse(self._budget.rows + self._budget.edges, cap)
+
+    def know_tables(self, tables: Mapping[str, str]) -> None:
+        """The table of each id a statement of this read named, so that it is not looked up."""
+        if self._reuse is not None:
+            self._reuse.tables.update(tables)
 
     @property
     def unit(self) -> str:
@@ -361,56 +366,58 @@ class SqlGraphRead:
                 if not self._room_key_ready:
                     raise GraphReadError("search_room_key_unavailable")
                 if query is not None:
-                    candidates = await lexical_ids(
-                        self._conn, self._unit, self._time, scope, query, titles=titles,
-                    )
-                    visible, incomplete, outside = await confirm_seeds(
-                        self, candidates.ids, candidates.outside, limit=self._budget.rows,
-                    )
+                    places = self._budget.rows
+                    found = await lexical_ids(
+                        self._conn, self._unit, self._time, scope, query, titles=titles)
                 elif embedding is not None and model is not None:
-                    cap = self._budget.candidates
-                    candidates = await vector_ids(
-                        self._conn, self._unit, self._time, scope, model, embedding, cap,
-                    )
-                    visible, incomplete, outside = await confirm_seeds(
-                        self, candidates.ids, candidates.outside,
-                        limit=None if candidates.exceeded else cap,
-                        stop_at_slots=candidates.exceeded and self._lazy_vector_confirmation,
-                    )
-                    if candidates.remaining and len(visible) < cap:
-                        later, cut, more_outside = await confirm_seeds(
-                            self, candidates.remaining, limit=cap,
-                        )
-                        incomplete = incomplete or cut
-                        if more_outside == "witness":
-                            outside = more_outside
-                        by_id = {row.graph_id: row for row in (*visible, *later)}
-                        ranked = await rerank_vector_ids(
-                            self._conn, self._unit, model, embedding, tuple(by_id)[:cap],
-                        )
-                        visible = tuple(by_id[key] for key in ranked)
+                    places = self._budget.candidates
+                    found = await vector_ids(
+                        self._conn, self._unit, self._time, scope, model, embedding, places)
+                    places = self._budget.rows if found.exceeded else places
                 else:
                     raise GraphReadError("search_input_unavailable")
+                result, outside = await self._current(found.ids, places)
+                rows = result.values[:places]
+                if found.remaining and len(rows) < places:
+                    # By the vector's first part alone so far; those found are put in order by all.
+                    more, beyond = await self._current(found.remaining, places)
+                    by_id = {row.graph_id: row for row in (*rows, *more.values)}
+                    rows = tuple(by_id[key] for key in await rerank_vector_ids(
+                        self._conn, self._unit, cast(str, model), cast("list[float]", embedding),
+                        tuple(by_id)[:places]))
+                    result, outside = result if result.cause else more, outside or beyond
+                seen: OutsideSeedWindow = "witness" if outside else "none"
+                if not outside and found.outside.ids:
+                    # Whether one that the time leaves out would have been found as well.
+                    beside, outside = await self._current(found.outside.ids, 1)
+                    seen = "witness" if outside else "unproved" if beside.cause else "none"
+                if seen == "none" and found.outside.overflow:
+                    seen = "unproved"
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        if operation == "lexical" and candidates.exceeded:
-            stop = GraphStop("lexical", "breadth")
-        elif operation == "vector" and (
-            not candidates.exceeded or len(visible) >= self._budget.rows
-        ):
-            stop = None
-        elif candidates.exceeded:
-            stop = GraphStop(operation, "candidates")
-        elif len(visible) > self._budget.rows:
-            stop = GraphStop(operation, "rows")
-        else:
-            stop = None
+        if result.status == "unavailable":
+            return result
+        stop = (None if not found.exceeded else GraphStop("lexical", "breadth")
+                if operation == "lexical" else GraphStop("vector", "candidates")
+                if len(rows) < self._budget.rows else None)
         return GraphReadResult(
-            "partial" if incomplete else "ok", visible[:self._budget.rows], stop,
-            REVISIONS_UNREAD if incomplete else None, outside_seed_window=outside,
-        )
+            result.status, rows[:self._budget.rows], stop, result.cause, outside_seed_window=seen)
+
+    async def _current(
+        self, ids: tuple[str, ...], places: int,
+    ) -> tuple[GraphReadResult[GraphRow], bool]:
+        """The current versions of `ids` in the time that is searched; whether one is outside."""
+        outside = []
+
+        def inside(row: GraphRow) -> bool:
+            if not (admitted := self._time.admits_seed(row.event_time)) and row.event_time:
+                outside.append(row)
+            return admitted and row.unavailable is None  # A search does not tell of what it lacks.
+
+        found = await find(self, ids, places, keep=inside, current=True, phase="search")
+        return found, bool(outside)
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
         if self._closed or self._audience is None:
@@ -536,6 +543,11 @@ class SqlGraphRead:
         admitted, _ = await self._admit_with_endpoints(ids)
         chosen = tuple(key for key in ids if key in admitted)
         return await self._finish(chosen, admitted, projection)
+
+    async def _carried(self, links: tuple[str, ...]) -> set[str]:
+        """Those of `links` that may be known here; both ends of one are asked about apart."""
+        rows = self._structural_rows(await self._read_structure(links)) if links else {}
+        return {key for key, row in rows.items() if stands(row)}
 
     async def _read_structure(self, ids: tuple[str, ...]) -> _Admitted:
         if ids and asyncio.get_running_loop().time() >= self._deadline:

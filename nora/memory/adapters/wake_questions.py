@@ -16,8 +16,9 @@ from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_entities import nearest_entities, notes_about, versions_of
+from nora.memory.adapters.query_engine_find import GONE
 from nora.memory.adapters.query_engine_load import load_selected
-from nora.memory.adapters.query_engine_matches import _INACTIVE, exchange_rows
+from nora.memory.adapters.query_engine_matches import exchange_rows
 from nora.memory.adapters.query_engine_search import stored_vector
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.app.member_reads import raw_text
@@ -203,7 +204,7 @@ class _Asked:
             led = {row.graph_id: row for link in links.values
                    if (edge := link.edge) and edge.source == note
                    and (row := ends.get(edge.target)) and row.source in _LED_TO
-                   and row.state not in _INACTIVE and not row.deleted_source}
+                   and row.state not in GONE and not row.deleted_source}
             self.led_to.append(sorted(led.values(), key=_newest, reverse=True))
 
     async def records(self, read: SqlGraphRead) -> None:

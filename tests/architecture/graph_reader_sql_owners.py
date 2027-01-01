@@ -143,7 +143,6 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
             "lexical_ranks",
-            "newest_scope",
             "_newest",
             "_talks",
             "lexical_ids",
@@ -217,6 +216,8 @@ ENGINE_SQL_OWNERS = (
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
+    # The one loop runs the statements its readers give it, and writes none.
+    | {("nora.memory.adapters.query_engine_find", "_Queue._ask")}
     | {("nora.memory.adapters.query_engine_standing", name)
        for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the

@@ -238,11 +238,6 @@ class _MemberSession(SqlGraphRead):
         return await self._identity.social_off_ids(
             {person.person_id for person in self._identity.known_refs()})
 
-    def know_tables(self, tables: Mapping[str, str]) -> None:
-        """The table of each id a statement of this read named, so that it is not looked up."""
-        if self._reuse is not None:
-            self._reuse.tables.update(tables)
-
     async def _ask_unsent(
         self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> None:

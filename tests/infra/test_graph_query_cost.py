@@ -96,10 +96,10 @@ async def test_called_graph_assembly_statement_budget(scenario, called, record_p
     assert any("outside_window_witnesses" in sql for sql, _ in statements)
     assert older not in shown and older not in rendered
     record_property("called_statements", len(statements))
-    # One read per source of the context, among them the talks of the messages it meets and who
-    # said their lines, and nine short ones that say which tables a read opens, so that none of
-    # the others carries the projection of every table.
-    assert len(statements) <= 31, _statement_summary(statements)
+    # One read per source of the context, among them the talks of its messages and who said their
+    # lines, nine short ones that say which tables a read opens, so that none carries them all,
+    # and one each that asks who may know the links of claims and of what came later.
+    assert len(statements) <= 33, _statement_summary(statements)
     assert sum(len(sql) for sql, _ in statements) <= 120_000, "what is sent and planned"
 
 
@@ -187,8 +187,8 @@ async def test_a_day_is_listed_from_the_index_of_the_rooms_and_the_time(scenario
         GraphReadBudget(12, 12, 12, 12, 12),
     ) as read:
         with _statement_count(scenario.engine) as statements:
-            rows, count, complete, _ = await time_matches(read, RetrievalAnchors(by_time=True), 12)
-        assert (len(rows), count, complete) == (3, 3, True)
+            found = await time_matches(read, RetrievalAnchors(by_time=True), 12)
+        assert (len(found.values), found.stop) == (3, None)
         sql, args = next(entry for entry in statements if "UNION" in entry[0])
         plan = _plan_receipt(await _executed_plan(read._conn, sql, args))
     assert _LEXICAL_INDEX in {name for _, _, name in plan["executed_access"]}, plan
