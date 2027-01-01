@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
-from .issuer import is_web_address, origin_of, unregister
-from .transport import DEFAULT_TIMEOUT_SECONDS, exchange
+from .issuer import is_removable, may_be_asked, origin_of, unregister
+from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
 _REFRESH_MARGIN_SECONDS = 30
 _COMMAND_LINE = "command_line"
@@ -131,12 +131,17 @@ class SignIns:
                 return None, why, EXIT_NOT_SIGNED_IN
             if record is None:
                 return None, None, EXIT_OK
+            if not may_be_called(origin):
+                return None, (f"refusing the sign-in at {origin}: without TLS it is sent to this "
+                              f"device alone; run '{self.command} logout {origin}'"
+                              ), EXIT_NOT_SIGNED_IN
             token, status = self._live_token(origin, record, refused, timeout_seconds)
         if token is not None:
             return token, None, EXIT_OK
         if status in (400, 401):
-            return None, (f"the sign-in at {origin} has ended; run '{self.command} logout "
-                          f"{origin}', then '{self.command} login {origin}'"), EXIT_NOT_SIGNED_IN
+            return None, (f"the sign-in at {origin} has ended or may not be renewed; run "
+                          f"'{self.command} logout {origin}', then '{self.command} login "
+                          f"{origin}'"), EXIT_NOT_SIGNED_IN
         return None, f"cannot renew the sign-in at {origin} (status {status})", EXIT_UNAVAILABLE
 
     def end(
@@ -158,7 +163,7 @@ class SignIns:
             if self._is_anothers(path):
                 err.write(f"wrong use: {path} is no sign-in of '{self.command} login'\n")
                 return EXIT_WRONG_USE
-            record = _record_to_end(path)
+            record = _record_to_end(path, origin)
             status = unregister(record, timeout_seconds) if record is not None else 401
             if status in (204, 404, 401):
                 path.unlink(missing_ok=True)
@@ -216,7 +221,10 @@ class SignIns:
                 and isinstance(expires_at, int | float)
                 and expires_at - _REFRESH_MARGIN_SECONDS > time.time()):
             return kept, 200
-        reply = exchange("POST", str(record.get("token_endpoint")), timeout_seconds=timeout, form={
+        endpoint = str(record.get("token_endpoint"))
+        if not may_be_asked(origin)(endpoint):
+            return None, 401  # it can never be renewed from here, as when the issuer refuses it
+        reply = exchange("POST", endpoint, timeout_seconds=timeout, form={
             "grant_type": "refresh_token", "refresh_token": str(record.get("refresh_token") or ""),
             "client_id": str(record.get("client_id") or "")})
         said = reply.body
@@ -229,8 +237,8 @@ class SignIns:
         return None, reply.status or 0
 
 
-def _record_to_end(path: Path) -> dict[str, Any] | None:
-    """The kept sign-in when it names its registration and no other user could have written it."""
+def _record_to_end(path: Path, origin: str) -> dict[str, Any] | None:
+    """The kept sign-in if its registration may be ended and no other user could have written it."""
     try:
         info = path.stat()
         if info.st_uid != os.getuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
@@ -238,8 +246,4 @@ def _record_to_end(path: Path) -> dict[str, Any] | None:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(record, dict):
-        return None
-    uri, token = record.get("registration_client_uri"), record.get("registration_access_token")
-    named = isinstance(uri, str) and is_web_address(uri) and isinstance(token, str) and bool(token)
-    return record if named else None
+    return record if isinstance(record, dict) and is_removable(origin, record) else None

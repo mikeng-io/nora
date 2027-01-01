@@ -47,7 +47,8 @@ test("from nothing to her first answer: each is done right here, that is said, a
   expect(main().querySelector("[data-setting]")).toBeNull();
   await type(doing().querySelector("form input"), "sk-sample-0000");
   await press(button(doing(), "Try it"));
-  await sees(() => expect(main().querySelectorAll("[data-setting]")).toHaveLength(2));
+  // What looks at pictures is asked for before the main model, which she doesn't take without it.
+  await sees(() => expect([...main().querySelectorAll("[data-setting]")].map((s) => s.getAttribute("data-setting"))).toEqual(["llm.provider", "media.describe.image.model", "llm.model"]));
   expect(main().querySelector("[data-setting='llm.provider'] [role=combobox]")!.textContent).toContain("Choose one");
   await choose("Model provider", "openrouter");
   await press(button(main().querySelector("[data-setting='llm.provider']")!, "Save"));
@@ -110,6 +111,31 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   await press(button(doing(), "Take it up again"));
   await sees(() => expect(states()["Your own chat account"]).toBe("Still to do"));
   expect(on()).toBe("Your own chat account");
+});
+
+test("the second model is chosen right here, with its provider, and is said to count from her next start", async () => {
+  await having({ second_model: "open" });
+  await open("set-up", { item: "second-model" });
+  await proven();
+  const { holds } = await import("../api/sample/settings"), row = (part: string) => main().querySelector(`[data-setting='model_routes.lesson_check.${part}']`)!;
+  expect([on(), [...doing().querySelectorAll("[data-setting]")].map((s) => s.getAttribute("data-setting"))]).toEqual(["A second model", ["model_routes.lesson_check.provider", "model_routes.lesson_check.model"]]);
+  expect([holds("model_routes.lesson_check.provider"), holds("model_routes.lesson_check.model")]).toEqual(["", ""]);
+  await choose("Second model's provider", "openrouter");
+  await press(button(row("provider"), "Save"));
+  await sees(() => expect(row("provider").querySelector(".cp-ask")).toBeNull());
+  await type(row("model").querySelector("input"), "checker-small");
+  await press(button(row("model"), "Save"));
+  await sees(() => expect([holds("model_routes.lesson_check.provider"), holds("model_routes.lesson_check.model")]).toEqual(["openrouter", "checker-small"]));
+  expect([doing().textContent, doing().querySelector(".cp-noted")]).toEqual([expect.stringContaining("She takes it up at her next start."), null]);
+});
+
+test("where the host's file holds her settings, the second model asks for nothing and says where it is done", async () => {
+  await answering(({ steps, settings }) => ({
+    steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "second_model" ? "open" : "done" })) }),
+    settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => ({ ...s, at_host: true })) }; },
+  }));
+  await open("set-up");
+  await sees(() => expect([doing().textContent, doing().querySelector("[data-setting]")]).toEqual([expect.stringContaining("It is done with the files on her own machine"), null]));
 });
 
 test("while she starts anew with her first model that is said, and no more once she should have", async () => {
@@ -192,7 +218,7 @@ test("where only what was put aside is left, not everything is set up", async ()
 
 /** Whoever holds these alone on the whole of it. */
 const only = (...actions: string[]) => (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: actions as never } : x));
-test.each<[Step["id"], string[]]>([["model", ["manage_settings"]], ["account", ["manage_settings"]], ["model", ["manage_credentials"]]])("the step of %s asks for nothing of whoever holds %s alone, and says whose it is", async (item, actions) => {
+test.each<[Step["id"], string[]]>([["model", ["manage_settings"]], ["second_model", ["manage_settings"]], ["second_model", ["manage_credentials"]], ["account", ["manage_settings"]], ["model", ["manage_credentials"]]])("the step of %s asks for nothing of whoever holds %s alone, and says whose it is", async (item, actions) => {
   await having({ [item]: "open" });
   await open("set-up", { item, places: only(...actions) });
   expect([doing().textContent, doing().querySelectorAll("button, input").length]).toEqual(["This takes a right that you don't have. Somebody else who looks after Nora does it.", 0]);

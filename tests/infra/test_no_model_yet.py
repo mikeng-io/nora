@@ -144,6 +144,33 @@ async def test_where_the_file_holds_the_settings_a_model_is_demanded_as_before(p
         load(path, starting=True)
 
 
+async def test_with_nothing_of_models_in_the_file_both_models_are_set_one_part_at_a_time(
+    engine, path, monkeypatch,
+):
+    data = tomllib.loads(path.read_text("utf-8"))
+    del data["providers"]
+    data["media"]["describe"] = {"image": {"enabled": True}}
+    path.write_text(tomlkit.dumps(data), "utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "generated")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "generated-too")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    second = "model_routes.lesson_check"
+    for name, value in ((PROVIDER, "openai"), ("media.describe.image.model", "eyes"),
+                        (MODEL, "talker"), (f"{second}.provider", "openrouter"),
+                        (f"{second}.model", "checker")):
+        await _set(engine, path, name, value)
+    cfg = load(path, starting=True)
+    assert cfg.endpoint("tag") == ("https://api.openai.com/v1", "generated", "talker")
+    assert cfg.endpoint("lesson_check", cfg.judge.model) == (
+        "https://openrouter.ai/api/v1", "generated-too", "checker")
+    # The one she reflects with may not check it, and that is said in words of ours.
+    with pytest.raises(SettingRefusedError) as refused:
+        await _set(engine, path, f"{second}.model", cfg.model_name("dreamer", cfg.dreamer_model()),
+                   seen="checker")
+    assert refused.value.why == "clash" and refused.value.rule is not None
+    assert refused.value.rule["en"] == "A model may not check what it wrote itself."
+
+
 async def _nobody(_caller: Any, _read: Any) -> Any:
     raise AssertionError("nobody asks at the door here")
 
