@@ -38,6 +38,8 @@ Governance scales with what a change touches; there are no routes to choose.
 - Real code (over 50 changed lines outside tests and docs, or any migration)
   belongs to an effort with one [work issue](conventions.md#work-issues) whose
   description is the brief. The PR cites it.
+- A new mechanism starts with a [discovery](../research/README.md#discovery). At the second repair in
+  one area it comes once the cause is found and the harm stopped, before the area is built another way.
 - Work whose result is an answer is a [study](../research/README.md): its issue
   carries the label `study`, what would refute it, and the answer.
 - A change to auth, access, disclosure or egress takes a security round.
