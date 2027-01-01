@@ -345,7 +345,8 @@ def _issuer(server: str) -> dict[str, tuple[int, object]]:
             "client_id": "c", "registration_client_uri": f"{server}/register/c",
             "registration_access_token": "t"}),
         "DELETE /register/c": (204, None),
-        "POST /device": (200, {"device_code": "d", "user_code": "ABCD"}),
+        "POST /device": (200, {"device_code": "d", "user_code": "ABCD",
+                               "verification_uri": f"{server}/verify"}),
         "POST /token": (200, {"access_token": "new", "expires_in": 3600})}
 
 

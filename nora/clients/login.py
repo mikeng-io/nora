@@ -14,7 +14,16 @@ from collections.abc import Callable
 from typing import Any, TextIO
 
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
-from .issuer import RENEWAL_SCOPE, discover, is_removable, origin_of, register, unregister
+from .issuer import (
+    RENEWAL_SCOPE,
+    discover,
+    is_removable,
+    may_be_asked,
+    origin_of,
+    register,
+    unregister,
+)
+from .output import printable
 from .sign_ins import SignIns, name_of, token_fields
 from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
@@ -111,13 +120,18 @@ def run_login(
         unregister(client, timeout_seconds)
         err.write(f"unavailable: {origin} did not start a sign-in ({reply.why or reply.status})\n")
         return EXIT_UNAVAILABLE
-    err.write(f"Open {device.get('verification_uri')} where you are signed in to Nora,\n"
-              f"and type this code: {device.get('user_code')}\n")
+    page = device.get("verification_uri")
+    if not isinstance(page, str) or not may_be_asked(origin)(page):
+        unregister(client, timeout_seconds)
+        err.write(f"unavailable: {origin} names no usable page to approve the sign-in on\n")
+        return EXIT_UNAVAILABLE
+    err.write(f"Open {printable(page)} where you are signed in to Nora,\n"
+              f"and type this code: {printable(str(device.get('user_code')))}\n")
     tokens, failed = _wait_for_token(meta, client["client_id"], device,
                                      timeout=timeout_seconds, sleep=sleep, clock=clock)
     if tokens is None:
         unregister(client, timeout_seconds)
-        err.write(f"not signed in: {failed}\n")
+        err.write(f"not signed in: {printable(str(failed))}\n")
         return EXIT_NOT_SIGNED_IN
     COMMAND_LINE_SIGN_INS.save(
         origin, {"server": origin, "instance": name, **client, **token_fields(tokens)})

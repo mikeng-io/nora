@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
-from .issuer import is_removable, origin_of, unregister
-from .transport import DEFAULT_TIMEOUT_SECONDS, exchange
+from .issuer import is_removable, may_be_asked, origin_of, unregister
+from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
 _REFRESH_MARGIN_SECONDS = 30
 _COMMAND_LINE = "command_line"
@@ -131,12 +131,17 @@ class SignIns:
                 return None, why, EXIT_NOT_SIGNED_IN
             if record is None:
                 return None, None, EXIT_OK
+            if not may_be_called(origin):
+                return None, (f"refusing the sign-in at {origin}: without TLS it is sent to this "
+                              f"device alone; run '{self.command} logout {origin}'"
+                              ), EXIT_NOT_SIGNED_IN
             token, status = self._live_token(origin, record, refused, timeout_seconds)
         if token is not None:
             return token, None, EXIT_OK
         if status in (400, 401):
-            return None, (f"the sign-in at {origin} has ended; run '{self.command} logout "
-                          f"{origin}', then '{self.command} login {origin}'"), EXIT_NOT_SIGNED_IN
+            return None, (f"the sign-in at {origin} has ended or may not be renewed; run "
+                          f"'{self.command} logout {origin}', then '{self.command} login "
+                          f"{origin}'"), EXIT_NOT_SIGNED_IN
         return None, f"cannot renew the sign-in at {origin} (status {status})", EXIT_UNAVAILABLE
 
     def end(
@@ -216,7 +221,10 @@ class SignIns:
                 and isinstance(expires_at, int | float)
                 and expires_at - _REFRESH_MARGIN_SECONDS > time.time()):
             return kept, 200
-        reply = exchange("POST", str(record.get("token_endpoint")), timeout_seconds=timeout, form={
+        endpoint = str(record.get("token_endpoint"))
+        if not may_be_asked(origin)(endpoint):
+            return None, 401  # it can never be renewed from here, as when the issuer refuses it
+        reply = exchange("POST", endpoint, timeout_seconds=timeout, form={
             "grant_type": "refresh_token", "refresh_token": str(record.get("refresh_token") or ""),
             "client_id": str(record.get("client_id") or "")})
         said = reply.body
