@@ -287,7 +287,7 @@ async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
     circles = (Circle(circle_id="c1", person_ids=frozenset({"a", "b"})),)
     lineage = LineagePolicy.from_policy(policy, access=access, circles=circles)
     graph = wire.graph_query_engine(engine, access, lineage)
-    budget = GraphReadBudget(4, 4, 2, 4, 4, 10)
+    budget = GraphReadBudget(4, 4, 4, 4, 10)
     time = GraphReadTime(cut, system_at=cut)
     room = ReadingRoom("signal", "group-1", LiveRoom(frozenset({"a"})))
     async with graph.open_audience(room, frozenset(), time, budget) as read:

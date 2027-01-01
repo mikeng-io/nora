@@ -134,7 +134,7 @@ async def _admit(world: Any, proposal: Any, room: str, cites: tuple[str, ...]) -
     return await world.admit(proposal, room, cites, wake=True)
 
 
-_BUDGET = GraphReadBudget(anchors=4, candidates=4, revision_hops=4, edges=4, rows=4, seconds=5.0)
+_BUDGET = GraphReadBudget(anchors=4, candidates=4, edges=4, rows=4, seconds=5.0)
 
 
 # --- done when 1 -------------------------------------------------------------

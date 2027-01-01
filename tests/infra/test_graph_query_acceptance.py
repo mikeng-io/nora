@@ -89,7 +89,7 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     graph = wire.graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(32, 128, 8, 128, 32, 12)
+    budget = GraphReadBudget(32, 128, 128, 32, 12)
     terms = {
         "rare": QUERY,
         "common": "shared orchard delivery note",

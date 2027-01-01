@@ -181,7 +181,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
     service = scenario.service(model="fixture-model" if real_unit_growth else None)
     time = GraphReadTime(NOW)
     history = GraphReadTime(cut, system_at=cut)
-    budget = GraphReadBudget(20, 40, 4, 20, 20, 10)
+    budget = GraphReadBudget(20, 40, 20, 20, 10)
 
     async def exact():
         async with engine.open_audience(READ, frozenset(), time, budget) as read:
@@ -274,7 +274,7 @@ async def _timed_adversarial_searches(scenario, *, vector_seeded, seed, real_uni
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     engine = graph_query_engine(scenario.engine, access, lineage)
     time = GraphReadTime(REVIEW_PROBE_NOW)
-    budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    budget = GraphReadBudget(12, 12, 12, 12, 12)
     query = [1.0, *([0.0] * 2047)]
     if seed and not vector_seeded:
         async with scenario.engine.begin() as conn:

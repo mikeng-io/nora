@@ -11,7 +11,9 @@ from nora.domain.ports import ReactionResult
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, NORA_ACT, NORA_ACT_OUTCOME
 from nora.memory import wire
 from nora.memory.adapters.delivery_arbitration import DeliveryReadError, SqlDeliveryHistory
+from nora.memory.domain.query_engine import REVISIONS_FOLLOWED
 from tests.fakes import SinkSender
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
 from tests.infra.test_proactive_pass import _SEND, NOW, ScriptedRunner, _rested, setup
@@ -99,7 +101,8 @@ async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
     assert [await history.owes_words(UNIT, key, NOW) for key in ("opened", "moved")] == [owed, owed]
 
 
-async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario):
+async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario, monkeypatch):
+    follow_at_most(monkeypatch, 31)
     await intention(scenario, "revision-0", state="superseded", occasion="called")
     for number in range(1, 33):
         await intention(scenario, f"revision-{number}", replaces=f"revision-{number - 1}",
@@ -108,3 +111,29 @@ async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenar
     assert await history.owes_words(UNIT, "revision-31", NOW)
     with pytest.raises(DeliveryReadError, match="revisions_cut"):
         await history.owes_words(UNIT, "revision-32", NOW)
+
+
+async def test_what_the_first_of_all_followed_versions_cites_is_read(scenario):
+    await scenario.item("request")
+    for number in range(REVISIONS_FOLLOWED + 1):
+        await intention(scenario, f"revision-{number}", occasion="wake", **(
+            {"replaces": f"revision-{number - 1}"} if number else {}),
+            state="open" if number == REVISIONS_FOLLOWED else "superseded")
+    history, last = SqlDeliveryHistory(scenario.engine), f"revision-{REVISIONS_FOLLOWED}"
+    assert not await history.owes_words(UNIT, last, NOW)
+    await write_edge(scenario, "revision-0", "request", "cites")
+    assert await history.owes_words(UNIT, last, NOW)
+
+
+@pytest.mark.parametrize("cited", [64, 65])
+async def test_whom_words_are_owed_is_unknown_where_the_citations_are_cut(scenario, cited):
+    await intention(scenario, "plan", occasion="wake")
+    for number in range(cited):
+        await scenario.item(f"her-own-{number}", is_nora=1)
+        await write_edge(scenario, "plan", f"her-own-{number}", "cites")
+    asked = SqlDeliveryHistory(scenario.engine).owes_words(UNIT, "plan", NOW)
+    if cited == 64:
+        assert not await asked
+    else:
+        with pytest.raises(DeliveryReadError, match="citations_cut"):
+            await asked

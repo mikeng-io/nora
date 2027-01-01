@@ -32,6 +32,9 @@ LEXICAL_SCOPE_ROWS = 13_000
 #: Up to how many newer items of its room a situation says a number: as many as one whole talk
 #: holds. The number tells how stale it may be, and past a talk one more changes nothing in that.
 NEWER_ITEMS = MAX_EXCHANGE_MESSAGES
+#: Over how many versions a row is followed, on to what it is now or back to what it was: far more
+#: than one has that is changed for years.
+REVISIONS_FOLLOWED = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,13 +82,12 @@ class GraphReadTime:
 class GraphReadBudget:
     anchors: int
     candidates: int
-    revision_hops: int
     edges: int
     rows: int
     seconds: float
 
     def __post_init__(self) -> None:
-        if min(self.anchors, self.candidates, self.revision_hops, self.edges, self.rows) < 1:
+        if min(self.anchors, self.candidates, self.edges, self.rows) < 1:
             raise ValueError("graph read bounds must be positive")
         if not 0 < self.seconds < float("inf"):
             raise ValueError("graph read time budget must be finite and positive")
@@ -130,8 +132,8 @@ _Row = TypeVar("_Row")
 _Other = TypeVar("_Other")
 
 
-#: A row was left out because past the revisions a read may follow nobody knows which one stands.
-REVISIONS_UNREAD = "revisions_revision_hops"
+#: A row was left out because past the versions a read follows nobody knows which one stands.
+REVISIONS_UNREAD = "revisions_unread"
 #: A row was left out because nobody could look which acquaintance is whom.
 LINKS_UNREAD = "acquaintance_links_unread"
 

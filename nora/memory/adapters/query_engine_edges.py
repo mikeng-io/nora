@@ -18,7 +18,13 @@ from nora.memory.adapters.query_engine_rows import (
 )
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow, GraphStop
+from nora.memory.domain.query_engine import (
+    REVISIONS_FOLLOWED,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    GraphStop,
+)
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -146,46 +152,31 @@ async def successor_keys(
 
 
 async def advance_revisions(
-    read: "SqlGraphRead",
-    roots: Mapping[str, GraphRow],
+    read: "SqlGraphRead", roots: Mapping[str, GraphRow],
 ) -> tuple[dict[str, GraphRow], bool]:
-    """Follow superseded revisions and entity successors to each root's current row; True when a
-    root had more of them than the bound, and only such roots are left out."""
-    current = dict(roots)
-    for hop in range(read._budget.revision_hops + 1):
-        ids = tuple(
-            dict.fromkeys(
-                row.graph_id
-                for row in current.values()
-                if (row.kind == "entity" and row.possible_successor is not False)
-                or row.state == "superseded"
-            )
-        )
-        if not ids:
-            break
+    """Follow superseded revisions and entity successors to each root's current row. Each version is
+    admitted before what follows it is looked for: behind one that is not, nothing exists. True when
+    a root had more than are followed, or they go round, and only such roots are left out."""
+    current, moving = dict(roots), dict(roots)
+    ways = {root: {row.graph_id} for root, row in roots.items()}
+    while ids := tuple(dict.fromkeys(
+        row.graph_id for row in moving.values() if row.state == "superseded"
+        or (row.kind == "entity" and row.possible_successor is not False)
+    )):
         following = await read._successors(ids)
-        if not following:
-            break
-        rows = {
-            row.graph_id: row
-            for row, _ in await read._open(
-                tuple(dict.fromkeys(following.values())),
-                "structure",
-            )
-        }
-        latest = {
-            root: rows[following[row.graph_id]]
-            for root, row in current.items()
-            if row.graph_id in following and following[row.graph_id] in rows
-        }
-        if not latest:
-            break
-        if hop == read._budget.revision_hops:
-            return {root: row for root, row in current.items() if root not in latest}, True
-        if any(latest[k].graph_id == current[k].graph_id for k in latest):
-            raise GraphReadError("revision_cycle")
-        current.update(latest)
-    return current, False
+        rows = {row.graph_id: row for row, _ in await read._open(
+            tuple(dict.fromkeys(following.values())), "structure")} if following else {}
+        latest = {root: rows[following[row.graph_id]] for root, row in moving.items()
+                  if following.get(row.graph_id) in rows}
+        moving = {root: row for root, row in latest.items() if row.graph_id not in ways[root]
+                  and len(ways[root]) <= REVISIONS_FOLLOWED}
+        for root, row in latest.items():
+            if root in moving:
+                current[root] = row
+                ways[root].add(row.graph_id)
+            else:
+                del current[root]
+    return current, len(current) < len(roots)
 
 
 async def read_edges(

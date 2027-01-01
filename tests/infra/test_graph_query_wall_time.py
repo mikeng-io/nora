@@ -141,7 +141,7 @@ async def test_common_term_search_p95(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     engine = graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    budget = GraphReadBudget(12, 12, 12, 12, 12)
     await scenario.exchange("talk", COMMON_REVIEW_TERM)
 
     async def common_term():

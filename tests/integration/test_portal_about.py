@@ -62,7 +62,6 @@ from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.location.domain.saved_places import PlaceAsk
 from nora.location.wire import door_places, positions_store
 from nora.memory import wire as memory_wire
-from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
@@ -76,6 +75,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario, write_edge
 from tests.integration.portal_world import (
@@ -496,9 +496,10 @@ async def _revised(about: About, key: str, times: int) -> None:
         await about.scenario.graph.revise(CLAIM, held)
 
 
-async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about):
+async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about, monkeypatch):
+    follow_at_most(monkeypatch, 2)
     deep, plain = await _belief(about, "claim:about-deep"), await _belief(about)
-    await _revised(about, deep, HOLDING_BUDGET.revision_hops + 1)
+    await _revised(about, deep, 3)
     await about.send({"kind": "row", "id": plain})
     await about.send({"kind": "row", "id": deep})
 

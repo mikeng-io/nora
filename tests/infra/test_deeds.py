@@ -546,7 +546,7 @@ async def test_handoff_note_absent_from_sent_search_portal_veto_and_forgotten_tr
     )
     async with qengine._open_unit(
         UNIT, "subject", GraphReadTime(AT + timedelta(minutes=1)),
-        GraphReadBudget(32, 32, 2, 64, 32, 5), subject=PERSON,
+        GraphReadBudget(32, 32, 64, 32, 5), subject=PERSON,
     ) as read:
         subject_res = await read.open_rows((note_row["graph_id"],))
         assert subject_res.values == ()
@@ -717,7 +717,7 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
         found = []
         for time in times:
             async with graph.open_audience(
-                READ, frozenset(), time, GraphReadBudget(32, 64, 2, 64, 32, 10),
+                READ, frozenset(), time, GraphReadBudget(32, 64, 64, 32, 10),
             ) as read:
                 rows = await read.open_rows((key,))
                 edges = await read.edges((key,), ("cites",))

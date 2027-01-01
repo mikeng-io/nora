@@ -12,6 +12,7 @@ from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import (
     LEXICAL_SCOPE_ROWS,
+    REVISIONS_FOLLOWED,
     REVISIONS_UNREAD,
     GraphReadResult,
     GraphRow,
@@ -46,7 +47,7 @@ async def versions_of(
     may know of it; and whether these are all."""
     head_of, newer = {head: head for head in heads}, heads
     e, m = ENTITY.c, EDGE.c
-    for hop in range(read._budget.revision_hops + 1):
+    for hop in range(REVISIONS_FOLLOWED + 1):
         found = (await read._conn.execute(sa.select(
             e.id, e.replaces, e.replaces,
         ).where(e.unit == read.unit, e.id.in_(newer), e.replaces.is_not(None)).union_all(sa.select(
@@ -57,7 +58,7 @@ async def versions_of(
             tuple({key for _, *keys in found for key in keys}), "structure")}
         before = {older: head_of[head] for head, older, link in found
                   if {older, link} <= known and older not in head_of}
-        if not before or hop == read._budget.revision_hops:
+        if not before or hop == REVISIONS_FOLLOWED:
             break
         head_of |= before
         newer = tuple(before)

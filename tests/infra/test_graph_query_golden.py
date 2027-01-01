@@ -277,7 +277,7 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     graph = wire.graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(20, 128, 4, 20, 1, 12)
+    budget = GraphReadBudget(20, 128, 20, 1, 12)
     async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         with (
             patch.object(read, "_open", wraps=read._open) as confirm,
@@ -344,7 +344,7 @@ async def test_retention_tombstones_project_only_deleted_source_identity(scenari
     await scenario.graph.tombstone(CLAIM, row_id=subject, unit=UNIT, content_hash="test-digest")
     reader = scenario.service()._reader
     assert isinstance(reader, SqlRetrieval)
-    budget = GraphReadBudget(4, 4, 4, 4, 4, 10)
+    budget = GraphReadBudget(4, 4, 4, 4, 10)
     async with reader._engine.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         result = await read.open_rows((subject,), projection="structure")
         linked = await read.edges((citation,), ("cites",))
@@ -373,7 +373,7 @@ async def test_retrieval_reuse_is_admitted_and_dies_with_snapshot(scenario):
     args = READ, frozenset(), None, BOUNDS, AT
     async with reader._engine.request_snapshot():
         snapshot = sa.select(sa.cast(sa.func.pg_current_snapshot(), sa.Text))
-        budget = GraphReadBudget(32, 128, 8, 128, 32, 12)
+        budget = GraphReadBudget(32, 128, 128, 32, 12)
         async with reader._engine.open_audience(
             READ, frozenset(), GraphReadTime(AT), budget,
         ) as prelude:

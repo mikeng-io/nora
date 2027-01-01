@@ -237,7 +237,7 @@ class Web:
             self.world.engine, self.access, self.lineage,
         ).open_audience(
             ReadingRoom("signal", room, live, expected_unit=UNIT), frozenset(),
-            GraphReadTime(datetime.now(UTC)), GraphReadBudget(20, 20, 1, 1, 20, 12),
+            GraphReadTime(datetime.now(UTC)), GraphReadBudget(20, 20, 1, 20, 12),
         ) as read:
             return {row.graph_id for row in (await read.resolve_rows(ids)).values}
 

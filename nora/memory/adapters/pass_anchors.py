@@ -40,6 +40,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.query_engine import (
+    REVISIONS_UNREAD,
     ROW_UNAVAILABLE,
     GraphReadBudget,
     GraphReadResult,
@@ -57,7 +58,7 @@ from nora.memory.domain.retrieval import (
 
 # 256 revisions: a standing intention is revised for months (47 in one replayed unit), and a
 # stimulus may name its first row.
-_ANCHOR_BUDGET = GraphReadBudget(256, 256, 256, 512, 256, 12)
+_ANCHOR_BUDGET = GraphReadBudget(256, 256, 512, 256, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,7 +508,7 @@ class _AnchorQueries:
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
             raise RetrievalUnavailableError("anchor_read_failed") from exc
         if incomplete:
-            raise RetrievalUnavailableError("revision_hops")
+            raise RetrievalUnavailableError(REVISIONS_UNREAD)
         heads = {
             root: row
             for root, row in current.items()

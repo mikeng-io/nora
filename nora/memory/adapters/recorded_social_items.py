@@ -26,7 +26,7 @@ class SqlRecordedSocialItems:
     async def recorded_item(self, *, graph_id: str, unit: str) -> ResolvedSocialItem | None:
         """None is a row that may not be acted on; an unreadable graph raises."""
         budget = GraphReadBudget(
-            anchors=1, candidates=1, revision_hops=1, edges=1, rows=1, seconds=2.0)
+            anchors=1, candidates=1, edges=1, rows=1, seconds=2.0)
         async with open_mechanical_graph(
             self._engine, unit, GraphReadTime(self._clock()), budget,
         ) as graph:

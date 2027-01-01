@@ -44,7 +44,7 @@ _ORDER = "until,id"
 #: What one step of a read may reach, with room for both ends of each link. A read takes as many
 #: steps as it needs.
 OFFER_BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=8, edges=400, rows=200, seconds=5.0)
+    anchors=200, candidates=200, edges=400, rows=200, seconds=5.0)
 #: Offers opened in one step, each with the intention that waits for it.
 _OPENED = 100
 #: Intentions climbed from in one step, which leaves each room for its links.

@@ -63,7 +63,7 @@ from nora.memory.domain.time_trigger import decode_time_trigger
 _FORMS = ("act_event", "identity_event", "predicate")
 #: Items one item match opens at a time, each with up to two rows it matches through.
 _ITEM_PAGE = 64
-_ITEM_READ = GraphReadBudget(256, 256, 1, 256, 256, 10)
+_ITEM_READ = GraphReadBudget(256, 256, 256, 256, 10)
 #: The row states an opened row counts in: a live item or edge, an admitted entity.
 _OPEN_STATES = frozenset({"live", "admitted"})
 _ACT, _OUTCOME = NORA_ACT.c, NORA_ACT_OUTCOME.c

@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Any
 
 from nora.memory import (
+    REVISIONS_FOLLOWED,
+    REVISIONS_UNREAD,
     DeedAccount,
     EdgeType,
     GraphReadBudget,
@@ -145,17 +147,20 @@ class FakeMemberRead:
         self, graph_ids: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, GraphRow]]:
         successors = {row.replaces: key for key, row in self._rows.items() if row.replaces}
-        pairs = []
+        pairs, cut = [], False
         for key in dict.fromkeys(graph_ids):
             row = self._admitted(key)
-            for _ in range(self._budget.revision_hops):
+            for _ in range(REVISIONS_FOLLOWED + 1):
                 following = successors.get(row.graph_id) if row is not None else None
                 if following is None or self._admitted(following) is None:
                     break
                 row = self._admitted(following)
+            else:
+                cut, row = True, None
             if row is not None and row.state != "superseded":
                 pairs.append((key, _structure(row)))
-        return self._result(tuple(pairs), len(dict.fromkeys(graph_ids)))
+        result = self._result(tuple(pairs), len(dict.fromkeys(graph_ids)))
+        return replace(result, status="partial", cause=REVISIONS_UNREAD) if cut else result
 
     async def items_since(
         self, room: str, since: tuple[datetime, ...],

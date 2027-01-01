@@ -16,6 +16,7 @@ from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
     LEXICAL_SCOPE_ROWS,
     NEWER_ITEMS,
+    REVISIONS_FOLLOWED,
     REVISIONS_UNREAD,
     EdgeType,
     EntityGraphKey,
@@ -351,12 +352,12 @@ class _FakeGraphRead:
             if root is None:
                 continue
             row = root.row
-            for hop in range(self._budget.revision_hops + 1):
+            for hop in range(REVISIONS_FOLLOWED + 1):
                 successor_id = reaches.get(row.graph_id)
                 successor = self._eligible(successor_id) if successor_id else None
                 if successor is None:
                     break
-                if hop == self._budget.revision_hops:
+                if hop == REVISIONS_FOLLOWED:
                     cut = True
                     break
                 row = successor.row

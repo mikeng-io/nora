@@ -17,6 +17,7 @@ from nora.memory.adapters.wake_questions import MAX_ENTITIES, NOTES_OF_EACH, WIT
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.testing.query_embedder import DIMENSIONS
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (  # noqa: F401
     AT,
@@ -138,7 +139,7 @@ def _reading(home, time: GraphReadTime):
     engine = SqlGraphQueryEngine(
         home.engine, access, LineagePolicy.from_policy(home.policy, access=access))
     return engine.open_audience(
-        WHOLE_UNIT.room, frozenset(), time, GraphReadBudget(9, 9, 8, 99, 9, 5))
+        WHOLE_UNIT.room, frozenset(), time, GraphReadBudget(9, 9, 99, 9, 5))
 
 
 async def _over(home, how: str) -> None:
@@ -188,7 +189,8 @@ async def test_a_merge_its_readers_may_not_know_joins_no_notes(home, told):
     assert versions == {"is": ["is", "was"] if told == ROOM else ["is"]} and whole
 
 
-async def test_an_entity_replaced_too_often_to_follow_is_told(home):
+async def test_an_entity_replaced_too_often_to_follow_is_told(home, monkeypatch):
+    follow_at_most(monkeypatch, 8)
     await home.entity("v-0", name="an oven")
     for turn in range(10):
         await home.entity(f"v-{turn + 1}", name="an oven", replaces=f"v-{turn}")
@@ -200,12 +202,14 @@ async def test_an_entity_replaced_too_often_to_follow_is_told(home):
 
 
 @pytest.mark.parametrize(("before", "whole"), [(8, True), (9, False)])
-async def test_as_many_versions_as_are_followed_are_all_of_them(home, before, whole):
+async def test_as_many_versions_as_are_followed_are_all_of_them(
+    home, before, whole, monkeypatch,
+):
+    follow_at_most(monkeypatch, 8)
     await home.entity("v-0")
     for turn in range(before):
         await home.entity(f"v-{turn + 1}", replaces=f"v-{turn}")
     async with _reading(home, GraphReadTime(NOW)) as read:
-        assert read._budget.revision_hops == 8
         versions, told_whole = await versions_of(read, (f"v-{before}",))
     assert len(versions[f"v-{before}"]) == 9 and told_whole is whole
 

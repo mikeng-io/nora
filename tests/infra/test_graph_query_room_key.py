@@ -102,7 +102,7 @@ async def test_unset_search_room_key_makes_both_seeds_unavailable(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     store = graph_query_engine(scenario.engine, access, lineage)
-    budget = GraphReadBudget(10, 10, 2, 10, 10, 10)
+    budget = GraphReadBudget(10, 10, 10, 10, 10)
     async with store.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         for result in (
             await read.lexical("Synthetic room key evidence"),
