@@ -312,8 +312,8 @@ closes an idle connection after 10 s. The Instagram bridge keeps one for
 ## Credentials given while she runs
 
 With `[custody]` the [API](../design/system/connections.md) takes the key of a model provider, of search or of maps,
-and Telegram's bot token, tries it and uses it without a restart. Without `[custody]` nothing changes: the host's files
-hold every credential. **A key the host holds always counts first**, so take it out there for a given one to be used.
+and the bot token of Telegram or Discord, tries it and uses it without a restart. Without `[custody]` nothing changes:
+the host's files hold every credential. **A key the host holds always counts first**, so take it out there for a given one to be used.
 Nora's own passwords and the other processes' keys stay at the host.
 
 **Where the host's values stand, and how a change is taken up:**
@@ -347,8 +347,15 @@ Nora's own passwords and the other processes' keys stay at the host.
    right on the database, and only the seal keeps it from reading a credential.
 4. **Take it up** as above, Nora and the door in one go.
 
-**Telegram's token** is asked for by its bridge, on Nora's private door. That bridge [runs with Compose alone so
-far](runbook.md#4b-2-telegram-telegram-bridge), not on a release host:
+**A bot's token** is asked for by its bridge, on Nora's private door. Which bridges ask depends on the Compose file:
+
+- **With the [public one](../../deploy/public/README.md)** both Telegram's and Discord's do, and `nora init` makes all of this
+  by itself.
+- **With the root `docker-compose.yml`** Telegram's alone does, from its overlay, and [not on a release
+  host](runbook.md#4b-2-telegram-telegram-bridge). Discord's takes `DISCORD_BOT_TOKEN` from the host there.
+- **With Discord voice** the token stays at the host under either, since the audio controller reads it there alone.
+
+By hand, for Telegram:
 
 1. Run `nora auth service`. Put the credential into `.env` as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and the recogniser
    as `NORA_SERVICE_TELEGRAM_BRIDGE`.
@@ -372,6 +379,9 @@ far](runbook.md#4b-2-telegram-telegram-bridge), not on a release host:
    docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --force-recreate nora telegram-bridge
    ```
 
+For Discord under the public file write `DISCORD` and `discord` for `TELEGRAM` and `telegram` throughout, and recreate with
+`docker compose up -d --force-recreate nora discord-bridge` in its folder.
+
 Without `private_host` the bridge cannot reach Nora. It then waits, looks healthy, and warns in its log that Nora does not
 say how the connection stands. **`private_host` opens the door for more than the bridge:** every container on a network of
 `nora`'s can then reach port 9110, which are those of the networks `nora`, `embedder`, `face-recogniser` and
@@ -380,11 +390,11 @@ registered service's credential ([exposure](exposure.md)).
 
 **The way back.** What was given stays sealed in the database and is not copied to the host.
 
-1. Put each key back where the host's values stand, and Telegram's token into `.env`.
-2. Take `[custody]` and all of `[api.services.telegram-bridge]` out of `config.toml`, and `private_host` too unless the
-   wake gate or the call host needs it. Do this before going back to an earlier release: it refuses the first two and does
-   not start.
-3. Take it up as above, and with Telegram by the command that recreates both. The bridge goes on with the given token
+1. Put each key back where the host's values stand, and a bot's token into `.env`.
+2. Take `[custody]` and all of `[api.services.telegram-bridge]` and `[api.services.discord-bridge]` out of `config.toml`,
+   and `private_host` too unless a bridge, the wake gate or the call host needs it. Do this before going back to an earlier
+   release: one that does not know them refuses them and does not start.
+3. Take it up as above, and with a bot by the command that recreates both. The bridge goes on with the given token
    until it is recreated.
 
 With `[custody]` still on, a token that is back in `.env` is the one the bridge uses. Nora then takes no other for it,

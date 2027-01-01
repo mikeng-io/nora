@@ -4,11 +4,17 @@ One [Compose file](compose.yaml) that runs Nora from her published images, with 
 the extras that you choose. For a host that Komodo deploys to, this is the wrong page: see
 [deployment](../README.md).
 
+**[`nora init`](../../docs/operations/install.md#with-the-nora-command) does the setting up for you**: it brings this very
+file, makes every password and key, and switches on both halves of what you choose. This page is the way by hand, and the
+reference for both. Most of the images [are not public yet](../../docs/operations/install.md#what-is-still-missing): without
+access to them, Compose ends while it pulls.
+
 You need:
 
 - **Docker Engine 24 and Compose 2.23.1**, or later. The `firecrawl` profile alone needs Engine 28.
-- **A model** behind an OpenAI-compatible address, and its key.
-- **An account for each platform** you want her on.
+- **A model** behind an OpenAI-compatible address, and its key. A second one checks what she learns.
+  [Which there can be](../../docs/operations/install.md#the-models).
+- **An account for each platform** you want her on. None is needed.
 
 ## What you can choose
 
@@ -54,22 +60,22 @@ Besides `enabled = true`, these need an address in `config.toml`:
 2. **Fill in the first part of `.env`**: the profiles, a release in `NORA_TAG`, your time zone in `TZ`, the
    generated values and your model's key. While a needed value is empty, Compose names it and starts nothing.
 
-3. **Change these in `config.toml`.** The example is for another layout:
+3. **Change these in `config.toml`:**
 
    ```toml
-   [store]
-   data_dir = "/app/data"            # the volume; anything else is lost with the container
-
    [llm]
    base_url = "https://…/v1"         # `localhost` would be the container: for a model on this
    model = "…"                       # computer write http://host.docker.internal:<port>/v1
 
+   [judge]
+   model = "…"                       # another model at the same address, which checks what she learns
+
    [api]
    private_host = "0.0.0.0"          # so that the bridges reach her; the port is not published
-
-   [platforms.signal]
-   enabled = false                   # it is on in the example
    ```
+
+   Every platform is off in the example. Leave `[store] data_dir` as it is there: that is the volume, and anything else is
+   lost with the container.
 
    Then say who is who in `identity.toml`, and who may talk to her where in `policy.toml`. Whatever is not
    allowed there she does not answer.
@@ -84,7 +90,8 @@ Besides `enabled = true`, these need an address in `config.toml`:
      ```
 
    - Give it what the platform knows her by, as [that platform's page](../../docs/operations/platforms.md)
-     says. The commands there are for a release host; the settings are the same.
+     says. The commands there are for a release host; the settings are the same. With the web app, a bot's token and
+     WhatsApp's code [can wait until she runs](#accounts-given-in-the-web-app).
 
 5. **Start it, and look:**
 
@@ -97,7 +104,8 @@ Besides `enabled = true`, these need an address in `config.toml`:
 
 ### WhatsApp and Signal
 
-**WhatsApp** is linked by a QR code, once. It is as good as a password, so this keeps it out of Docker's logs:
+**WhatsApp** is linked by a QR code, once. With the web app, scan it under Connections in the control panel. Without it,
+do it here. The code is as good as a password, so this keeps it out of Docker's logs:
 
 ```bash
 docker compose stop whatsapp-bridge
@@ -111,7 +119,8 @@ tested way here to register or link one.
 
 ### The web app
 
-It is more work than the rest, since people sign in to it:
+It is more work than the rest, since people sign in to it. To try it at `http://localhost:3401`, let `nora init` set it
+up: that address also needs a `compose.override.yaml`, which it writes. By hand, for an https address:
 
 1. Set `NORA_PORTAL_HOST` and the `ORY_` values in `.env`. Passkeys belong to that host, so choose it for good.
 2. Start once with the `portal` profile, so that Nora makes her tables, and run `docker compose up -d` once more,
@@ -133,9 +142,49 @@ It is more work than the rest, since people sign in to it:
    hydra_admin_url = "http://hydra:4445"
    ```
 
-   With `managed`, people and rights come from her database and no longer from `identity.toml` and `policy.toml`.
-   Bring them over and make the first admin [as described here](../../docs/engineering/managed-identity-handoff.md).
-4. Send that host, over https, to `127.0.0.1:3401` with a tunnel or a proxy of yours.
+   With `managed`, people and rights come from her database and no longer from `identity.toml` and `policy.toml`. Where
+   those two have people already, [bring them over](../../docs/engineering/managed-identity-handoff.md).
+4. Run `docker compose up -d --force-recreate nora public-door`, and send that host, over https, to `127.0.0.1:3401` with
+   a tunnel or a proxy of yours.
+5. Print the link for the first person, who then looks after her. It works once, so give it to nobody:
+
+   ```bash
+   docker compose exec nora uv run --no-sync python -m nora setup
+   ```
+
+### Accounts given in the web app
+
+WhatsApp's code needs the web app and nothing more. The token of a Discord or Telegram bot, and the key of a model's
+provider, can be pasted under Connections once she has a place to seal them:
+
+1. Make the master key, and put `[custody]` into `config.toml` as the example has it, with the `public_key` this prints:
+
+   ```bash
+   docker compose run --rm --no-deps nora auth master-key /app/state/master-key
+   ```
+
+   **Keep a copy of that file** apart from the backups: `docker compose cp nora:/app/state/master-key <a safe place>`.
+2. For each bot run `nora auth service` once more, as above. This fourth pair is not in `.env.example`. For Telegram write
+   `TELEGRAM` and `telegram` in place of Discord's:
+
+   ```bash
+   DISCORD_BRIDGE_CONNECTION_URL=http://nora:9110
+   DISCORD_BRIDGE_CONNECTION_CREDENTIAL=…   # the credential
+   NORA_SERVICE_DISCORD_BRIDGE=…            # its recogniser
+   ```
+
+   ```toml
+   [api.services.discord-bridge]
+   contracts = ["system"]
+   collections = ["system.own-credentials"]
+   connection = "discord"
+   recogniser_env = "NORA_SERVICE_DISCORD_BRIDGE"
+   ```
+
+3. Leave the bot's token in `.env` empty, since one that stands there counts first. With `voice`, Discord's has to stand
+   there all the same. Then run `docker compose up -d --force-recreate`.
+
+[Credentials given while she runs](../../docs/operations/configuration.md#credentials-given-while-she-runs) has the rest.
 
 ## Which computers
 
@@ -155,6 +204,7 @@ Desktop runs those on an Apple computer by emulation, slowly; an arm64 Linux ser
   (umask 077; mkdir -p ~/nora-backups; docker compose exec -T db pg_dumpall -U nora > ~/nora-backups/nora.sql)
   ```
 
+- **To bring a saved database back,** see [Keep a copy](../../docs/operations/install.md#keep-a-copy).
 - **After a change to a settings file,** `docker compose restart nora`, and `bridge-projection` as well where you run
   one.
 - **To drop a profile,** stop its services by name first: `docker compose --profile <name> stop <service>`.

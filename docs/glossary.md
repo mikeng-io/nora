@@ -102,6 +102,7 @@
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | conclusion | what Nora takes to be behind things that belong together, held as a guess until events settle it |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| connecting a client | installing nora-cli, signing it in to a Nora, and configuring an MCP client to run `nora mcp` |  | [operations/mcp-and-cli.md](operations/mcp-and-cli.md) |
 | connection | one outside service an instance uses under one account: a chat platform, or a provider of models, search, maps or positions |  | [design/system/connections.md](design/system/connections.md) |
 | consent to recognition | a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no |  | [design/media/consent.md](design/media/consent.md) |
 | consolidation | the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
@@ -212,7 +213,6 @@
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
 | installation | what runs on one host: one instance, or several side by side |  | [design/system/README.md](design/system/README.md) |
-| installation readiness | what paths exist to run Nora today and the exact gaps that block a stranger's clean-host first install |  | [operations/install.md](operations/install.md) |
 | instance | one agent, whole: a name, a character, accounts, people, groups, settings and memory, with processes and a database that no other agent uses |  | [design/system/README.md](design/system/README.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -390,6 +390,7 @@
 | scroll is the timeline | each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |
 | seed | counterfactual initial state written only through production store writers |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| self-hosted installation | the two ways to run Nora's published images on a computer of one's own, what each needs, and what is still missing before everybody can |  | [operations/install.md](operations/install.md) |
 | semantic clock | the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
 | service | a process of Nora's own that calls her API under a credential of its own, registered by the instance and never an identity |  | [design/api/callers.md](design/api/callers.md) |

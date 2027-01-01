@@ -137,40 +137,55 @@ Nora is an experimental personal project, developed in the open as a study of
 assistants that live with people over time. It is not a product. Interfaces and
 deployment requirements change between releases.
 
-The repository is ahead of what an installation runs:
-
-- **There is no supported first install yet.** The
-  [deployment guide](deploy/README.md) describes running an existing
-  installation. Today Signal must be set up even if you want another platform,
-  and Compose asks for settings of platforms you do not use.
-- **The web app** in `portal/` runs only where `[api.public]` is switched on, with
-  Ory beside it; [its guide](deploy/portal/README.md) says how.
-- **Telegram** runs from a Compose overlay and is not part of a release.
-- **Managed sign-in and access** (Ory) is optional; the default keeps people
-  and rooms in files.
-- **AWS** is a [proposed](docs/adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
-  second way to run her, not a working one.
+- **Installing her is ready, but not public yet.** The `nora` command and the
+  Compose file below are in this repository and built with every release. Most of
+  the images still need access to the registry, and `nora-cli` is not on PyPI or
+  Homebrew. Nobody has walked the whole path on a clean machine yet.
+  [What is still missing](docs/operations/install.md#what-is-still-missing) is
+  tracked in [one issue](https://github.com/mikeng-io/nora/issues/368).
+- **Signal** has no tested way to register or link a first account.
+- **Telegram** runs from the public Compose file, and not yet on a host that
+  takes its releases from Komodo.
+- **AWS** is an experimental second way to run her, with
+  [its own guide](deploy/aws/README.md).
 
 ## Run your own
 
-Expect to bring a Linux host with Docker Compose, a model endpoint that speaks
-the OpenAI-compatible interface or Amazon Bedrock, and messaging accounts for
-her. PostgreSQL comes with Compose; one of your own must be version 18 or newer.
-Read the
-[deployment guide](deploy/README.md) first, then fill in your own copies of:
+You need macOS or Linux with Docker Engine 24 or later, a model, and a second
+model that checks what she learns. PostgreSQL comes with her.
 
-| example | says |
-|---|---|
-| [config.example.toml](config.example.toml) | services, models and optional features |
-| [identity.example.toml](identity.example.toml) | which accounts belong to which people |
-| [policy.example.toml](policy.example.toml) | which rooms she may join, their circles and what each may do |
-| [secret.example.toml](secret.example.toml) | credential values |
+**With the `nora` command** (recommended), once `nora-cli` is published:
 
-The real `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env`
-stay out of version control. A credential such as `OMNIROUTE_API_KEY` lives in
-`secret.toml` or the environment, never in a file you share; the
-[configuration guide](docs/operations/configuration.md) owns their precedence.
-The [runbook](docs/operations/runbook.md) covers health checks and rollback.
+```bash
+brew install mikeng-io/tap/nora   # or: pipx install nora-cli, or: uv tool install nora-cli
+nora init                         # choose platforms, the web app and extras
+nora up                           # start her, and wait until she answers
+nora doctor                       # see what is wrong, if anything is
+```
+
+Without installing it: `uvx --from nora-cli nora init`. From a checkout, today:
+`uv tool install ./packages/nora-cli`.
+
+**With Docker Compose alone**: [deploy/public](deploy/public/README.md) has the
+Compose file and each step. Both ways run the same images, so both wait for them
+to be public.
+
+- **Platforms:** any of Discord, Telegram, WhatsApp, Signal and Instagram, or
+  none of them and the web app alone.
+- **Models:** `openai`, `openrouter`, `gemini` and `anthropic` are known by name.
+  Amazon Bedrock and any OpenAI-compatible address work too, such as Ollama or
+  vLLM on your own computer.
+- **Other tools:** `nora mcp` lets Claude, Cursor, Codex and other MCP clients
+  read what you allow them. [The command line and MCP](docs/operations/mcp-and-cli.md)
+  says how.
+
+[Install Nora](docs/operations/install.md) has the whole of it: accounts, models,
+localhost or a server, backups and extras. The
+[configuration guide](docs/operations/configuration.md) owns every setting, and
+the [runbook](docs/operations/runbook.md) covers health checks and rollback. Your
+`config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env` stay out
+of version control; each has an example, such as
+[config.example.toml](config.example.toml).
 
 **Her personality** is plain text in `nora/doctrine/`, including
 `rooms/voice.md` for how she talks aloud. With `doctrine.reload = "mtime"` and
