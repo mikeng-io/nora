@@ -29,7 +29,10 @@ from nora.memory.domain.delivery_identity import (
 from nora.memory.domain.query_engine import REVISIONS_FOLLOWED, GraphReadBudget, GraphReadTime
 from nora.memory.domain.time_trigger import decode_time_trigger
 
-_OWED_BUDGET = GraphReadBudget(*(REVISIONS_FOLLOWED,) * 4, seconds=5.0)
+# The links of a whole way are asked for at once: of the row and of all it is followed back to.
+_OWED_BUDGET = GraphReadBudget(
+    anchors=REVISIONS_FOLLOWED + 1, candidates=64, edges=REVISIONS_FOLLOWED + 1, rows=64,
+    seconds=5.0)
 
 
 class DeliveryReadError(Exception):
@@ -170,7 +173,7 @@ class SqlDeliveryHistory:
         async with open_mechanical_graph(
             self._engine, unit, GraphReadTime(now), _OWED_BUDGET,
         ) as graph:
-            while head is not None and len(own) < REVISIONS_FOLLOWED:
+            while head is not None and len(own) <= REVISIONS_FOLLOWED:
                 own.append(head)
                 read = await graph.open_rows((head,))
                 if not read.whole or not read.values:

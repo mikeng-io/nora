@@ -15,15 +15,25 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_RESTORE_REVOCATION,
 )
+from nora.memory.adapters.delivery_arbitration import DeliveryReadError, SqlDeliveryHistory
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_entities import versions_of
 from nora.memory.adapters.query_engine_refusals import latest_revisions
-from nora.memory.domain.query_engine import REVISIONS_UNREAD, GraphReadBudget, GraphReadTime
+from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.app.member_reads import Walk
+from nora.memory.app.thread_shape import chains_of
+from nora.memory.domain.query_engine import (
+    REVISIONS_FOLLOWED,
+    REVISIONS_UNREAD,
+    GraphReadBudget,
+    GraphReadTime,
+)
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.revision_bound import follow_at_most
-from tests.infra.test_retrieval_scope import AT, DM, READ, SPOKEN, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, DM, READ, ROOM, SPOKEN, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
 
 NOW = AT + timedelta(days=1)
 BUDGET = GraphReadBudget(200, 200, 400, 200, 30)
@@ -142,3 +152,29 @@ async def test_versions_that_go_round_cost_only_themselves(scenario):
     async with _reading(scenario) as read:
         versions, whole = await versions_of(read, ("one",))
     assert versions == {"one": ["one", "other"]} and whole
+
+
+@pytest.mark.parametrize("changed", [REVISIONS_FOLLOWED, REVISIONS_FOLLOWED + 1])
+async def test_all_who_follow_a_row_stop_at_the_same_number_of_changes(scenario, changed):
+    for n in range(changed + 1):
+        before = {"replaces": f"plan-{n - 1}"} if n else {}
+        await intention(
+            scenario, f"plan-{n}", exposure="external", occasion="wake",
+            origin_room=f"signal:{ROOM}", state="open" if n == changed else "superseded", **before)
+        await scenario.entity(f"thing-{n}", **({"replaces": f"thing-{n - 1}"} if n else {}))
+    told, last = {}, f"plan-{changed}"
+    async with _reading(scenario) as read:
+        told["on"] = (await read.resolve_rows(("plan-0",))).whole
+        try:
+            told["judged"] = await latest_revisions(read, ("plan-0",)) == {"plan-0": last}
+        except GraphReadError:
+            told["judged"] = False
+        told["notes"] = (await versions_of(read, (f"thing-{changed}",)))[1]
+        walk = Walk()
+        await chains_of(read, walk, (await read.open_rows((last,))).values)
+        told["thread"] = walk.complete
+    try:
+        told["owed"] = not await SqlDeliveryHistory(scenario.engine).owes_words(UNIT, last, NOW)
+    except DeliveryReadError:
+        told["owed"] = False
+    assert told == dict.fromkeys(told, changed == REVISIONS_FOLLOWED)

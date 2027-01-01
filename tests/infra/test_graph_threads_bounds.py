@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.domain.api import NamedRoom, ReadOutcome
@@ -210,6 +211,21 @@ async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario, m
     reads = _reads(_Graph(scenario))
     result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))
     assert result.outcome is ReadOutcome.OK and not result.complete
+
+
+@pytest.mark.parametrize("room", [ROOM, DM_B])
+async def test_a_version_before_all_that_are_followed_is_told_only_to_who_may_see_it(
+    world, scenario, monkeypatch, room,
+):
+    follow_at_most(monkeypatch, 2)
+    for turn in range(4):
+        await intention(
+            scenario, f"plan-{turn}", origin_room=said_in(DM_B if turn == 0 else ROOM)
+            if room == DM_B else GROUP_KEY, exposure="external", owed_to=A, identities=[A],
+            **({"replaces": f"plan-{turn - 1}"} if turn else {}),
+            state="open" if turn == 3 else "superseded")
+    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, "plan-3"))
+    assert result.outcome is ReadOutcome.OK and result.complete is (room == DM_B)
 
 
 async def test_a_step_on_the_first_version_of_a_plan_is_in_its_thread_however_often_it_changed(

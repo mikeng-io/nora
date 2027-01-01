@@ -184,10 +184,14 @@ async def chains_of(
     # own edges, so the walk reaches back over every revision the viewer may see.
     chains = {anchor.graph_id: [anchor.graph_id] for anchor in anchors}
     frontier = {anchor.replaces: anchor.graph_id for anchor in anchors if anchor.replaces}
-    for _ in range(REVISIONS_FOLLOWED):
+    for hop in range(REVISIONS_FOLLOWED + 1):
         if not frontier:
             break
         opened = walk.take(await read.open_rows(tuple(frontier), projection="structure"))
+        if hop == REVISIONS_FOLLOWED:
+            # Only one the viewer may see is missing; of any other nothing is told.
+            walk.complete = walk.complete and not opened
+            break
         following = {}
         for row in opened:
             anchor = frontier[row.graph_id]
@@ -195,6 +199,4 @@ async def chains_of(
             if row.replaces:
                 following[row.replaces] = anchor
         frontier = following
-    else:
-        walk.complete = walk.complete and not frontier
     return {key: tuple(chain) for key, chain in chains.items()}
