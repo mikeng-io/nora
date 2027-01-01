@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.141](https://github.com/mikeng-io/nora/compare/v8.0.140...v8.0.141) (2027-01-01)
+
+
+### Features
+
+* **api:** query what Nora holds by words or from a row, and follow its links ([6e662e8](https://github.com/mikeng-io/nora/commit/6e662e8549f5d034b46a99db3b98a7b5c5957f23))
+
+
+### Bug Fixes
+
+* **api:** count only what is given in a holdings query, and ask no embedder ([3e939a7](https://github.com/mikeng-io/nora/commit/3e939a70742e031fc7e1149c97ba7d0a69223225))
+* **api:** find holdings only by what is shown, and let no start hide another's links ([dd704c6](https://github.com/mikeng-io/nora/commit/dd704c6d3762052a863a07bad13688bf2b9b417e))
+* **api:** look at the doctrine once per holdings query, and bound no lines by what is hidden ([aa5ecd9](https://github.com/mikeng-io/nora/commit/aa5ecd94d94d790b0a2cf662d33e77da073a7fc7))
+* **api:** name the lines a holdings answer lacks, and admit their ends in steps ([d9dc64f](https://github.com/mikeng-io/nora/commit/d9dc64f6cf57032f558a43393c05c45f10b712c1))
+
 ## [8.0.140](https://github.com/mikeng-io/nora/compare/v8.0.139...v8.0.140) (2027-01-01)
 
 
