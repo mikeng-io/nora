@@ -87,6 +87,7 @@ _DENIED_REPLIES = {
 _UNAVAILABLE_REPLIES = {
     "topology-unavailable": "I can't read the room topology — try again",
     "bindings-unavailable": "I couldn't reach the identity store — try again",
+    "own-account-unknown": "I can't tell right now whether that account is mine — try again",
     "authority-unavailable": "I couldn't check your authority just now — try again",
     "authentication-unavailable": "I couldn't verify your account just now — try again",
     "store-failure": "I couldn't confirm what applied — ask the operator to check before retrying",
@@ -421,14 +422,20 @@ class RoomManagement:
             return ()
         return read.members if read.available else ()
 
-    def _is_own(
+    def _own_refusal(
         self, platform: str, account: frozenset[Identifier],
         members: tuple[frozenset[str], ...],
-    ) -> bool:
-        """Whether `account` is Nora's, also by a form of hers that only the member list tells."""
+    ) -> Outcome | None:
+        """Why `account` may be Nora's, by any form that her platform or the member list tells."""
         own = self._own_ids(platform)
-        own = own.union(*(member for member in members if member & own))
-        return any(i.value in own for i in account)
+        hers = [member for member in members if member & own]
+        if any(i.value in own.union(*hers) for i in account):
+            return denied("no-such-account")
+        # A Signal account has two uuids, so another uuid than hers does not say it is another's.
+        kinds = {i.kind for i in _typed_forms(platform, own)} - {"uuid"}
+        if not own or not (hers or any(i.kind in kinds for i in account)):
+            return unavailable("own-account-unknown")
+        return None
 
     @staticmethod
     def _account_forms(
@@ -485,8 +492,9 @@ class RoomManagement:
                 "please"
             )
         identifiers = forms[0]
-        if self._is_own(message.platform, identifiers, members):
-            return denied("no-such-account")
+        refusal = self._own_refusal(message.platform, identifiers, members)
+        if refusal is not None:
+            return refusal
         try:
             bound = False
             for ident in identifiers:

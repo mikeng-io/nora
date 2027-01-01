@@ -712,3 +712,8 @@ def asks_clearance(at: Any, lineage: Any) -> BeforeSending:
     return BeforeSending(at.access, lineage, lambda platform, chat: Room(
         platform=platform, conversation_id=chat, access=at.access,
         roster_source=at.rosters.get(platform)))
+
+
+def noras_ids(platform: str) -> frozenset[str]:
+    """Nora's own account, a number nobody else in a test has, for what must tell her apart."""
+    return frozenset({"+85290000199"})

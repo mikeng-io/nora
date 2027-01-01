@@ -14,17 +14,34 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
 
-from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+)
 from nora.domain.identity import BoundAccount, Identifier
-from nora.domain.managed import ManagedMembership, OutcomeStatus, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedMembership,
+    OutcomeStatus,
+    PersonLifecycle,
+    room_scope_id,
+)
 from nora.domain.management import Scope
 from nora.people import Clarify, RoomManagement, RoomRequest
 from nora.testing.managed import FakeBindingStore
 from nora.testing.records import FakeRosterSource
+from tests.fakes import noras_ids
 from tests.unit.test_room_management import (
     ALICE_ID,
     ALICE_PERSON,
@@ -104,7 +121,7 @@ async def test_an_unauthorized_sender_gets_one_refusal_and_no_target_read():
     # authorization is an oracle for every one of these states.
     await _person(bindings, registry, OP_PERSON, OP_ID)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     cases = (
         (_message("!!!member add", mentions=frozenset({TARGET_ID})),
          RoomRequest(kind="add")),
@@ -154,7 +171,7 @@ async def test_an_unverifiable_identity_gets_one_refusal_and_no_target_read():
     bindings, statements, _, registry, services = _services(probing)
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     # The scoped grant stands — only the identity fails to authenticate.
     await bindings.set_lifecycle(person_id=OP_PERSON, lifecycle=PersonLifecycle.SUSPENDED)
     cases = (
@@ -201,7 +218,7 @@ async def test_a_mixed_known_and_unknown_mention_clarifies_with_no_mutation():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     # An unknown mention cannot be skipped so the known one mutates anyway.
     result = await management.invoke(
         _message(
@@ -228,7 +245,7 @@ async def test_a_mixed_known_and_unknown_mention_clarifies_with_no_mutation():
 async def test_a_register_mention_that_wont_type_clarifies_instead_of_skipping():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     result = await management.invoke(
         _message(
             "!!!member register",
@@ -259,7 +276,7 @@ async def test_an_explicit_account_and_mentions_resolve_as_one_set():
     unknown mention beside a valid explicit account still asks."""
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
 
     # Explicit account + a DIFFERENT mention: two named accounts, no pick.
     result = await management.invoke(
@@ -333,7 +350,7 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
         ),
         operation_id="seed-alice-1",
     )
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
 
     # Explicit account + a mention naming ANOTHER person: clarify, never pick.
     result = await management.invoke(
@@ -398,7 +415,7 @@ async def test_a_target_binding_moved_while_waiting_for_the_gate_refuses():
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     held.hold = True
     task = asyncio.create_task(
         management.invoke(
@@ -434,7 +451,7 @@ async def test_a_target_identity_changed_while_waiting_for_the_gate_refuses():
     bindings, statements, _, registry, services = _services(held)
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     held.hold = True
     task = asyncio.create_task(
         management.invoke(
@@ -493,3 +510,53 @@ async def test_noras_own_account_is_never_registered_from_a_chat(form: str, ment
     assert "my own account" in management.render(refused)
     assert await bindings.resolve("signal", form) is None
     assert (await register(TARGET_ID, "m-other")).status is OutcomeStatus.COMPLETE
+
+
+@pytest.mark.parametrize(("own", "room", "account"), [
+    # Her account is not known at all.
+    ((), ((NORA_PHONE, NORA_UUID), (TARGET_ID,)), TARGET_ID),
+    # Her number alone is known, and no list tells which uuid is hers.
+    ((NORA_PHONE,), None, NORA_UUID),
+    # Nor does another uuid of hers say that this one is somebody else's.
+    ((NORA_PHONE, str(UUID(int=8))), None, NORA_UUID),
+    # A list that does not show her does not tell it either.
+    ((NORA_PHONE,), ((NORA_UUID,), (TARGET_ID,)), NORA_UUID),
+])
+async def test_nobody_is_registered_while_the_account_may_be_noras_own(
+    own: tuple[str, ...], room: tuple[tuple[str, ...], ...] | None, account: str,
+):
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
+    groups = {} if room is None else {CONV: tuple(map(frozenset, room))}
+    management = RoomManagement(
+        services, own_ids=lambda _platform: frozenset(own),
+        rosters={"signal": FakeRosterSource(groups=groups)})
+    said = await management.invoke(
+        _message("!!!member register", mentions=frozenset({account})),
+        RoomRequest(kind="register"))
+    assert (said.status, said.detail) == (OutcomeStatus.UNAVAILABLE, "own-account-unknown")
+    assert "try again" in management.render(said)
+    assert await bindings.resolve("signal", account) is None
+
+
+async def test_on_telegram_an_account_is_registered_without_any_member_list():
+    bindings, statements, topology, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
+    room = ResourceAddress(ResourceKind.GROUP_ROOM, room_scope_id("telegram", CONV))
+    topology.rooms[room.key] = topology.rooms[ROOM.id]
+    await _operator(bindings, statements, registry, services, resource=room)
+    operator = await bindings.person(OP_PERSON)
+    assert operator is not None
+    await bindings.register(person=operator, account=ManagedAccount(
+        account_id="acct-op-telegram", person_id=OP_PERSON, platform="telegram",
+        state=AccountState.BOUND,
+        identifiers=frozenset({Identifier("telegram", "user_id", "700")})))
+    management = RoomManagement(
+        services, own_ids=lambda _platform: frozenset({"900"}),
+        rosters={"telegram": FakeRosterSource(platform="telegram", fail=True)})
+    for account, status in (("900", OutcomeStatus.DENIED), ("800", OutcomeStatus.COMPLETE)):
+        said = await management.invoke(
+            replace(_message("!!!member register", sender="700", message_id=account,
+                             mentions=frozenset({account})), platform="telegram"),
+            RoomRequest(kind="register"))
+        assert said.status is status

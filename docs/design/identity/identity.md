@@ -186,5 +186,6 @@ questions about her accounts, never join sender matching or her own aliases, and
 missing handle is omitted rather than invented.
 
 A member list is recorded without her account, by any form it has there, and not at all
-while her account on that platform is unknown. So whoever is on a recorded list is somebody
-else, and her own account can never be registered as an identity, from a chat or elsewhere.
+while her account on that platform is unknown. So registering from a recorded list finds no
+such account for her. Registering from a chat refuses her account too, and waits while it
+cannot be told whether the named account is hers.

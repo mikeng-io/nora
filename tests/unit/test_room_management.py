@@ -51,6 +51,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import noras_ids
 
 WS_ID = "ws-main"
 UNIT_ID = "unit-a"
@@ -141,9 +142,7 @@ async def _person(
             account_id=f"acct-{person_id}",
             person_id=person_id,
             platform="signal",
-            identifiers=frozenset(
-                {Identifier(platform="signal", kind="phone", value=phone)}
-            ),
+            identifiers=frozenset({Identifier(platform="signal", kind="phone", value=phone)}),
             state=AccountState.BOUND,
         ),
         membership=(
@@ -254,7 +253,7 @@ def test_the_request_type_carries_no_actor_scope_or_credential_field():
 async def test_register_mentions_one_unbound_account_without_granting_access():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member register", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="register"),
@@ -294,7 +293,7 @@ async def test_same_phone_on_two_platforms_registers_independent_people():
             identifiers=frozenset({Identifier("whatsapp", "phone", OP_ID)}),
         ),
     )
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     people = []
     for platform in ("signal", "whatsapp"):
         outcome = await management.invoke(
@@ -315,7 +314,7 @@ async def test_add_and_remove_grant_and_revoke_room_speak_and_view():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     add = await management.invoke(
         _message("!!!member add", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="add"),
@@ -362,7 +361,7 @@ async def test_remove_reports_still_allowed_when_another_statement_grants_speak(
             operation_id="seed-unit-and-room",
         )
     ).status is OutcomeStatus.COMPLETE
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     remove = await management.invoke(
         _message("!!!member remove", mentions=frozenset({TARGET_ID}), message_id="m-rem"),
         RoomRequest(kind="remove"),
@@ -380,7 +379,7 @@ async def test_add_requires_manage_grants_not_manage_members():
         bindings, statements, registry, services, actions=(Action.MANAGE_MEMBERS,)
     )
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member add", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="add"),
@@ -394,7 +393,7 @@ async def test_a_redelivered_message_never_applies_twice():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     # Membership ops replay through the journal: the message key pins the
     # operation id, so a platform redelivery answers `replayed` and adds
     # nothing.
@@ -448,7 +447,7 @@ async def test_an_interrupted_register_redelivery_resumes_the_recorded_effect():
         registry=_EnsuresDown()
     )
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     message = _message(
         "!!!member register",
         mentions=frozenset({TARGET_ID}),
@@ -484,7 +483,7 @@ async def test_a_conflicting_redelivery_under_the_same_message_key_refuses():
     the same message_id is a conflict, never a second registration."""
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     first = await management.invoke(
         _message("!!!member register", mentions=frozenset({ALICE_ID}),
                  message_id="m-1"),
@@ -525,7 +524,7 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
         registry=_EnsuresDown()
     )
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     message = _message(
         "!!!member register",
         mentions=frozenset({TARGET_ID}),
@@ -563,7 +562,7 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
 
 async def test_an_unregistered_sender_cannot_invoke():
     _, _, _, _, services = _services()
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member add", sender="+85290000105"),
         RoomRequest(kind="add"),
@@ -579,7 +578,7 @@ async def test_a_member_without_the_permit_is_denied_not_guessed_at():
     # authority.
     await _person(bindings, registry, OP_PERSON, OP_ID)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member add", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="add"),
@@ -593,7 +592,7 @@ async def test_revocation_between_messages_refuses_at_commitment():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     assert (
         await management.invoke(
             _message("!!!member add", mentions=frozenset({TARGET_ID})),
@@ -627,7 +626,7 @@ async def test_a_suspended_sender_denies_at_the_gate():
         lifecycle=PersonLifecycle.SUSPENDED,
         revision=bindings.people[OP_PERSON].revision,
     )
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member register", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="register"),
@@ -638,7 +637,7 @@ async def test_a_suspended_sender_denies_at_the_gate():
 async def test_an_edited_or_touched_command_is_refused_before_any_effect():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     for message in (
         _message("!!!member add", edit_of=EditTarget(sent_ts=5)),
         _message(
@@ -660,7 +659,7 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
 
     added = await management.invoke(
         _message(
@@ -728,7 +727,7 @@ async def test_a_consequential_command_without_a_target_asks_instead_of_guessing
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
 
     added = await management.invoke(
         _message(
@@ -766,7 +765,7 @@ async def test_a_consequential_command_without_a_target_asks_instead_of_guessing
 async def test_a_room_the_topology_does_not_know_is_denied():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member add", conversation_id="conv-elsewhere"),
         RoomRequest(kind="add"),
@@ -780,7 +779,7 @@ async def test_an_ambiguous_mention_asks_instead_of_choosing():
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     result = await management.invoke(
         _message(
             "!!!member remove",
@@ -795,7 +794,7 @@ async def test_an_ambiguous_mention_asks_instead_of_choosing():
 async def test_an_unresolvable_reference_is_nothing_found_not_a_guess():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     result = await management.invoke(
         _message("!!!member add nobody-here"),
         RoomRequest(
@@ -829,7 +828,7 @@ async def test_a_room_member_can_be_named_for_membership():
             operation_id="seed-alice",
         )
     ).status is OutcomeStatus.COMPLETE
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member remove alice"),
         RoomRequest(kind="remove", reference="alice", reference_kind="name"),
@@ -841,7 +840,7 @@ async def test_a_room_member_can_be_named_for_membership():
 async def test_an_already_bound_account_cannot_register_again():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     outcome = await management.invoke(
         _message("!!!member register", mentions=frozenset({OP_ID})),
         RoomRequest(kind="register"),
@@ -865,7 +864,7 @@ class _LostCorrelationResponse(FakeBindingStore):
 async def test_a_lost_registration_response_does_not_claim_nothing_applied():
     bindings, statements, _, registry, services = _services(_LostCorrelationResponse())
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     result = await _tool(
         _tool_deps(management, _message(
             "please register", mentions=frozenset({TARGET_ID})
