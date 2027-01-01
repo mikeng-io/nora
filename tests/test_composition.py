@@ -381,6 +381,10 @@ async def test_the_agents_composed_rosters_record_what_they_see(cfg, tmp_path, m
     deps = await build_dependencies(on, boot_config=(boot, boot.read_bytes()))
     assert set(deps.engagement._rosters) >= {"signal", "whatsapp"}
     assert all(isinstance(r, RecordingRoster) for r in deps.engagement._rosters.values())
+    # Each leaves out Nora's own account, which a platform that did not answer has not told.
+    own = deps.registry.identity_for("signal").aliases
+    for reads in (*deps.engagement._rosters.values(), deps.engagement._room_commands):
+        assert own and (reads._own_ids("signal"), reads._own_ids("whatsapp")) == (own, frozenset())
     stubbed = await build_dependencies(on)
     assert set(stubbed.engagement._rosters) >= {"signal", "whatsapp"}
     assert not any(isinstance(r, RecordingRoster) for r in stubbed.engagement._rosters.values())

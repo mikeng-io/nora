@@ -12,6 +12,7 @@ from nora.people.adapters.tools import _make_member_update
 from nora.people.wire import file_services
 from nora.persons import load_persons
 from nora.policy import load_policy
+from tests.fakes import noras_ids
 from tests.unit.test_room_management import (
     ALICE_ID,
     ALICE_PERSON,
@@ -74,7 +75,7 @@ async def test_file_mode_never_writes_the_toml_files(tmp_path):
     identity, policy_path = _toml_pair(tmp_path)
     before = _seed_toml(tmp_path)
     services = file_services(load_persons(identity), load_policy(policy_path))
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
 
     for kind in ("register", "add", "remove"):
         outcome = await management.invoke(
@@ -109,7 +110,7 @@ async def test_file_mode_never_writes_the_toml_files(tmp_path):
 async def test_a_down_backend_is_unavailable_never_denied():
     bindings, statements, topology, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     message = _message(
         "!!!member register", mentions=frozenset({TARGET_ID})
     )
@@ -137,7 +138,7 @@ async def test_a_down_backend_is_unavailable_never_denied():
 async def test_the_tool_lands_the_same_effect_as_the_command():
     bindings, statements, _, registry, services = _services()
     await _operator(bindings, statements, registry, services)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     message = _message(
         "@nora please register the new person",
         mentions=frozenset({TARGET_ID}),
@@ -154,7 +155,7 @@ async def test_the_tool_maps_refusal_clarify_and_unavailable():
     await _person(bindings, registry, OP_PERSON, OP_ID)  # no permit
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     message = _message(
         "@nora add them", mentions=frozenset({TARGET_ID})
     )

@@ -32,6 +32,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import noras_ids
 from tests.unit.test_engagement_pipeline import (
     G1,
     ScriptedRunner,
@@ -64,7 +65,7 @@ def _room_management():
     services = ManagedServices(
         bindings, statements, grants, topology, registry, FakeLinkRequests()
     )
-    return RoomManagement(services), services
+    return RoomManagement(services, own_ids=noras_ids), services
 
 
 async def _room_operator(services: ManagedServices) -> None:

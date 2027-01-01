@@ -477,6 +477,11 @@ class AdapterRegistry:
     def identity_for(self, platform: str) -> PlatformIdentity:
         return self.identities[platform]
 
+    def own_ids(self, platform: str) -> frozenset[str]:
+        """Every id Nora's own account has on `platform`; empty while it is not known."""
+        identity = self.identities.get(platform)
+        return identity.aliases if identity is not None else frozenset()
+
     def _union_aliases(self) -> frozenset[str]:
         if not self.identities:
             return frozenset()

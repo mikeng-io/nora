@@ -39,6 +39,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import noras_ids
 
 pytestmark = pytest.mark.integration
 
@@ -463,7 +464,7 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
     services = ManagedServices(
         bindings, statements, grants, topology, registry, FakeLinkRequests()
     )
-    management = RoomManagement(services)
+    management = RoomManagement(services, own_ids=noras_ids)
     await bindings.register(
         person=ManagedPerson(
             person_id="person_op", lifecycle=PersonLifecycle.ACTIVE),

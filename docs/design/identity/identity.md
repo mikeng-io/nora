@@ -184,3 +184,8 @@ adapter identity, not a copy kept in prose. A degraded discovery is counted, nev
 silently reduced to one account. Her public handles are display text: they answer
 questions about her accounts, never join sender matching or her own aliases, and a
 missing handle is omitted rather than invented.
+
+A member list is recorded without her account, by any form it has there, and not at all
+while her account on that platform is unknown. So registering from a recorded list finds no
+such account for her. Registering from a chat refuses her account too, and waits while it
+cannot be told whether the named account is hers.

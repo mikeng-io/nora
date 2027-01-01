@@ -344,7 +344,8 @@ def policies(
 
         names = SqlRoomNames(engine)
         rosters = {name: NamingRoster(source, store=names) for name, source in rosters.items()}
-        rosters = record_rosters(rosters, store=SqlRoomRosterStore(engine), metrics=metrics)
+        rosters = record_rosters(
+            rosters, store=SqlRoomRosterStore(engine), metrics=metrics, own_ids=registry.own_ids)
     # Share current policy and adapters across presence, ingest, tag and fire paths.
     presence_reader = _presence_reader(cfg, allowlist, registry, rosters)
     return PoliciesWiring(policy=policy, presence_reader=presence_reader, rosters=rosters)

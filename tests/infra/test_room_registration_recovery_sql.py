@@ -31,6 +31,7 @@ from nora.testing.managed import (
     FakeIdentityRegistry,
     FakeTopologySource,
 )
+from tests.fakes import noras_ids
 
 WS_ID = "generated-ws"
 UNIT_ID = "generated-unit"
@@ -121,7 +122,7 @@ def services(engine, registry, bindings=None):
             units={UNIT_ID},
         ),
         registry, SqlLinkRequests(engine))
-    return graph, RoomManagement(graph)
+    return graph, RoomManagement(graph, own_ids=noras_ids)
 
 
 async def seed_operator(bindings, graph, registry):
