@@ -10,7 +10,13 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import DISPUTE, MEDIA_ITEM, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    DISPUTE,
+    EDGE,
+    GRAPH_EXCHANGE,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.graph_revocation_schema import GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
@@ -231,6 +237,23 @@ async def test_what_was_asked_to_be_forgotten_on_the_way_ends_it_though_the_mess
     await edge(scenario, f"{key}:was", one, "draws_on" if step == "another belief" else "cites")
     assert await _before(door, key) is not None
     await forget(scenario, one)
+    assert await _before(door, key) is None
+
+
+async def test_a_message_that_was_taken_out_of_a_talk_still_counts(door, scenario):
+    """The talk no longer names it, and only its retired line says that it was there."""
+    key = await _revised(scenario)
+    await scenario.exchange("talk", at=ago(hours=6), person=B, origin_room=said_in(ROOM))
+    await _cites(scenario, "talk", await _said(scenario, "other"))
+    await edge(scenario, f"{key}:was", "talk", "cites")
+    assert await _before(door, key) is not None
+    await _taken_back(scenario, "talk-message")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+            GRAPH_EXCHANGE.c.graph_id == "talk").values(members=["other"]))
+        left = await conn.execute(sa.update(EDGE).where(
+            EDGE.c.src_id == "talk", EDGE.c.dst_id == "talk-message").values(state="retired"))
+    assert left.rowcount == 1
     assert await _before(door, key) is None
 
 
