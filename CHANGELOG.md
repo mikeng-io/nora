@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.134](https://github.com/mikeng-io/nora/compare/v8.0.133...v8.0.134) (2027-01-01)
+
+
+### Maintenance
+
+* repair the install guide where a real run stopped ([0c684dd](https://github.com/mikeng-io/nora/commit/0c684dd46edd037ba7db928d198029622dd955db))
+* say how Signal is linked, and let her read a restored copy ([527c8e4](https://github.com/mikeng-io/nora/commit/527c8e40d0aacc2f84c15538f9a5df05f66fa7b9))
+* say how anybody installs Nora, and what is not public yet ([b5bdd24](https://github.com/mikeng-io/nora/commit/b5bdd24e55725b8ed2fe86eed0ccffc74fa7402c))
+
 ## [8.0.133](https://github.com/mikeng-io/nora/compare/v8.0.132...v8.0.133) (2027-01-01)
 
 
