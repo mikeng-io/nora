@@ -170,8 +170,12 @@ def _typed(contract: Contract, schema: Schema, name: str, text: str) -> Any:
 def _filters(engine: Engine, collection: str, given: Sequence[str]) -> dict[str, Any]:
     """The filters as the contract types them; one given several times is a list."""
     found = engine.collection(collection)
-    known, filters = {**found.query_fields, **found.parameters}, dict[str, Any]()
-    for name, text in _pairs(given):
+    pairs, filters = _pairs(given), dict[str, Any]()
+    # Each by the route that will take them all: a list and a query may type one name differently.
+    listed = {name for name, _ in pairs} <= found.parameters.keys()
+    known = {**found.query_fields, **found.parameters} if listed else {
+        **found.parameters, **found.query_fields}
+    for name, text in pairs:
         if name not in known:
             raise CallError("wrong_use", f"{collection!r} has no filter {name!r}; "
                                          f"it takes {', '.join(sorted(known)) or 'none'}")

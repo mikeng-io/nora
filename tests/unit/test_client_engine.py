@@ -16,7 +16,9 @@ import pytest
 
 from nora import __version__
 from nora.clients import CallError, Contract, Engine, run_do, run_get
+from nora.clients.commands import _filters
 from nora.clients.exits import operation_exit, read_exit
+from nora.clients.mcp_tools import tools_of
 from nora.clients.transport import MAX_ANSWER_BYTES, exchange, same_origin_url
 from nora.domain.api import OPERATION_OUTCOMES, READ_OUTCOMES
 from tests.unit.test_client_sign_in import answering
@@ -78,6 +80,25 @@ def test_a_collection_that_is_only_asked_by_a_query_is_found() -> None:
     found = contract.collections["own"]
     assert (found.collection, found.list_path, found.needed_query_fields) == (
         "owned", None, {"words"})
+
+
+def test_a_query_is_asked_where_a_list_takes_the_same_filters_and_means_another_thing() -> None:
+    """`ids` are words to read for a list of holdings, and rows to walk from for a query."""
+    document = json.loads((ROOT / "portal/contract/v1.json").read_text())
+    tool = tools_of(Contract(document, caller="mcp"))["query_holdings"]
+    asked = {"unit": "u", "ids": ["claim:a", "claim:b"]}
+    tool.check(asked)
+    found = {"outcome": "ok", "payload": {"items": []}}
+    with answering({"GET /v1/contract": (200, document),
+                    "POST /v1/graph/queries": (200, found)}) as (server, sent):
+        engine = Engine(base_url=server, token=TOKEN, caller="person")
+        assert tool.call(engine, asked).outcome == "ok"
+        # The command line names a row as text for a list, and one of several for a query.
+        given = ["unit=u", "ids=claim:a"]
+        assert _filters(engine, "holdings", given) == {"unit": "u", "ids": "claim:a"}
+        assert _filters(engine, "holdings", [*given, "words=dinner"]) == {
+            "unit": "u", "ids": ["claim:a"], "words": "dinner"}
+    assert sent == ["GET /v1/contract", "POST /v1/graph/queries"]
 
 
 @pytest.mark.parametrize("path", [

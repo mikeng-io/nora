@@ -91,6 +91,13 @@ class CoveredPagePayload(PagePayload[ItemT], Generic[ItemT]):
     covers: CoversPayload
 
 
+@open_to_mcp("limits")
+class FoundPagePayload(PagePayload[ItemT], Generic[ItemT]):
+    """What a query found, and where it stopped though there may be more."""
+
+    limits: list[str] = Field(description="The bounds it stopped at; empty when it met none.")
+
+
 @open_to_mcp("outcome", "payload", "when", "source_info", "scope", "trace")
 class ReadEnvelope(BaseModel, Generic[PayloadT]):
     """Six-part wire answer shared by every v1 read route."""
@@ -157,6 +164,9 @@ def serialize_list_read(
             page_model = CoveredPagePayload[item_type]  # type: ignore[valid-type]
             since, until = read.payload.covers
             extra = {"covers": CoversPayload(since=since, until=until)}
+        elif read.payload.limits is not None:
+            page_model = FoundPagePayload[item_type]  # type: ignore[valid-type]
+            extra = {"limits": list(read.payload.limits)}
         payload = _said(page_model(
             items=items,
             order=read.payload.order,

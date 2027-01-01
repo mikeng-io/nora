@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -212,6 +212,15 @@ class GraphEdge:
 
 
 @dataclass(frozen=True, slots=True)
+class GraphStep:
+    """One step of a walk: from the row `start` along `edge` to `row`."""
+
+    start: str
+    edge: GraphEdge
+    row: GraphRow
+
+
+@dataclass(frozen=True, slots=True)
 class MessageGraphKey:
     native_id: int
     graph_id: str
@@ -401,6 +410,21 @@ class MemberGraphRead(Protocol):
     async def standing(self, versions: tuple[str, ...]) -> GraphReadResult[str]: ...
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]: ...
+
+    @property
+    def left_out(self) -> str | None: ...
+
+    async def current_found(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]: ...
+
+    async def by_words(self, words: str, places: int) -> GraphReadResult[GraphRow]: ...
+
+    async def by_meaning(
+        self, words: str, meaning: list[float], places: int,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def around(
+        self, rows: tuple[str, ...], seen: Collection[str], places: int,
+    ) -> GraphReadResult[GraphStep]: ...
 
     async def opted_out(self) -> frozenset[str]: ...
 

@@ -435,10 +435,14 @@ def _graph_reads(
 ) -> Callable[..., Any]:
     """The graph as a viewer may read it; one person's reads take turns, unless told not to."""
     turns = memory.ReadTurns(max(1, cfg.api.public.pool_size // GRAPH_READS_SHARE))
+    index = cfg.memory.index
+    search = memory.query_search(
+        embed=index.embed, embedder_url=index.embedder_url, embedder_model=index.embedder_model,
+        search_titles=index.search_titles)
 
     def _graph(viewer: Any, *, waits: bool = True) -> Any:
         return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer,
-                                         turns=turns if waits else None)
+                                         turns=turns if waits else None, search=search)
 
     return _graph
 

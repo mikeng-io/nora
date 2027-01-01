@@ -32,6 +32,7 @@ from nora.memory.domain.query_engine import (
     ReadAuthority,
 )
 from nora.memory.domain.retrieval import (
+    QuerySearch,
     ReaderAuthority,
     ReadingRoom,
     RetrievalUnavailableError,
@@ -52,7 +53,9 @@ class SqlGraphQueryEngine:
         *,
         viewer_access: MemberAccess | None = None,
         turns: ReadTurns | None = None,
+        search: QuerySearch | None = None,
     ) -> None:
+        self._search = search or QuerySearch()
         self._engine = engine
         self._turns = turns
         self._access = RetrievalAccess(access, lineage)
@@ -128,6 +131,12 @@ class SqlGraphQueryEngine:
             cause = statement_failure("audience_snapshot", exc, started)
             raise RetrievalUnavailableError(cause) from exc
 
+    async def meaning(self, words: str) -> list[float] | None:
+        """The vector of `words`, none where nothing is found by meaning here. Asked before a read
+        is opened, which holds nothing of the database while it waits for another service."""
+        embedder = self._search.embedder
+        return None if embedder is None else await embedder.embed_query(words)
+
     @asynccontextmanager
     async def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
@@ -155,6 +164,7 @@ class SqlGraphQueryEngine:
             async with _read_snapshot(self._engine) as conn:
                 session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
+                    self._search,
                 )
                 try:
                     yield session

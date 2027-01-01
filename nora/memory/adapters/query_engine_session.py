@@ -134,6 +134,11 @@ class SqlGraphRead:
     def left_out(self) -> str | None:
         return LINKS_UNREAD if self._links_missed else None
 
+    @property
+    def search_scope(self) -> RetrievalScope | None:
+        """Whom a search is for: it looks only in what may be theirs."""
+        return self._audience.scope if self._audience is not None else None
+
     def shows_origin(self, origin: str | None) -> bool:
         """A row grounded in a private chat shows only in its holder's own ones."""
         if self._audience is None:

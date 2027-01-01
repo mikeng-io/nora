@@ -10,6 +10,7 @@ from typing import Literal, Protocol
 
 from nora.domain.clearance import Clearance
 from nora.domain.lineage import Lineage, LiveRoom, RenderRoom
+from nora.domain.memory_index import QueryEmbedder
 from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
@@ -72,6 +73,16 @@ class RetrievalScope:
     def search_rooms(self) -> frozenset[str] | None:
         """References of every room a search may look in; None looks in all."""
         return None if self.clearance is None else self.clearance.rooms | self.clearance.told
+
+
+@dataclass(frozen=True, slots=True)
+class QuerySearch:
+    """How this installation finds rows by words: what makes the vector of a question and which
+    model its index holds, both None where it has no index by meaning, and whether titles count."""
+
+    embedder: QueryEmbedder | None = None
+    model: str | None = None
+    titles: bool = False
 
 
 @dataclass(frozen=True, slots=True)

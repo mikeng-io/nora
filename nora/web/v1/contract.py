@@ -30,6 +30,7 @@ from .envelope import (
 )
 from .envelope import (
     CoveredPagePayload,
+    FoundPagePayload,
     PagePayload,
     ReadEnvelope,
 )
@@ -359,6 +360,13 @@ def _add_sub_collection_paths(
         }
 
 
+def _found_ref(schemas: dict[str, Any], route: CollectionRoute[Any]) -> dict[str, str] | None:
+    """The answer of a query that says more of an item than the list does."""
+    found_type: Any = route.found_type
+    return None if found_type is None else _register_envelope_schema(
+        schemas, f"{route.stable_name}.found", ReadEnvelope[FoundPagePayload[found_type]])
+
+
 def _what_is_asked(collections: Sequence[str], routes: Sequence[CollectionRoute[Any]]) -> str:
     """The summary of a contract's queries: by words, or by what else a body names."""
     by_words = all("words" in route.query_body_type.model_fields
@@ -487,7 +495,8 @@ def build_contract_document(
             _add_sub_collection_paths(paths, schemas, route, route.sub_collection)
 
         if route.query_handler is not None:
-            query_routes.setdefault(route.contract, []).append((route, list_ref))
+            query_routes.setdefault(route.contract, []).append(
+                (route, _found_ref(schemas, route) or list_ref))
 
     _add_contract_query_paths(paths, schemas, query_routes)
     add_operation_paths(paths, schemas, operations, names)

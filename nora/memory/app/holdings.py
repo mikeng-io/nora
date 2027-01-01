@@ -1,20 +1,21 @@
-"""Read use case for `GET /v1/graph/holdings`: what happened, what was counted, her claims and
-intentions, for one member. A list gives shapes and no words; words are read by id, and a direct
-room's stay in it. Every row and line is what the member authority admits (contracts.md
-«Reading»); access asked again before release, and a change makes the read unavailable. A row
-that only holds another is told as that one, and one that says nothing is not told.
-"""
+"""Read use case for `graph` `holdings`, for one member: what happened, what was counted, her claims
+and intentions. A list gives shapes; words are read by id or found by a query, and a direct room's
+stay in it. Every row and line is what the member authority admits (contracts.md «Reading»), asked
+again before release. A row that only holds another is told as that one, and one that says nothing
+is not told."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
-from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read
+from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read, ReadOutcome
 from nora.domain.identity import room_handle
+from nora.domain.lineage import Lineage
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
 from nora.domain.models import emoji_display
@@ -30,6 +31,7 @@ from nora.memory.app.api_reads import (
     in_turns,
     now_utc,
 )
+from nora.memory.app.holding_query import Reached, Way, find
 from nora.memory.app.member_reads import (
     NORA,
     ClaimNames,
@@ -45,14 +47,17 @@ from nora.memory.app.member_reads import (
     row_people,
 )
 from nora.memory.app.row_words import SOURCES_OF_WORDS, about_of, lead_ids, own_words, what_of
-from nora.memory.app.sent_things import Sent, carried_by, said_in, screened, sent_with
+from nora.memory.app.sent_things import Sent as SentThings
+from nora.memory.app.sent_things import carried_by, said_in, screened, sent_with
 from nora.memory.app.threads import thread_of
 from nora.memory.domain.holdings import (
     FORMS,
     LINES_PER_ROW,
+    MAX_FOUND,
     MAX_HOLDINGS_PAGE,
     HoldingCursor,
     HoldingState,
+    Sent,
     gave_way,
     says_what_it_was,
     sent_as,
@@ -69,6 +74,7 @@ from nora.memory.domain.query_engine import (
     MemberGraphRead as MemberRead,
 )
 from nora.memory.domain.threads import due_at, is_open_intention
+from nora.memory.domain.told_of import acquaintances_in
 
 log = logging.getLogger("nora.memory.holdings")
 
@@ -86,7 +92,13 @@ UNNAMED = "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
 
-HoldingKind = Literal["item", "aggregate", "claim", "intention"]
+#: How long a query waits for the meaning of its words before it goes on without.
+_MEANING_SECONDS = 3.0
+_BASIS = {"item": "observed", "aggregate": "computed", "claim": "inferred",
+          "intention": "committed"}
+
+#: An entity is given by a query alone.
+HoldingKind = Literal["item", "aggregate", "claim", "intention", "entity"]
 #: What `text` holds: the words, words not sent in this answer, words that stay in a direct
 #: room, or no words to give.
 Words = Literal["sent", "not_sent", "direct_room", "none"]
@@ -147,6 +159,9 @@ class ShownHolding:
     #: When Nora wrote a claim or an intention as it stands, and what it said before that.
     written_at: datetime | None = None
     before: ShownBefore | None = None
+    basis: str | None = None
+    #: Of a row a query found, the edges that led to it from where the query started.
+    way: Way = ()
 
 
 @dataclass(frozen=True)
@@ -167,6 +182,8 @@ class _Found:
     rooms: Mapping[str, NamedRoom]
     now: datetime
     complete: bool = True
+    #: It is not complete only because a row has more lines than it is given with.
+    cut: bool = False
     more: bool = False
     #: The walk spent its bound before its end, or an id asked for was not read.
     stopped: bool = False
@@ -177,7 +194,7 @@ class _Found:
     #: notes, newest first.
     about: Mapping[str, GraphRow] = field(default_factory=dict)
     notes: Mapping[str, tuple[GraphRow, ...]] = field(default_factory=dict)
-    sent: Sent = field(default_factory=dict)
+    sent: SentThings = field(default_factory=dict)
     #: The version before of each row that is told with it, as far as the viewer may see it.
     before: Mapping[str, GraphRow] = field(default_factory=dict)
     #: The rows said in a direct room: their holder's, whose words stay in it.
@@ -292,6 +309,57 @@ class HoldingReads:
         return await self._guard.answer(
             _answer, complete=lambda: not any(found.stopped for found in read_so))
 
+    async def list_found(
+        self, viewer: str, *, unit: str, words: str | None = None, ids: tuple[str, ...] = (),
+        limit: int = MAX_FOUND,
+    ) -> Read[Page[ShownHolding]]:
+        """What `words` find and what the links of that and of the rows `ids` lead to, with words
+        and with the way to each; a row named and not seen is one that is not there."""
+        meaning, asked = await self._meaning(words)
+        found_so: list[Reached] = []
+
+        async def _work(read: MemberRead) -> _Found:
+            reached = await find(read, words=words, meaning=meaning, ids=ids,
+                                 places=min(limit, MAX_FOUND))
+            reached.unread |= {} if asked else {"meaning": None}
+            found_so.append(reached)
+            if not reached.ways and not reached.limits:
+                raise Unsettled if reached.unread else NotVisible
+            opened = await read.open_rows(reached.in_order())
+            if opened.status == "unavailable" and not opened.rows_withheld:
+                raise Unsettled
+            return await self._found(read, _whole_ways(opened, reached), limit, words=True)
+
+        async def _answer() -> Page[ShownHolding]:
+            found, shown = await self._read(viewer, unit, _work, words=True)
+            [reached] = found_so
+            if found.cut:
+                reached.limits["lines"] = None
+            if not (found.complete or found.cut):
+                reached.unread["access"] = None
+            return Page(
+                items=tuple(replace(row, way=reached.ways[row.id]) for row in shown),
+                order="derived,nearest", complete=not (reached.limits or reached.unread),
+                limits=tuple(reached.limits))
+
+        read = await self._guard.answer(
+            _answer, complete=lambda: not any(reached.unread for reached in found_so))
+        if read.outcome is not ReadOutcome.OK:
+            return read
+        return replace(read, failed_sources=tuple(
+            f"{_SOURCE}.{what}" for reached in found_so for what in reached.unread))
+
+    async def _meaning(self, words: str | None) -> tuple[list[float] | None, bool]:
+        """The vector of `words`, and whether that could be asked; where not, words alone find."""
+        if words is None:
+            return None, True
+        try:
+            async with asyncio.timeout(_MEANING_SECONDS):
+                return await self._graph.meaning(words), True
+        except Exception as exc:  # noqa: BLE001 — never log the words
+            log.warning("%s meaning not asked: error=%s", _SOURCE, type(exc).__name__)
+            return None, False
+
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
         """One row with words and thread, in whichever unit has it for the viewer; one told as
         another answers with that. Unavailable when a unit was not read and no other holds it."""
@@ -387,6 +455,7 @@ class HoldingReads:
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
             complete=lines.whole and not result.rows_withheld,
+            cut=lines.stop is not None and not (lines.rows_withheld or result.rows_withheld),
             more=len(result.values) > limit, stopped=not result.whole,
             messages=messages, about=about, notes=notes, sent=sent, before=before,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
@@ -406,14 +475,15 @@ class HoldingReads:
     def _render(
         self, row: GraphRow, found: _Found, people: Mapping[str, ActivePerson], *, words: bool,
     ) -> ShownHolding | None:
-        sent = sent_as(row)
+        entity = row.kind == "entity"
+        sent = Sent(None) if entity else sent_as(row)
         if sent is None:
             return None
         image = row.image or {}
         claim = row.kind == "claim"
         form = FORMS.get(row.source) if row.kind in ("item", "aggregate") else (
-            row.part if claim else image.get("form"))
-        confidence = image.get("confidence") if claim else None
+            row.part if claim else _thing(row) if entity else image.get("form"))
+        confidence = image.get("confidence") if claim or entity else None
         text, said = self._words(row, found) if words else (None, "not_sent")
         about = found.about.get(row.graph_id)
         attached = self._attached(about or row, found) if row.graph_id not in found.direct else ()
@@ -444,6 +514,7 @@ class HoldingReads:
             attached=attached, kept=self._kept(row, attached) if words else None,
             written_at=row.asserted_at if row.kind in ("claim", "intention") else None,
             before=self._before(row, found) if text is not None else None,
+            basis=_BASIS.get(row.kind) or _text_of(image, "basis"),
         )
 
     def _before(self, row: GraphRow, found: _Found) -> ShownBefore | None:
@@ -480,6 +551,8 @@ class HoldingReads:
         """Her sentence, or what was said, by the row or the message it is about."""
         if row.kind in ("claim", "intention"):
             raw = raw_text(row)
+        elif row.kind == "entity":
+            raw = _text_of(row.image or {}, "name")
         elif row.source not in SOURCES_OF_WORDS:
             return None, "none"
         elif row.graph_id in found.direct:
@@ -490,6 +563,27 @@ class HoldingReads:
             raw = _item_text(row, found.messages) if row.source in _OF_MESSAGE else own_words(row)
         text = self._guard.safe_text(raw) if raw else None
         return text, "sent" if text else "none"
+
+
+def _whole_ways(
+    opened: GraphReadResult[GraphRow], reached: Reached,
+) -> GraphReadResult[GraphRow]:
+    """`opened` without each row whose way passes one that was not opened after all."""
+    there = {row.graph_id for row in opened.values}
+    return replace(opened, values=tuple(
+        row for row in opened.values
+        if all({edge.source, edge.target} <= there for edge in reached.ways[row.graph_id])))
+
+
+def _text_of(image: Mapping[str, object], name: str) -> str | None:
+    value = image.get(name)
+    return value if isinstance(value, str) else None
+
+
+def _thing(row: GraphRow) -> str:
+    """Whether an entity is somebody who is no member, or anything else people deal with."""
+    lineage = Lineage.from_json((row.image or {}).get("lineage"), origin=row.origin_room)
+    return "person" if acquaintances_in(lineage) else "thing"
 
 
 def _native(row: GraphRow) -> object:

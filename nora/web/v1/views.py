@@ -364,7 +364,7 @@ def _make_query_view(
         )
         return await _run_list_handler(
             handler=query_handler,
-            item_type=target.item_type,
+            item_type=target.found_type or target.item_type,
             read_request=read_request,
             contract=target.contract.value,
             collection=target.collection,

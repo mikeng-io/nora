@@ -135,6 +135,7 @@ from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
 from nora.memory.domain.graph_operations import REVIEW_PARTS as REVIEW_PARTS
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS as WAKE_OPERATIONS
+from nora.memory.domain.retrieval import QuerySearch
 from nora.memory.domain.sightings import SightingConsent
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.obs.metrics import Metrics
@@ -164,8 +165,22 @@ def learned_skills(
 def graph_query_engine(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     *, viewer_access: MemberAccess | None = None, turns: ReadTurns | None = None,
+    search: QuerySearch | None = None,
 ) -> SqlGraphQueryEngine:
-    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access, turns=turns)
+    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access, turns=turns,
+                               search=search)
+
+
+def query_search(
+    *, embed: bool, embedder_url: str, embedder_model: str, search_titles: bool = False,
+) -> QuerySearch:
+    """How rows are found by words, as the index of this installation is configured."""
+    if not embed:
+        return QuerySearch(titles=search_titles)
+    return QuerySearch(LlamaEmbedder(
+        embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
+        query_model_file=model_file(embedder_model),
+    ), fingerprint(embedder_model), search_titles)
 
 
 def asked_about(
@@ -346,11 +361,9 @@ def configured_graph_context(
     metrics: Metrics | None = None, search_titles: bool = False,
 ) -> tuple[PassAssembler, GraphReadTools]:
     """Share the configured query embedder between live prefetch and read tools."""
-    embedder = LlamaEmbedder(
-        embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
-        query_model_file=model_file(embedder_model),
-    ) if embed else None
-    model = fingerprint(embedder_model) if embed else None
+    search = query_search(
+        embed=embed, embedder_url=embedder_url, embedder_model=embedder_model)
+    embedder, model = search.embedder, search.model
     return (
         pass_assembler(engine, access, lineage, embedder, model, metrics=metrics,
                        search_titles=search_titles),

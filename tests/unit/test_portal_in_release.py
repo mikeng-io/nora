@@ -203,7 +203,7 @@ def test_switched_on_it_adds_the_door_the_file_server_and_its_relay(host: Host, 
     assert {name: service for name, service in model["services"].items()
             if name not in PORTAL} == without["services"]
     joined = {name: set(service["networks"]) for name, service in model["services"].items()}
-    assert joined["public-door"] == {"nora", "face-recogniser", "portal"} | (
+    assert joined["public-door"] == {"nora", "embedder", "face-recogniser", "portal"} | (
         {"ory"} if ory else set())
 
 

@@ -407,7 +407,7 @@ services:
     pids_limit: 512
     image: ${NORA_IMAGE_REGISTRY:-ghcr.io/mikeng-io/nora-}core:${NORA_TAG:-latest}
     profiles: [portal]
-    networks: [nora, face-recogniser, portal, ory, ory-issuer]
+    networks: [nora, embedder, face-recogniser, portal, ory, ory-issuer]
     extra_hosts: ["host.docker.internal:host-gateway"]
     entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.public_door_process"]
     command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]

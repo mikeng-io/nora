@@ -217,6 +217,10 @@ ENGINE_SQL_OWNERS = (
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
+    # A member's query: what the index and a row's links can tell of the limits of a page, and the
+    # rows told as another. They answer ids alone, each then admitted like any other.
+    | {("nora.memory.adapters.query_engine_walk", name)
+       for name in ("_may_be_read", "_searchable", "_links", "_told_as", "_Around.read")}
     | {("nora.memory.adapters.query_engine_standing", name)
        for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the

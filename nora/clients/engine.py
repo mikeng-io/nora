@@ -131,9 +131,7 @@ class Engine:
             _check_given(name, found.needed_parameters, asked)
             reply = self._call("GET", found.list_path, query=_query_string(asked))
         elif found.query_path is not None and set(asked) <= set(found.query_fields):
-            _check_given(name, found.needed_query_fields, asked)
-            reply = self._call("POST", found.query_path,
-                               json_body={"collection": found.collection, **asked})
+            return self.read_by_query(name, asked)
         else:
             ways = [", ".join(sorted(way)) or "no filter" for way in (
                 found.parameters if found.list_path else None,
@@ -141,6 +139,18 @@ class Engine:
             raise CallError("wrong_use", f"{name!r} does not take these filters together; it takes "
                             + "; or, as a query, ".join(ways or ["an item's id alone"]))
         return self._answer(reply, repr(name))
+
+    def read_by_query(self, name: str, filters: Mapping[str, Any]) -> Answer:
+        """A page by the collection's query, also where its list takes the same filters: the two
+        may mean different things by them."""
+        found = self.collection(name)
+        if found.query_path is None:
+            raise CallError("wrong_use", f"{name!r} takes no query")
+        if unknown := set(filters) - set(found.query_fields):
+            raise CallError("wrong_use", f"a query of {name!r} has no filter {min(unknown)!r}")
+        _check_given(name, found.needed_query_fields, filters)
+        return self._answer(self._call("POST", found.query_path, json_body={
+            "collection": found.collection, **filters}), repr(name))
 
     def operate(
         self, name: str, fields: Mapping[str, Any], *, operation_id: str | None = None,

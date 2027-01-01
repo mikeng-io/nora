@@ -401,7 +401,8 @@ services:
     # config.toml's base_urls were switched to match.
     #
     # `embedder` (docs/design/cognition/graph.md V1): the
-    # internal network that holds the embedding server and this one service.
+    # internal network that holds the embedding server, this service and the public door, which
+    # finds a person's holdings by what their words mean.
     #
     # `face-recogniser`: the internal network that holds the face recogniser
     # and this one service.
@@ -1321,7 +1322,7 @@ x-nora-portal:
       labels: &portal-label
         io.nora.release.portal: "true"
       restart: unless-stopped
-      networks: [nora, face-recogniser, portal]
+      networks: [nora, embedder, face-recogniser, portal]
       extra_hosts: ["host.docker.internal:host-gateway"]
       entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.public_door_process"]
       command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]

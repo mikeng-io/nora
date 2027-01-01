@@ -24,6 +24,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
+from nora.memory.adapters import query_engine_search
 from nora.memory.domain.threads import thread_address
 from nora.people import AuthorityService
 from nora.testing.managed import FakeTopologySource
@@ -111,11 +112,24 @@ async def _seed(engine: Any) -> None:
 class World:
     own: Any  # the person's own session
     mcp: Outside
+    engine: Any
 
     async def person(self, path: str) -> Any:
         async with self.own.get(path, headers=HEADERS) as resp:
             assert resp.status == 200, await resp.text()
             return await resp.json()
+
+    async def found(self, **body: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What the same query over holdings finds for the person and for the client."""
+        async with self.own.post("/v1/graph/queries", headers=HEADERS, json={
+                "collection": "holdings", "unit": UNIT.id, **body}) as resp:
+            own = await resp.json()
+        _, told = await self.mcp.query("graph", "holdings", unit=UNIT.id, **body)
+        return own, told
+
+
+def _ids(answer: dict[str, Any]) -> set[str]:
+    return {item["id"] for item in (answer["payload"] or {"items": ()})["items"]}
 
 
 @pytest.fixture
@@ -161,7 +175,7 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
             routes=routes, operations=operations, identify=identify, record=lambda *_: None,
             trace_id=lambda: None))
         yield World(own, await outside(
-            aiohttp_client, "alice", routes=routes, operations=operations, kinds=KINDS))
+            aiohttp_client, "alice", routes=routes, operations=operations, kinds=KINDS), engine)
     finally:
         await engine.dispose()
 
@@ -206,6 +220,52 @@ async def test_one_thread_or_holding_that_may_not_leave_is_as_one_that_is_not_th
     for one in held - told:
         _, body = await world.mcp.get(f"/v1/graph/holdings/{one}")
         assert (body["outcome"], body["payload"]) == ("nothing_found", None), one
+
+
+async def test_a_query_tells_a_client_nothing_that_may_not_leave(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """By its words, by its id or by how much was searched: as where it had never been."""
+    # As many rows as may leave are a unit that one search takes whole.
+    monkeypatch.setattr(query_engine_search, "LEXICAL_SCOPE_ROWS", 2)
+    for key, words in (("own-chat", INSIDE["own chat"]), ("derived", INSIDE["from own chat"]),
+                       ("ended", INSIDE["ended"])):
+        told = (await world.found(words=words))[1]
+        never = (await world.found(words="zzzz"))[1]
+        assert {**told, "when": None} == {**never, "when": None}, key
+        own, told = await world.found(ids=[f"intention:{key}"])
+        never = (await world.found(ids=["intention:never"]))[1]
+        assert f"intention:{key}" in _ids(own), key
+        assert {**told, "when": None} == {**never, "when": None}, key
+    own, told = await world.found(words="words", ids=["c-group", "intention:group"])
+    answer = json.dumps(told)
+    assert {"c-group", "said", "intention:group"} == _ids(told) < _ids(own)
+    assert not [one for one in (*WITHHELD, *INSIDE.values(), *OF_A_POINT) if one in answer]
+    for row in told["payload"]["items"]:
+        assert not {"before", "written_at"} & set(row)
+    assert (told["payload"]["complete"], told["payload"]["limits"]) == (True, [])
+
+
+async def test_no_way_a_client_is_shown_passes_what_may_not_leave(world: World) -> None:
+    """A row that only something withheld joins to another is not led to, nor is it hinted at."""
+    graph = SqlCognitiveGraph(world.engine)
+    await _intention(graph, "over", "It is over")
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "intention:over").values(
+            state="ended", ending="dropped", ended_at=NOW))
+    before = json.dumps({**(await world.found(ids=["c-group"]))[1], "when": None})
+    for number, between in enumerate(("c-own-chat", "c-derived", "intention:over", "c-place")):
+        far = f"c-far-{number}"
+        await _seed_claim(graph, graph_id=far, text="Joined", unit=UNIT.id, origin_room=GROUP)
+        for source in ("c-group", far):
+            await _seed_edge(world.engine, src=source, dst=between, edge_type="draws_on",
+                             unit=UNIT.id)
+        own, told = await world.found(ids=["c-group"])
+        assert json.dumps({**told, "when": None}) == before, between
+        if between != "c-place":  # where somebody was: the person is not told of that either
+            way = next(one["way"] for one in own["payload"]["items"] if one["id"] == far)
+            assert way == [{"of": "c-group", "type": "draws_on", "to": between},
+                           {"of": far, "type": "draws_on", "to": between}]
 
 
 async def test_a_client_is_not_told_what_a_row_said_before(world: World) -> None:

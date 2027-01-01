@@ -2999,6 +2999,479 @@
     "title": "FeatureOperationItem",
     "type": "object"
    },
+   "FoundHolding": {
+    "description": "A row that a query found, with its words, how it is known and the way that led to it. Beside\nwhat a list holds it may be an entity: a thing that rows are about, such as a place or a\nproject, or a person who is no member, as its `form` says; its `text` is what it is called.",
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it happened: what the list orders by.",
+      "title": "At",
+      "x-nora-mcp": true
+     },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is; for any other row that of the message its `text` is from. Given only with words.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute",
+      "x-nora-mcp": true
+     },
+     "basis": {
+      "anyOf": [
+       {
+        "enum": [
+         "observed",
+         "computed",
+         "inferred",
+         "committed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How it is known: something that happened was observed, code computed it, Nora inferred it, or she committed to it.",
+      "title": "Basis",
+      "x-nora-mcp": true
+     },
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HoldingBefore"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and it came from nothing but messages, pictures, talks, beliefs and plans that all still stand as they were said; never for a fact, a trait or a guess."
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
+      "title": "By",
+      "x-nora-mcp": true
+     },
+     "confidence": {
+      "anyOf": [
+       {
+        "enum": [
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a claim and of an entity she inferred; never sent for an intention.",
+      "title": "Confidence",
+      "x-nora-mcp": true
+     },
+     "due_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Due At",
+      "x-nora-mcp": true
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a reaction was.",
+      "title": "Emoji",
+      "x-nora-mcp": true
+     },
+     "ended_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ended At",
+      "x-nora-mcp": true
+     },
+     "ending": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ending"
+     },
+     "form": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "One word for what the row is. An item: message, media, reaction, edit, removal, page, post or change. An aggregate: exchange, count or object. A claim's part, or an intention's form.",
+      "title": "Form",
+      "x-nora-mcp": true
+     },
+     "id": {
+      "title": "Id",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "kind": {
+      "enum": [
+       "item",
+       "aggregate",
+       "claim",
+       "intention",
+       "entity"
+      ],
+      "title": "Kind",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/HoldingLine"
+      },
+      "title": "Lines",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The message, or its picture, a reaction, an edit, a pin or a count is of, where the reader may see it.",
+      "title": "Of",
+      "x-nora-mcp": true
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "reactions": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many reactions a count found.",
+      "title": "Reactions",
+      "x-nora-mcp": true
+     },
+     "reasoning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reasoning",
+      "x-nora-mcp": true
+     },
+     "replies": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many replies a count found.",
+      "title": "Replies",
+      "x-nora-mcp": true
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "current",
+         "disputed",
+         "settled",
+         "open",
+         "ended"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A claim's or an intention's state; null for an item or an aggregate.",
+      "title": "State",
+      "x-nora-mcp": true
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary",
+      "x-nora-mcp": true
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives its first message with words, and its `cites` lines name all of its messages. A reaction, an edit, a pin and a count give the message they are of, as it stands now; a page where it is, without its query; a post its caption; a poll or a question what was asked; a room its name.",
+      "title": "Text",
+      "x-nora-mcp": true
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words, and an exchange by the newest live claim that rests on it or cites it, where the reader may see that. This and the seven after it are given only with words, and are null where there is nothing to give.",
+      "title": "Title",
+      "x-nora-mcp": true
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value",
+      "x-nora-mcp": true
+     },
+     "way": {
+      "description": "The links from where the query started to this row, in order; empty for a row that was named, or that the words found. Each row on the way is in this answer too.",
+      "items": {
+       "$ref": "#/components/schemas/HoldingStep"
+      },
+      "title": "Way",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "what": {
+      "anyOf": [
+       {
+        "enum": [
+         "pinned",
+         "unpinned",
+         "room",
+         "poll",
+         "question"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which change or object it is: a message was pinned or unpinned, a room was opened or named, a poll, or a question Nora put; null for every other form.",
+      "title": "What",
+      "x-nora-mcp": true
+     },
+     "words": {
+      "default": "not_sent",
+      "description": "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a window or open=true), read them with ids or by id; `direct_room`, what was said in the reader's own direct room, whose words stay there; `none`, no words to give.",
+      "enum": [
+       "sent",
+       "not_sent",
+       "direct_room",
+       "none"
+      ],
+      "title": "Words",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When Nora wrote a claim or an intention as it stands: `at` is when what it says happened. Null for an item or an aggregate.",
+      "title": "Written At"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "people",
+     "lines",
+     "way"
+    ],
+    "title": "FoundHolding",
+    "type": "object"
+   },
+   "FoundPagePayload_FoundHolding_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean",
+      "x-nora-mcp": true
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/FoundHolding"
+      },
+      "title": "Items",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "limits": {
+      "description": "The bounds it stopped at; empty when it met none.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Limits",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor",
+      "x-nora-mcp": true
+     },
+     "order": {
+      "title": "Order",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete",
+     "limits"
+    ],
+    "title": "FoundPagePayload[FoundHolding]",
+    "type": "object"
+   },
    "GuessedPoint": {
     "additionalProperties": false,
     "description": "A point that nobody was heard at: a part of a guess, and never a position.",
@@ -3937,6 +4410,41 @@
      "to"
     ],
     "title": "HoldingLine",
+    "type": "object"
+   },
+   "HoldingStep": {
+    "description": "One link on the way to a row, as it is held: `of` cites, is about, draws on, rests on,\nserves or was closed by `to`. A query follows a link either way.",
+    "properties": {
+     "of": {
+      "title": "Of",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "to": {
+      "title": "To",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "type": {
+      "enum": [
+       "about",
+       "cites",
+       "draws_on",
+       "rests_on",
+       "serves",
+       "closed_by"
+      ],
+      "title": "Type",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "of",
+     "type",
+     "to"
+    ],
+    "title": "HoldingStep",
     "type": "object"
    },
    "HoldingsItem": {
@@ -19015,6 +19523,68 @@
     "title": "ReadEnvelope[CoveredPagePayload[InterruptionItem]]",
     "type": "object"
    },
+   "holdings.found": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FoundPagePayload_FoundHolding_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace",
+      "x-nora-mcp": true
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[FoundPagePayload[FoundHolding]]",
+    "type": "object"
+   },
    "holdings.item": {
     "properties": {
      "from": {
@@ -19137,6 +19707,82 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[Holding]]",
+    "type": "object"
+   },
+   "holdings.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "holdings",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "ids": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 50,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Rows to start from, by their ids: the answer holds them and what their links lead to, so a row of one answer, named here, is where the next goes on. One that is not there for this person is left out. Needed unless `words` are given.",
+      "title": "Ids",
+      "x-nora-mcp": true
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer",
+      "x-nora-mcp": true
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string",
+      "x-nora-mcp": true
+     },
+     "words": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Free text to start from, looked for as it is written, by its words and, where this installation can, by its meaning. Needed unless `ids` are given.",
+      "title": "Words",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "collection",
+     "unit"
+    ],
     "type": "object"
    },
    "identities.item": {
@@ -29625,7 +30271,7 @@
   },
   "/v1/graph/holdings": {
    "get": {
-    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. An exchange of one message is told as that message, and a message that is only a picture as that picture: neither is a row of its own, a line to it leads to the other, and its id answers with the other. What says nothing, such as a message that was taken back or a count of no answers, is no row; the removal itself is one, so that a reader knows words it read before no longer stand. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
+    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. An exchange of one message is told as that message, and a message that is only a picture as that picture: neither is a row of its own, a line to it leads to the other, and its id answers with the other. What says nothing, such as a message that was taken back or a count of no answers, is no row; the removal itself is one, so that a reader knows words it read before no longer stand. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none. A query, by `words`, by `ids` or both, finds rows and goes out along their links, the nearest first, up to `limit` and at most 100: what Nora worked out comes before single items, each row with its words and its `way`. It has no cursor. `limits` says where it stopped: at the `rows` it may give, at the newest part of a unit too large to `search` whole, at the `links` it follows of one row or the `lines` it gives of one; what it could not read is in `failed`.",
     "operationId": "list_holdings",
     "parameters": [
      {
@@ -30294,6 +30940,131 @@
     "x-nora-kind": "item",
     "x-nora-mcp": true,
     "x-nora-name": "offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/queries": {
+   "post": {
+    "operationId": "query_graph",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/holdings.query"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/holdings.found"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/holdings.found"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Search holdings by words.",
+    "tags": [
+     "graph"
+    ],
+    "x-nora-callers": [
+     "mcp",
+     "person"
+    ],
+    "x-nora-collections": [
+     "holdings"
+    ],
+    "x-nora-contract": "graph",
+    "x-nora-kind": "query",
+    "x-nora-mcp": true,
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

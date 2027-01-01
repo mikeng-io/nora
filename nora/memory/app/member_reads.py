@@ -37,6 +37,8 @@ class MemberGraph(Protocol):
         outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberRead]: ...
 
+    async def meaning(self, words: str) -> list[float] | None: ...
+
 
 @dataclass(frozen=True)
 class OutsideGraph:
@@ -49,6 +51,9 @@ class OutsideGraph:
         outside: bool = True,
     ) -> AbstractAsyncContextManager[MemberRead]:
         return self.graph.open_member(unit, viewer, time, budget, outside=True)
+
+    async def meaning(self, words: str) -> list[float] | None:
+        return await self.graph.meaning(words)
 
 
 MemberAccess = Callable[[str], Awaitable[Any]]

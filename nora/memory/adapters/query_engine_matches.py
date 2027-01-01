@@ -70,8 +70,7 @@ def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
 def _indexed(
     read: SqlGraphRead, request: RetrievalAnchors, *, outside: bool = False,
 ) -> sa.Select[Any]:
-    s = GRAPH_SEARCH.c
-    scope = read._audience.scope if read._audience is not None else None
+    s, scope = GRAPH_SEARCH.c, read.search_scope
     query = sa.select(s.graph_id).where(
         *_search_scope(read.unit, read._time, scope, outside=outside),
         s.table_name != "messages",
@@ -400,7 +399,7 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
 async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
-    besides: tuple[str, ...] = (),
+    besides: tuple[str, ...] = (), where: tuple[sa.ColumnElement[bool], ...] = (),
 ) -> tuple[tuple[GraphRow, ...], bool]:
     """The rows nearest to the query, by its words or by `embedding`, without `besides`, and whether
     the words were looked for in all rows, not in the newest alone. With `titles`, a claim also
@@ -410,7 +409,7 @@ async def ranked_matches(
     if request.kind == "message" or request.sender_ids:
         return (), True
     s, complete = GRAPH_SEARCH.c, True
-    query = _indexed(read, request)
+    query = _indexed(read, request).where(*where)
     ceiling = read._time.event_ceiling
     clock = None if ceiling is None else clock_search(read.unit, ceiling)
     if model is not None and embedding is not None:
@@ -421,7 +420,7 @@ async def ranked_matches(
             *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
-        scope = read._audience.scope if read._audience is not None else None
+        scope = read.search_scope
         async with _scan(read, "ranked_scan"):
             keys, complete = await newest_scope(read._conn, query, scope)
         found = lexical_ranks(

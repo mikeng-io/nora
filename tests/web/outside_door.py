@@ -39,6 +39,11 @@ class Outside:
         items: list[dict[str, Any]] = body["payload"]["items"]
         return items
 
+    async def query(self, contract: str, collection: str, **body: Any) -> tuple[int, Any]:
+        async with self._client.post(f"/v1/{contract}/queries", headers=HEADERS, json={
+                "collection": collection, **body}) as resp:
+            return resp.status, await resp.json()
+
     async def submit(self, contract: str, kind: str, **fields: Any) -> tuple[int, Any]:
         async with self._client.post(f"/v1/{contract}/operations", headers=HEADERS, json={
                 "id": str(uuid4()), "kind": kind, **fields}) as resp:
