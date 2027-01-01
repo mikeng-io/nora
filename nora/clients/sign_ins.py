@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
-from .issuer import is_web_address, origin_of, unregister
+from .issuer import is_removable, origin_of, unregister
 from .transport import DEFAULT_TIMEOUT_SECONDS, exchange
 
 _REFRESH_MARGIN_SECONDS = 30
@@ -158,7 +158,7 @@ class SignIns:
             if self._is_anothers(path):
                 err.write(f"wrong use: {path} is no sign-in of '{self.command} login'\n")
                 return EXIT_WRONG_USE
-            record = _record_to_end(path)
+            record = _record_to_end(path, origin)
             status = unregister(record, timeout_seconds) if record is not None else 401
             if status in (204, 404, 401):
                 path.unlink(missing_ok=True)
@@ -229,8 +229,8 @@ class SignIns:
         return None, reply.status or 0
 
 
-def _record_to_end(path: Path) -> dict[str, Any] | None:
-    """The kept sign-in when it names its registration and no other user could have written it."""
+def _record_to_end(path: Path, origin: str) -> dict[str, Any] | None:
+    """The kept sign-in if its registration may be ended and no other user could have written it."""
     try:
         info = path.stat()
         if info.st_uid != os.getuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
@@ -238,8 +238,4 @@ def _record_to_end(path: Path) -> dict[str, Any] | None:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(record, dict):
-        return None
-    uri, token = record.get("registration_client_uri"), record.get("registration_access_token")
-    named = isinstance(uri, str) and is_web_address(uri) and isinstance(token, str) and bool(token)
-    return record if named else None
+    return record if isinstance(record, dict) and is_removable(origin, record) else None

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import ssl
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -199,7 +200,8 @@ def test_a_kind_is_granted_to_mcp_only_where_it_says_so_and_needs_no_fresh_proof
 
 
 @contextmanager
-def answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, list[str]]]:
+def answering(answers: dict[str, tuple[int, object]], host: str = "127.0.0.1",
+              tls: ssl.SSLContext | None = None) -> Iterator[tuple[str, list[str]]]:
     """One server standing for Nora and her issuer, with the requests it was sent."""
     asked: list[str] = []
 
@@ -221,10 +223,12 @@ def answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, lis
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    if tls is not None:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, args=(0.01,))
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}", asked
+        yield f"{'https' if tls else 'http'}://{host}:{server.server_port}", asked
     finally:
         server.shutdown()
         thread.join()
@@ -337,7 +341,10 @@ def _issuer(server: str) -> dict[str, tuple[int, object]]:
             "issuer": server, "registration_endpoint": f"{server}/register",
             "device_authorization_endpoint": f"{server}/device",
             "token_endpoint": f"{server}/token"}),
-        "POST /register": (201, {"client_id": "c"}),
+        "POST /register": (201, {
+            "client_id": "c", "registration_client_uri": f"{server}/register/c",
+            "registration_access_token": "t"}),
+        "DELETE /register/c": (204, None),
         "POST /device": (200, {"device_code": "d", "user_code": "ABCD"}),
         "POST /token": (200, {"access_token": "new", "expires_in": 3600})}
 

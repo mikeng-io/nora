@@ -65,7 +65,7 @@ def is_this_device(url: str) -> bool:
 
 
 def may_be_called(url: str) -> bool:
-    """Whether an MCP grant may be sent to the server `url`: over TLS, or to this very device."""
+    """Whether a sign-in may be sent to the server `url`: over TLS, or to this very device."""
     origin = validated_origin(url)
     return origin is not None and (origin[0] == "https" or is_this_device(url))
 
