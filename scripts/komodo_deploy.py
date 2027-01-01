@@ -29,10 +29,10 @@ COHORT = {
     'nora': ('core', 'nora'), 'presence': ('core', 'nora'), 'analytics': ('core', 'nora'),
     'stt': ('voice', 'stt'), 'voice-wake': ('voice', 'voice-wake'),
     'voice-sidecar': ('voice', 'voice-sidecar'), 'signal-bridge': ('signal', 'signal-bridge'),
-    'discord-bridge': ('py-bridge', 'discord-bridge'),
+    'discord-bridge': ('bridge', 'discord-bridge'),
     'whatsapp-bridge': ('bridge', 'whatsapp-bridge'),
     'instagram-bridge': ('bridge', 'instagram-bridge'),
-    'bridge-projection': ('py-bridge', 'bridge-projection'),
+    'bridge-projection': ('bridge', 'bridge-projection'),
 }
 # Services of earlier releases: accepted for rollback, never applied, and their containers removed.
 RETIRED = {'site': ('site',), 'app': ('app',)}

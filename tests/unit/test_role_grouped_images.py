@@ -19,8 +19,7 @@ from tests.unit.test_release_deployment import images, load, source
 #: The package each group's services move to. The web app and the recogniser keep their own.
 GROUPS = {
     'core': ('nora', 'presence', 'analytics'),
-    'py-bridge': ('bridge-projection', 'discord-bridge'),
-    'bridge': ('whatsapp-bridge', 'instagram-bridge'),
+    'bridge': ('bridge-projection', 'discord-bridge', 'whatsapp-bridge', 'instagram-bridge'),
     'voice': ('stt', 'voice-sidecar', 'voice-wake'),
     'signal': ('signal-bridge',),
     'egress': ('http-egress',),
@@ -69,9 +68,9 @@ def test_no_service_takes_another_services_image(role: str, group: tuple[str, ..
 
 
 @pytest.mark.parametrize('image', [
-    f'{release_bundle.REGISTRY}core:latest', f'{release_bundle.REGISTRY}py-bridge:v8.1.0',
+    f'{release_bundle.REGISTRY}core:latest', f'{release_bundle.REGISTRY}bridge:v8.1.0',
     'ghcr.io/someone/nora-core@sha256:' + 'a' * 64,
-    'example.invalid/nora-py-bridge@sha256:' + 'a' * 64, pin('core')[:-1]])
+    'example.invalid/nora-bridge@sha256:' + 'a' * 64, pin('core')[:-1]])
 @pytest.mark.parametrize('service', ['nora', 'discord-bridge'])
 def test_a_mutable_or_foreign_image_is_refused(service: str, image: str) -> None:
     wrapper, manifest = load('komodo_deploy'), legacy()
