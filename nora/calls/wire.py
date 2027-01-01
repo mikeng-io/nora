@@ -13,11 +13,13 @@ from nora.calls.adapters.door import DoorCalls
 from nora.calls.adapters.gemini import GeminiLive
 from nora.calls.adapters.host import CallHost
 from nora.calls.adapters.offers import CallOfferItem
+from nora.calls.adapters.qwen import QwenOmniRealtime
 from nora.calls.app.host_call import Limits
+from nora.calls.domain.speech import SpeechModel
 from nora.web.v1 import LineRoute
 
 #: What the page tells its person of whom a call's sound and pictures go to.
-_PROVIDER = "Google"
+_PROVIDERS = {"google": "Google", "qwen": "Alibaba Cloud"}
 
 
 def door(
@@ -26,7 +28,7 @@ def door(
     """Live calls as the public door offers them, to nobody while they are off."""
     settings = cfg.live_call
     offer = CallOfferItem(
-        id="call", provider=_PROVIDER, knows_faces=settings.recognition,
+        id="call", provider=_PROVIDERS[settings.provider], knows_faces=settings.recognition,
         quiet_seconds=round(settings.quiet_seconds),
         longest_seconds=round(settings.longest_seconds),
     ) if settings.enabled else None
@@ -71,16 +73,23 @@ def passes(
 
 
 def host(
-    settings: Any, *, credential: str, google: Any, session: aiohttp.ClientSession,
-    counted: Callable[..., None],
+    settings: Any, *, credential: str, session: aiohttp.ClientSession,
+    counted: Callable[..., None], google: Any = None, api_key: str = "",
 ) -> LineRoute:
     """The call host's own line, for its door."""
-    return CallHost(
-        session=session, nora_url=settings.nora_url, credential=credential,
-        model=GeminiLive(
+    model: SpeechModel
+    if settings.provider == "qwen":
+        model = QwenOmniRealtime(
+            session=session, api_key=api_key, location=settings.location,
+            model=settings.model, voice=settings.voice)
+    else:
+        model = GeminiLive(
             session=session, credentials=google, project=google.project_id,
             location=settings.location, model=settings.model, voice=settings.voice,
-            language=settings.language),
+            language=settings.language)
+    return CallHost(
+        session=session, nora_url=settings.nora_url, credential=credential,
+        model=model,
         limits=Limits(quiet=settings.quiet_seconds, notice=settings.notice_seconds,
                       longest=settings.longest_seconds),
         counted=counted).route()

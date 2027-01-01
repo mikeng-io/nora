@@ -20,6 +20,7 @@ from nora.web.v1.services import Services, issue_service_credential
 from tests.builders import override_config
 
 ON = LiveCallConfig(enabled=True, people=("ada",))
+QWEN_ON = LiveCallConfig(enabled=True, people=("ada",), provider="qwen")
 SEEING = LiveCallConfig(enabled=True, people=("ada",), recognition=True)
 
 
@@ -27,11 +28,22 @@ def test_calls_are_off_and_offered_to_nobody_by_default(example_config) -> None:
     assert example_config.live_call.enabled is False
     assert example_config.live_call.people == ()
     assert example_config.live_call.recognition is False
+    assert example_config.live_call.provider == "google"
+
+
+def test_qwen_provider_uses_qwen_defaults_and_honours_overrides() -> None:
+    assert QWEN_ON.model == "qwen3.8-omni-flash-realtime"
+    assert QWEN_ON.location == "ap-southeast-1"
+    assert QWEN_ON.voice == "Kiki"
+    assert QWEN_ON.api_key_env == "QWEN_CLOUD_API_KEY"
+    custom = LiveCallConfig(provider="qwen", location="cn-beijing", voice="Rocky")
+    assert (custom.location, custom.voice) == ("cn-beijing", "Rocky")
 
 
 @pytest.mark.parametrize(("settings", "said"), [
     ({"enabled": True}, "needs people"),
     ({"quiet_seconds": 20, "notice_seconds": 20}, "shorter than quiet_seconds"),
+    ({"location": "evil.host/path"}, "location must contain only"),
     ({"host_url": "https://calls.example.com/path"}, "host_url must be an http address"),
     ({"nora_url": "nora:9110"}, "nora_url must be an http address"),
 ])
@@ -69,6 +81,7 @@ def test_calls_are_refused_beside_what_they_cannot_be_had_with(settings, changes
 
 
 GOOGLE = "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"
+QWEN_KEY = "QWEN_CLOUD_API_KEY"
 DOOR = "CALL_HOST_DOOR_RECOGNISER"
 OWN = "CALL_HOST_CREDENTIAL"
 
@@ -81,9 +94,10 @@ def host_config(example_config, monkeypatch):
                         lambda _settings, values, feature: google if values.get(GOOGLE) else None)
     credential, recogniser = issue_service_credential()
 
-    def build(**values: str) -> Any:
-        held = {GOOGLE: "{}", DOOR: recogniser, OWN: credential, **values}
-        config = override_config(example_config, {"live_call": ON})
+    def build(live_call: LiveCallConfig = ON, **values: str) -> Any:
+        held = {GOOGLE: "{}", QWEN_KEY: "generated-qwen-key", DOOR: recogniser,
+                OWN: credential, **values}
+        config = override_config(example_config, {"live_call": live_call})
         config._credentials = held
         return config
 
@@ -96,6 +110,32 @@ def test_the_call_host_does_not_start_without_a_credential(host_config, name, sa
     CallHostProcess(host_config(), host="127.0.0.1", port=0)
     with pytest.raises(CallHostStartupError, match=re.escape(said)):
         CallHostProcess(host_config(**{name: ""}), host="127.0.0.1", port=0)
+
+
+def test_qwen_call_host_starts_without_google_cloud_and_refuses_missing_qwen_key(
+    host_config,
+) -> None:
+    CallHostProcess(host_config(live_call=QWEN_ON, **{GOOGLE: ""}), host="127.0.0.1", port=0)
+    with pytest.raises(CallHostStartupError, match=re.escape(f"{QWEN_KEY} is unset")):
+        CallHostProcess(host_config(live_call=QWEN_ON, **{QWEN_KEY: ""}), host="127.0.0.1", port=0)
+
+
+@pytest.mark.parametrize(("live_call", "provider"), [
+    (ON, "Google"), (QWEN_ON, "Alibaba Cloud")])
+def test_door_discloses_the_configured_speech_provider(
+    example_config, live_call: LiveCallConfig, provider: str,
+) -> None:
+    config = override_config(example_config, {"live_call": live_call})
+    door = wire.door(config, may_write=lambda _p: None, session=None)  # type: ignore[arg-type]
+    assert door.offer is not None and door.offer.provider == provider
+
+
+def test_host_wiring_accepts_qwen_without_google_credentials() -> None:
+    route = wire.host(
+        QWEN_ON, credential="generated-cred", api_key="generated-qwen-key",
+        session=None, counted=lambda *_: None,  # type: ignore[arg-type]
+    )
+    assert route.stable_name == "calls"
 
 
 async def test_while_calls_are_off_a_registered_call_host_finds_a_closed_line(

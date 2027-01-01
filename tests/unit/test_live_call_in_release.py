@@ -160,3 +160,18 @@ def test_names_that_config_gives_are_followed_and_a_loose_switch_is_refused() ->
     assert "RENAMED" not in secret_delivery.service_references(settings)["nora"]
     with pytest.raises(ValueError, match="boolean"):
         secret_delivery.live_call_settings({"live_call": {"enabled": "true"}})
+
+
+def test_qwen_provider_delivers_only_the_qwen_key_to_the_call_host() -> None:
+    settings = {"live_call": {"enabled": True, "provider": "qwen"}}
+    read = secret_delivery.live_call_credentials(
+        settings, {"QWEN_CLOUD_API_KEY": "generated-qwen-key", GOOGLE: "should-not-leak"})
+    assert set(read["call-host"]) == {
+        "CALL_HOST_DOOR_RECOGNISER", "CALL_HOST_CREDENTIAL", "QWEN_CLOUD_API_KEY"}
+    assert read["call-host"]["QWEN_CLOUD_API_KEY"] == "generated-qwen-key"
+    assert GOOGLE not in read["call-host"]
+    assert "QWEN_CLOUD_API_KEY" not in secret_delivery.service_references(settings)["nora"]
+
+    renamed = {"live_call": {"enabled": True, "provider": "qwen", "api_key_env": "CUSTOM_QWEN"}}
+    assert secret_delivery.live_call_credentials(
+        renamed, {"CUSTOM_QWEN": "k"})["call-host"]["CUSTOM_QWEN"] == "k"
