@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.137](https://github.com/mikeng-io/nora/compare/v8.0.136...v8.0.137) (2027-01-01)
+
+
+### Features
+
+* **deploy:** publish seven role group images in place of thirteen ([7c88de5](https://github.com/mikeng-io/nora/commit/7c88de58f8e9034e25f94b30f2e18b9b6894da40))
+
+
+### Bug Fixes
+
+* **deploy:** the bridge and voice services cannot change their own code ([ff859e4](https://github.com/mikeng-io/nora/commit/ff859e471a7924d0a619d6e6c915ef7d6e6e40ac))
+
 ## [8.0.136](https://github.com/mikeng-io/nora/compare/v8.0.135...v8.0.136) (2027-01-01)
 
 
