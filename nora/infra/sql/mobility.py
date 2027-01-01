@@ -22,6 +22,7 @@ from nora.domain.mobility import (
     hour_of_week_bins,
 )
 from nora.domain.rollup import (
+    LOCAL_TZ,
     EventPosition,
     FixEvent,
     FoldState,
@@ -56,7 +57,6 @@ from nora.infra.sql.source_coverage import collector_readings
 _MAX_ANALYTICS_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
 _MAX_ANALYTICS_POINTS = 5_000
 _MAX_ANALYTICS_PLACES = 100
-_ANALYTICS_TZ_NAME = "Asia/Hong_Kong"
 
 def current_build_id() -> sa.ScalarSelect[Any]:
     """The pointer: the one `current` build's id (NULL when there is none,
@@ -116,7 +116,10 @@ class SqlMobilityStore(MobilityWrites):
         presence_gap_ms: int = 900_000,
         raise_stimuli: bool = True,
         derives: bool = False,
+        tz_name: str = LOCAL_TZ,
     ) -> None:
+        #: `[analytics] tz_name`: the zone a read counts local hours and days in.
+        self.tz_name = tz_name
         #: Whether it reads and writes what one unit, or none, holds of a person, and nothing else.
         self._derives = derives
         self._engine, self._reads = engine, reading(engine)
@@ -133,6 +136,7 @@ class SqlMobilityStore(MobilityWrites):
             self._engine, metrics=self._metrics, build_id=build_id,
             registration=self._aggregates.registration,
             presence_gap_ms=self._presence_gap_ms, raise_stimuli=raise_stimuli,
+            tz_name=self.tz_name,
         )
 
     async def for_each_unit(
@@ -142,14 +146,14 @@ class SqlMobilityStore(MobilityWrites):
         units = await self._aggregates.written_units(subject_id)
         return tuple((unit, SqlMobilityStore(
             self._engine, metrics=self._metrics, build_id=self._bound(), audience_unit=unit,
-            registration=self._aggregates.registration, derives=True,
+            registration=self._aggregates.registration, derives=True, tz_name=self.tz_name,
         )) for unit in units)
 
     def unbound(self) -> SqlMobilityStore:
         """Resolve the current build on each read."""
         return SqlMobilityStore(
             self._engine, metrics=self._metrics, registration=self._aggregates.registration,
-            presence_gap_ms=self._presence_gap_ms,
+            presence_gap_ms=self._presence_gap_ms, tz_name=self.tz_name,
         )
 
     def for_audience(self, unit: str) -> SqlMobilityStore:
@@ -158,6 +162,7 @@ class SqlMobilityStore(MobilityWrites):
             registration=self._aggregates.registration or self._engine.get_execution_options().get(
                 "item_registration",
             ),
+            tz_name=self.tz_name,
         )
 
     @property
@@ -323,7 +328,7 @@ class SqlMobilityStore(MobilityWrites):
         for row in rows:
             split = hour_of_week_bins(
                 max(row.started_ts, cutoff_ms), min(row.ended_ts, now_ms),
-                _ANALYTICS_TZ_NAME,
+                self.tz_name,
             )
             for how, dwell in split.items():
                 bucket = bins.setdefault(how, {"stay_count": 0, "total_dwell_ms": 0})

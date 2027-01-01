@@ -44,7 +44,7 @@ another only through its root. New code goes to its area.
 
 `platform/`, `ingest/`, `engagement/`, `agent/` (Strands, tool registry, context assembly),
 `app/` (dispatch, lifecycle, composition root), `config/` (frozen config tree, settings and hot reload), `language/`, `doctrine/`, `instructions/`,
-`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
+`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `host_cli/` (the commands that run her with Docker, without her code), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
 are `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
@@ -52,7 +52,9 @@ and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are 
 to move.
 
 Outside `nora/`: the portal in `portal/`, a static app ([ADR 0044](../adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md));
-and the services in `deploy/`.
+the services in `deploy/`; and the distribution `nora-cli` in `packages/nora-cli/`, the `nora`
+command where Nora is not installed. Its build takes `nora/clients/` and `nora/host_cli/` from here, so
+no copy of them is kept.
 
 `tests/test_architecture_doc.py` keeps this map connected to the tree in one direction: every
 package and top-level module under `nora/` appears here. A name this map lists that no longer

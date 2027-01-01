@@ -113,7 +113,8 @@ async def test_the_tool_keeps_from_a_room_what_a_room_profile_showed(
 ):
     row = replace(CLAIM, content={"text": KEPT}, exposure=exposure)
     read = SimpleNamespace(
-        profile=SimpleNamespace(status="ok", parts=(("fact", (row,)),)),
+        profile=SimpleNamespace(
+            status="ok", limits=(), cause=None, parts=(("fact", (row,)),)),
         origin_marker=lambda _row: "", from_direct_room=lambda _row: direct)
     with act_event("generated-pass", ActAuthority(UNIT)):
         shown = _culture_preview(read, content_checks=True, location=True)

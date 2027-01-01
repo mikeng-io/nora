@@ -78,7 +78,7 @@ async def later_evidence(
         stop = GraphStop("range", "candidates")
     elif len(selected) > read._budget.rows:
         stop = GraphStop("range", "rows")
-    return GraphReadResult("partial" if stop else "ok", tuple(selected[:read._budget.rows]), stop)
+    return GraphReadResult("ok", tuple(selected[:read._budget.rows]), stop)
 
 
 async def newer_items(
@@ -110,7 +110,7 @@ async def newer_items(
         return GraphReadResult("unavailable", cause=str(exc))
     except (sa.exc.SQLAlchemyError, TimeoutError):
         return GraphReadResult("unavailable", cause="statement_failed")
-    return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
+    return GraphReadResult("ok", totals, GraphStop("range", "candidates"))
 
 
 def _ranges(

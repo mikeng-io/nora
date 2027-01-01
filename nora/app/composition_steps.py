@@ -187,7 +187,7 @@ async def compose_core(
         if platform in refs.registry.identities else frozenset(),
     )
     owner.own_record_store(rec.record_store)
-    mobility = location_area.wire.stores(engine=engine).mobility
+    mobility = location_area.wire.stores(engine=engine, tz_name=cfg.analytics.tz_name).mobility
     rt_stores = runtime_stores(
         engine, metrics, lambda work: refs.background.spawn(work), keep_usage=is_wall_clock,
     )

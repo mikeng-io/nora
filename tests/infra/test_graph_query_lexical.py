@@ -105,15 +105,14 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
     async with engine.open_audience(READ, frozenset(), GraphReadTime(AT), BUDGET) as read:
         result = await read.lexical(query)
     ids = [r.graph_id for r in result.values]
-    expected_status = "partial" if case == "just-over" else "ok"
     record_property(case, {"expected": oracle, "actual": ids, "status": result.status,
                            "searchable": footprint[0]})
-    assert (ids, result.status) == (oracle, expected_status)
-    if expected_status == "partial":
-        assert result.stop is not None and result.stop.bound == "breadth"
+    assert (ids, result.status) == (oracle, "ok")
+    assert result.reasons == (("lexical_breadth",) if case == "just-over" else ())
+    if case == "just-over":
         # Her search tool looks as far, and says so too.
         found = await specs(scenario)["graph_search"](query=query)
-        assert found["status"] == "partial" and "reached a bound" in found["note"], found
+        assert (found["status"], found["limit"]) == ("ok", "lexical_breadth"), found
 
 
 async def test_lexical_unscoped_above_budget_is_unavailable(scenario):

@@ -1,5 +1,111 @@
 # Changelog
 
+## [8.0.130](https://github.com/mikeng-io/nora/compare/v8.0.129...v8.0.130) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump the base-images group across 7 directories with 1 update ([a8e36cd](https://github.com/mikeng-io/nora/commit/a8e36cd350fc95e720fe5fa48851d469a7d1a240))
+
+## [8.0.129](https://github.com/mikeng-io/nora/compare/v8.0.128...v8.0.129) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump github.com/andybalholm/brotli ([4d83847](https://github.com/mikeng-io/nora/commit/4d83847bc4c9bb73a92d4f0c95817aaf5045c87a))
+* **deps:** Bump the npm-security group across 3 directories with 1 update ([e9bd39d](https://github.com/mikeng-io/nora/commit/e9bd39d0632a1b5d31c8a584dcb3c22895530299))
+* **deps:** Bump ws from 8.23.1 to 8.23.4 in /deploy/whatsapp-bridge ([68920b5](https://github.com/mikeng-io/nora/commit/68920b5887d0117e4238a902fa822684619daf4d))
+* **deps:** bump github.com/jackc/pgx/v5 ([341559b](https://github.com/mikeng-io/nora/commit/341559b697286a7bbae0f5b78feb86450f3f338a))
+
+## [8.0.128](https://github.com/mikeng-io/nora/compare/v8.0.127...v8.0.128) (2026-12-31)
+
+
+### Features
+
+* **cli:** install the nora command without Nora, from PyPI or Homebrew ([38b1a9c](https://github.com/mikeng-io/nora/commit/38b1a9c97fe62ceaa509fa779df575c3ee436e61))
+
+
+### Bug Fixes
+
+* **cli:** publish only the very bytes that were built, once the owner allows it ([86f4903](https://github.com/mikeng-io/nora/commit/86f4903d01b0c458fd33bc75ad8543ac5f5c7533))
+* **memory:** a wake's commitments and an offer pass over no lost read ([87ee3d3](https://github.com/mikeng-io/nora/commit/87ee3d35fb56c0e176fb7ed2c744e9df5750e0cc))
+
+## [8.0.127](https://github.com/mikeng-io/nora/compare/v8.0.126...v8.0.127) (2026-12-31)
+
+
+### Bug Fixes
+
+* **config:** unset zones and languages stay as they were, and readers use them ([8b190fd](https://github.com/mikeng-io/nora/commit/8b190fd9df87ae82fb4352f88835177b31b4f783))
+* **tools:** a summons asks its mobility store nothing to learn the zone ([e89f649](https://github.com/mikeng-io/nora/commit/e89f64985aeec0ee41fa23f0d033d0d884265c1c))
+
+
+### Changes
+
+* **config:** neutral public defaults, and the systemd installer is gone ([40b1bf7](https://github.com/mikeng-io/nora/commit/40b1bf70a27fcfac2693fb32770164449d7fe5d4))
+
+## [8.0.126](https://github.com/mikeng-io/nora/compare/v8.0.125...v8.0.126) (2026-12-31)
+
+
+### Features
+
+* **cli:** nora init and nora up set her up on a computer of one's own ([4f24e39](https://github.com/mikeng-io/nora/commit/4f24e39676c4b742cd6e57477ce71b115df72b65))
+
+
+### Bug Fixes
+
+* **cli:** going over an instance again drops nothing that nobody asked to drop ([be06dae](https://github.com/mikeng-io/nora/commit/be06dae788f6e8753cfece7a2cbb150814e8b84d))
+* **cli:** nora groups does not ask Signal where Signal is off ([0254fda](https://github.com/mikeng-io/nora/commit/0254fda4833d4e0829a66e9dc4b4ff621b00e42d))
+* **cli:** the host commands are in the map, the act list and out of the stores' names ([6ca692f](https://github.com/mikeng-io/nora/commit/6ca692fe06c837c28025c8ece113d9fbe9e85ccc))
+* **cli:** the import rules name the host commands beside the other packages ([b692f40](https://github.com/mikeng-io/nora/commit/b692f402b0d4b1de8b101060430ebb7e8e6394fa))
+
+## [8.0.125](https://github.com/mikeng-io/nora/compare/v8.0.124...v8.0.125) (2026-12-31)
+
+
+### Features
+
+* **api:** register an account, suspend an identity and read what people do online ([8adb302](https://github.com/mikeng-io/nora/commit/8adb302737e433ea409472a10df82bdef54af190))
+* **clients:** sign an outside model in from the browser with nora mcp login ([af4eda6](https://github.com/mikeng-io/nora/commit/af4eda68758b3cad6392922626bd618f9f23c237))
+
+
+### Bug Fixes
+
+* **clients:** refuse an issuer whose numeric host is not written plainly ([c5e157f](https://github.com/mikeng-io/nora/commit/c5e157fa147e8e3be2c82ede49d491a9156815e2))
+* **clients:** send a login's registration token to no address it refused ([40fc2f3](https://github.com/mikeng-io/nora/commit/40fc2f394dddf7f1f5c136e63d4b31e399358036))
+* **memory:** a link or a claim taken back by its graph id is no longer chosen ([6902bf3](https://github.com/mikeng-io/nora/commit/6902bf3bb1efa3788c4c73e98e93bb748cc585db))
+* **presence:** a quiet window tells of whoever was watched ([3238116](https://github.com/mikeng-io/nora/commit/3238116be7a15800642e255d4d46dc5259502c48))
+* **presence:** a window does not tell of what was last seen before it ([4e24f38](https://github.com/mikeng-io/nora/commit/4e24f38cd85e6bac1c550c58bef850623216e970))
+
+
+### Performance
+
+* **memory:** what is known of the people here is found without every talk about them ([2215be0](https://github.com/mikeng-io/nora/commit/2215be024e4440770b4ed3679ae55965cdf3090f))
+
+## [8.0.124](https://github.com/mikeng-io/nora/compare/v8.0.123...v8.0.124) (2026-12-31)
+
+
+### Bug Fixes
+
+* **security:** bridges can no longer write settings or feature switches ([3ff8f82](https://github.com/mikeng-io/nora/commit/3ff8f827bd9ffb824a3bb62ab4a0b5c45e9d267d))
+* **security:** the public door cannot forge what became of a request ([a945568](https://github.com/mikeng-io/nora/commit/a945568a6cdb24c0914d878b2d4ff458512e0f03))
+
+## [8.0.123](https://github.com/mikeng-io/nora/compare/v8.0.122...v8.0.123) (2026-12-31)
+
+
+### Features
+
+* **deploy:** a Compose file that runs Nora from her published images with the parts one chooses ([3d4d76f](https://github.com/mikeng-io/nora/commit/3d4d76f123cdbf6fe3dd830dcec3e75fb8269083))
+* **release:** publish public tags, arm64 images and Telegram's bridge, and let a fork publish its own ([c11bbe4](https://github.com/mikeng-io/nora/commit/c11bbe4e942e9819c4c446e9e3f3d07deec2bf36))
+
+
+### Bug Fixes
+
+* **deploy:** a release host keeps its clock and its services, and only a finished release moves a public tag ([5e1fd8d](https://github.com/mikeng-io/nora/commit/5e1fd8d9eb4f2bfb5bb2ea06260646a0f984c458))
+
+
+### Changes
+
+* **deploy:** the clock of Nora's containers is the host's TZ, and UTC where none is set ([7b44df2](https://github.com/mikeng-io/nora/commit/7b44df2a28badfcec1392496b08a64a969bb788c))
+
 ## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
 
 

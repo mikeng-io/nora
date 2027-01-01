@@ -206,7 +206,7 @@ async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_to
                                  depth=2)
         assert context.status == result["status"] == "partial"
         assert context.cause == "query_embedding_failed"
-        assert result["note"].startswith(f"Graph read is partial: {context.cause}. ")
+        assert f"Not all of this could be read ({context.cause})." in result["note"]
         assert context.shown == {"exact-fixture", "exact-fixture-message"}
         assert result["keys"] == [
             ["aggregate", "exact-fixture"], ["item", "exact-fixture-message"],

@@ -18,6 +18,7 @@ allocates numbers and reads back. Run from the branch's worktree.
 | a defect you can fix in this session | nothing new: fix it; the PR is the record |
 | a change to the system's design | the bundle, rewritten in place (`nora-design`) |
 | executable work or a bounded investigation | a work issue, reusing its existing home |
+| a question whose answer nobody here has | a work issue labelled `study` (`nora-study`) |
 | capability direction or roadmap outcome | a GitHub Project roadmap item linking execution |
 | a repository defect/problem report | a GitHub issue; link any work issue that implements it |
 | a decision that will look wrong to someone who does not know what it replaced | an ADR |

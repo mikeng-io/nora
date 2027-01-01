@@ -52,7 +52,7 @@ def test_graph_wake_refuses_the_same_resolved_model_with_legacy_lessons_on_or_of
 
 def test_config_loads_judge_model_and_refuses_the_retired_key(example_config_path, tmp_path):
     current = example_config_path.read_text().replace(
-        '[judge]\nmodel = "nora-judge"', '[judge]\nmodel = "fixture-independent-judge"',
+        '[judge]\nmodel = "your-judge-model-id"', '[judge]\nmodel = "fixture-independent-judge"',
     )
     path = tmp_path / "config.toml"
     path.write_text(current)

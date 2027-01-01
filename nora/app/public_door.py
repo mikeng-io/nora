@@ -22,6 +22,7 @@ from aiohttp import web
 
 from nora.access import EmptyPersons, IdentityAccess
 from nora.agent.own_pages import OwnPages
+from nora.app.activity import DigitalActivity
 from nora.app.api import (
     build_public_door,
     live_changes,
@@ -58,7 +59,7 @@ from nora.app.set_up_steps_api import SetUpSteps
 from nora.app.settings_api import DoorSettings
 from nora.app.setup_api import Setup
 from nora.app.startup import StartupError
-from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.app.status_api import RecordedHealth, activity_sources, recorded_parts
 from nora.app.usage_api import UsageReads
 from nora.calls import DoorCalls
 from nora.conversation import (
@@ -82,6 +83,7 @@ from nora.domain.room_hold import RoomHolds
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient, OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore
+from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
@@ -109,6 +111,7 @@ from nora.obs.metrics import Metrics
 from nora.obs.page_faults import PageFaultSender
 from nora.people import (
     AccountSessions,
+    ActivityReads,
     CodeSignIn,
     DoorPeople,
     GrantOperations,
@@ -118,6 +121,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegisterOperations,
     RegistryOperations,
     SetUp,
     SocialChoiceOperations,
@@ -247,6 +251,8 @@ class DoorParts:
     cards_on: bool
     offer_holders: OfferHolders
     picks: Picks
+    #: What people do online, given the portal's member access; None where nothing of it is read.
+    activity: Callable[[Any], DigitalActivity] | None = None
     music: Any = None
     places: Any = None
     #: Passes the web app's crash reports on to Sentry; None lets each one go.
@@ -551,11 +557,11 @@ def _parts(
         relinks=SqlRelinks(engine), features=features, fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled, apps=cfg.api.named_apps(),
+        activity=_activity(cfg, engine, registration, access, thread_graph),
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units, clearances=own, names=names_of,
-            blobs=shared.blobs,
-            session=shared.session, run=searches.run),
+            blobs=shared.blobs, session=shared.session, run=searches.run),
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
@@ -570,6 +576,16 @@ def _parts(
         calls=wires["calls"].door(cfg, may_write=_may_send, session=shared.session),
         owned=tuple(owned), thread_graph=thread_graph,
     )
+
+
+def _activity(
+    cfg: Config, engine: AsyncEngine, registration: SqlItemRegistration, access: IdentityAccess,
+    thread_graph: Callable[..., Any],
+) -> Callable[[Any], DigitalActivity] | None:
+    """What the running Nora recorded of people online: the door asks no platform itself."""
+    names = activity_sources(cfg)
+    return None if not names else lambda viewer: DigitalActivity(
+        SqlActivityStore(engine, registration), access, thread_graph(viewer), names=names)
 
 
 def _reached_at(cfg: Config) -> list[str]:
@@ -637,6 +653,9 @@ def public_door(parts: DoorParts) -> web.Application:
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,
+        activity=ActivityReads(
+            readings=parts.activity and parts.activity(viewer_access), whose=parts.own.whose,
+            bindings=managed.bindings, screen=parts.screen),
     )
     operations = public_operations(
         documents=parts.documents, document_readers=parts.document_readers,
@@ -655,6 +674,7 @@ def public_door(parts: DoorParts) -> web.Application:
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
         # policy.toml holds the rooms, so each of these is refused with that word.
         registry=RegistryOperations(services=managed, sessions=parts.sessions),
+        registrations=RegisterOperations(services=managed, sessions=parts.sessions),
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,

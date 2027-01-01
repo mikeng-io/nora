@@ -292,7 +292,10 @@ async def test_a_suspension_is_noras_record_alone_and_kratos_is_told_nothing(kra
     assert outcome.status is OutcomeStatus.COMPLETE
     assert await store.person_lifecycle(PERSON) is PersonLifecycle.SUSPENDED
     assert registry.identities[PERSON]["state"] == "active" and registry.sessions[PERSON] == 2
-    assert await store.operation("op-2") is None  # nothing is owed, so nothing is written down
+    record = await store.operation("op-2")
+    assert record is not None and record.state is OperationJournalState.COMPLETE
+    assert (record.actor, record.snapshot["why"]) == ("installer", "moderation")
+    assert not await store.incomplete_operations()  # who asked and why is kept, and nothing is owed
 
 
 async def test_a_completed_replay_still_revalidates_the_observed_revision():

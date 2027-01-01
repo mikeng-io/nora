@@ -50,15 +50,16 @@ async def test_profile_reports_edge_stops_on_claims_and_their_evidence(scenario,
         await scenario.entity(key)
         await write_edge(scenario, dense, key, "about")
     service = scenario.service()
-    for limit, status, cause in ((30, "ok", None), (16, "partial", "edges_limit")):
+    for limit, stop in ((30, None), (16, "edges_limit")):
         result = await service.read_claims(
             READ, ("subject",), replace(BOUNDS, rows=limit), concerns=frozenset(),
             as_of=None, now=AT,
         )
-        assert (result.status, result.cause) == (status, cause)
+        assert (result.status, result.cause) == ("ok", None)
+        assert result.limits == ((stop,) if stop else ())
         loaded = {row.graph_id: row for row in result.rows}
-        assert loaded[dense].edge_cause == cause
-        if status == "ok":
+        assert loaded[dense].edge_cause == stop
+        if stop is None:
             assert set(loaded) == {"fact", "evidence"}
 
 

@@ -280,8 +280,8 @@ class HoldingReads:
                 read, tuple(dict.fromkeys(row.graph_id for _, row in reached.values)))
             heads.update((key, told[row.graph_id]) for key, row in reached.values
                          if row.graph_id in told)
-            if opened.status == "ok" and reached.status == "partial":
-                opened = replace(opened, status="partial", stop=reached.stop)
+            if opened.whole:
+                opened = reached.carrying(opened.values)
             return await self._found(read, opened, len(ids), words=True)
 
         async def _answer() -> Mapping[str, ShownHolding]:
@@ -300,7 +300,7 @@ class HoldingReads:
 
         async def _work(read: MemberRead) -> _Found:
             opened, _ = await _told(read, (holding_id,))
-            if opened.status != "ok":
+            if not opened.whole:
                 raise Unsettled
             if not (rows := opened.values):
                 raise NotVisible
@@ -387,8 +387,8 @@ class HoldingReads:
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
-            complete=lines.status == "ok" and not result.rows_withheld,
-            more=len(result.values) > limit, stopped=result.status != "ok",
+            complete=lines.whole and not result.rows_withheld,
+            more=len(result.values) > limit, stopped=not result.whole,
             messages=messages, about=about, notes=notes, sent=sent, before=before,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
@@ -508,12 +508,12 @@ async def _told(
     """The rows `ids` are told as, once each, and which each id is told as."""
     opened = _sendable(await read.open_rows(ids))
     result = await read.told_as(tuple(row.graph_id for row in opened.values))
-    if result.status != "ok":
+    if not result.whole:
         raise Unsettled
     told, rows = dict(result.values), {row.graph_id: row for row in opened.values}
     if others := tuple(dict.fromkeys(key for key in told.values() if key not in rows)):
         more = _sendable(await read.open_rows(others))
-        if more.status != "ok":
+        if not more.whole:
             raise Unsettled
         rows |= {row.graph_id: row for row in more.values}
     told = {key: held for key, held in told.items() if held in rows}
@@ -526,7 +526,7 @@ async def _messages(read: MemberRead, natives: Iterable[object]) -> dict[int, _M
     if not asked:
         return {}
     found = await read.holding_messages(asked)
-    if found.status != "ok":
+    if not found.whole:
         raise Unsettled
     return {key: _Message(nora, gone, graph_id) for key, nora, gone, graph_id in found.values}
 
@@ -546,7 +546,7 @@ async def _about(
         return {}
     opened, told = await _told(read, tuple(dict.fromkeys(key for ids in asked.values()
                                                          for key in ids)))
-    if opened.status == "partial":
+    if opened.stop:
         raise Unsettled
     messages |= await _messages(read, (_native(row) for row in opened.values))
     by_id = {row.graph_id: row for row in opened.values}
@@ -586,7 +586,7 @@ async def _notes(
     if not talks:
         return {}
     pairs = await read.holding_notes(talks)
-    if pairs.status != "ok":
+    if not pairs.whole:
         raise Unsettled
     opened = _sendable(await read.open_rows(tuple(dict.fromkeys(
         note for _, note in pairs.values))))
@@ -670,5 +670,5 @@ def _sendable(opened: GraphReadResult[GraphRow]) -> GraphReadResult[GraphRow]:
     # Only a row that would be sent marks the answer: one never sent says nothing of itself.
     # Of one that nobody could look at it is not known whether it would be.
     if opened.rows_withheld and opened.cause != LINKS_UNREAD and kept == sent:
-        return GraphReadResult("ok", kept)
+        return replace(opened, status="ok", cause=None, values=kept)
     return replace(opened, values=kept)

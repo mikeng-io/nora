@@ -174,7 +174,7 @@ class SqlDeliveryHistory:
             while head is not None and len(own) < _OWED_BUDGET.revision_hops:
                 own.append(head)
                 read = await graph.open_rows((head,))
-                if read.status != "ok" or not read.values:
+                if not read.whole or not read.values:
                     raise DeliveryReadError(read.cause or "missing delivery authority")
                 [row] = read.values
                 image = row.image or {}
@@ -193,7 +193,7 @@ class SqlDeliveryHistory:
             row.source == "messages" and row.image is not None and not row.image.get("is_nora")
         ) for row in cited.values):
             return True
-        if links.status != "ok" or cited.status != "ok":
+        if not (links.whole and cited.whole):
             raise DeliveryReadError(links.cause or cited.cause or "citations_cut")
         return False
 

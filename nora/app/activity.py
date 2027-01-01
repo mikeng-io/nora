@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import Mapping
-from datetime import datetime, timedelta
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -13,6 +14,7 @@ from nora.access import IdentityAccess
 from nora.app.source_health import written_in_time
 from nora.domain.activity import (
     MAX_GAP_MS,
+    MAX_WINDOW,
     POLL_SECONDS,
     ActivitySource,
     Session,
@@ -27,6 +29,7 @@ from nora.infra.sql.source_coverage import coverage_rows, epoch_millis
 from nora.obs.tracing import poll_span
 
 log = logging.getLogger(__name__)
+_BUDGET = memory.GraphReadBudget(128, 128, 1, 128, 128, 10)
 
 
 class DigitalActivity:
@@ -35,12 +38,16 @@ class DigitalActivity:
         store: SqlActivityStore,
         access: IdentityAccess,
         graph: Any,
-        sources: tuple[ActivitySource, ...],
+        sources: tuple[ActivitySource, ...] = (),
+        *,
+        names: tuple[str, ...] = (),
     ):
         self._store = store
         self._access = access
         self._graph = graph
         self.sources = sources
+        #: What is told of: the sources read here, or `names` where another process reads them.
+        self._names = names
 
     async def run(self) -> None:
         async with asyncio.TaskGroup() as tasks:
@@ -90,8 +97,7 @@ class DigitalActivity:
         for person in people:
             if unit not in await self._store.registration.scope.person_units(person):
                 continue
-            for adapter in self.sources:
-                source = adapter.source
+            for source in self._names or tuple(read.source for read in self.sources):
                 ids = await self._access.platform_ids(source, person)
                 links[person, source] = {digest(source, account, person) for account in ids}
         return links
@@ -203,8 +209,25 @@ class DigitalActivity:
         historical: bool = False,
     ) -> dict[str, Any]:
         """What `people` did, as whoever is in the `room` now, by `live`, may be told of it."""
+        return await self._timeline(lambda subjects: self._graph.open_audience(
+            memory.ReadingRoom(platform, room, live, expected_unit=unit), subjects,
+            memory.GraphReadTime(now, system_at=now if historical else None), _BUDGET,
+        ), unit, people, now, start, end)
+
+    async def page_timeline(
+        self, unit: str, viewer: str, people: Mapping[str, str], now: datetime,
+        start: datetime, end: datetime,
+    ) -> dict[str, Any]:
+        """The same as a page of `viewer` alone may tell it."""
+        return await self._timeline(lambda _: self._graph.open_member(
+            unit, viewer, memory.GraphReadTime(now), _BUDGET), unit, people, now, start, end)
+
+    async def _timeline(
+        self, open_: Callable[[frozenset[str]], AbstractAsyncContextManager[Any]], unit: str,
+        people: Mapping[str, str], now: datetime, start: datetime, end: datetime,
+    ) -> dict[str, Any]:
         links = await self._links(unit, people)
-        if end - start > timedelta(days=7):
+        if end - start > MAX_WINDOW:
             return {"status": "unavailable", "note": "Ask for at most seven days at a time."}
         subjects = frozenset(person for person, _ in links)
         covered_people: set[str] = set()
@@ -245,13 +268,7 @@ class DigitalActivity:
             for session in (Session(**raw) for raw in head["sessions"])
             if session.settled
         }
-        reading = memory.ReadingRoom(platform, room, live, expected_unit=unit)
-        async with self._graph.open_audience(
-            reading,
-            subjects,
-            memory.GraphReadTime(now, system_at=now if historical else None),
-            memory.GraphReadBudget(128, 128, 1, 128, 128, 10),
-        ) as read:
+        async with open_(subjects) as read:
             async for row in read.activity_rows(subjects, start, end):
                 data = row.image
                 if not data or data["person_id"] not in subjects:

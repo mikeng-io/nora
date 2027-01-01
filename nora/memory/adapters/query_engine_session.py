@@ -58,6 +58,8 @@ from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
     LINKS_UNREAD,
+    REVISIONS_UNREAD,
+    ROW_UNAVAILABLE,
     EntityGraphKey,
     GraphEdge,
     GraphReadBudget,
@@ -142,11 +144,14 @@ class SqlGraphRead:
         self._closed = True
         self._reuse = None
 
+    def _asks_about(self, people: frozenset[str]) -> bool:
+        return self._audience is not None and people <= self._audience.scope.audience
+
     async def activity_rows(
         self, people: frozenset[str], start: datetime, end: datetime,
     ) -> AsyncIterator[GraphRow]:
         """Seek keys by interval, then use normal audience and revocation admission."""
-        if self._closed or self._audience is None or not people <= self._audience.scope.audience:
+        if self._closed or not self._asks_about(people):
             raise GraphReadError("activity_scope_unavailable")
         s, e = SESSION.c, EVENT.c
         keys = sa.union_all(
@@ -161,7 +166,7 @@ class SqlGraphRead:
             ids = await self._conn.stream_scalars(keys)
             async for batch in ids.partitions(min(self._budget.rows, self._budget.anchors)):
                 page = await self.open_rows(tuple(batch))
-                if page.status != "ok":
+                if not page.whole:
                     raise GraphReadError("activity_page_unavailable")
                 for row in page.values:
                     if row.state == "live":
@@ -205,9 +210,7 @@ class SqlGraphRead:
         self, claim: str, until: datetime, *, require_subject: bool = False,
     ) -> GraphReadResult[GraphRow]:
         result = await later_evidence(self, (claim,), until, require_subject=require_subject)
-        return GraphReadResult(
-            result.status, tuple(row for _, row in result.values), result.stop, result.cause,
-        )
+        return result.carrying(tuple(row for _, row in result.values))
 
     async def newer_items(
         self, room: str, since: tuple[datetime, ...], until: datetime,
@@ -236,18 +239,21 @@ class SqlGraphRead:
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
             cause = statement_failure("open_rows", exc, started, expired=deadline.expired())
             return GraphReadResult("unavailable", cause=cause)
-        if any(cause is not None for _, cause in rows):
-            cause = next(cause for _, cause in rows if cause is not None)
-            return GraphReadResult("unavailable", tuple(row for row, _ in rows), cause=cause)
-        selected = tuple(row for row, _ in rows[: self._budget.rows])
-        if len(rows) > self._budget.rows:
-            return GraphReadResult("partial", selected, GraphStop("open", "rows"))
-        if len(graph_ids) > cap:
-            bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
-            return GraphReadResult("partial", selected, GraphStop("open", bound))
-        if self._links_missed > missed:
-            return GraphReadResult("unavailable", selected, cause=LINKS_UNREAD)
-        return GraphReadResult("ok", selected)
+        withheld = next((cause for _, cause in rows if cause is not None), None)
+        selected = tuple(row for row, _ in (rows if withheld else rows[: self._budget.rows]))
+        if self._links_missed > missed and withheld in (None, *ROW_UNAVAILABLE):
+            withheld = LINKS_UNREAD  # What else withholds a row, the row itself says.
+        return GraphReadResult(
+            "unavailable" if withheld else "ok", selected,
+            self._stop("open", len(graph_ids) > cap, len(rows)), withheld)
+
+    def _stop(self, operation: ReadOperation, more: bool, rows: int) -> GraphStop | None:
+        """The bound an operation reached: with `rows`, or as it was asked for `more` than fits."""
+        if rows > self._budget.rows:
+            return GraphStop(operation, "rows")
+        first: ReadBound = (
+            "anchors" if self._budget.anchors <= self._budget.candidates else "candidates")
+        return GraphStop(operation, first) if more else None
 
     async def resolve_rows(
         self,
@@ -266,15 +272,10 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        selected = rows[: self._budget.rows]
-        if incomplete:
-            return GraphReadResult("partial", selected, GraphStop("revisions", "revision_hops"))
-        if len(rows) > self._budget.rows:
-            return GraphReadResult("partial", selected, GraphStop("revisions", "rows"))
-        if len(graph_ids) > cap:
-            bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
-            return GraphReadResult("partial", selected, GraphStop("revisions", bound))
-        return GraphReadResult("ok", selected)
+        return GraphReadResult(
+            "partial" if incomplete else "ok", rows[: self._budget.rows],
+            self._stop("revisions", len(graph_ids) > cap, len(rows)),
+            REVISIONS_UNREAD if incomplete else None)
 
     async def _resolve(
         self,
@@ -396,8 +397,6 @@ class SqlGraphRead:
             return GraphReadResult("unavailable", cause="statement_failed")
         if operation == "lexical" and candidates.exceeded:
             stop = GraphStop("lexical", "breadth")
-        elif incomplete:
-            stop = GraphStop("revisions", "revision_hops")
         elif operation == "vector" and (
             not candidates.exceeded or len(visible) >= self._budget.rows
         ):
@@ -409,8 +408,8 @@ class SqlGraphRead:
         else:
             stop = None
         return GraphReadResult(
-            "ok" if stop is None else "partial", visible[:self._budget.rows], stop,
-            outside_seed_window=outside,
+            "partial" if incomplete else "ok", visible[:self._budget.rows], stop,
+            REVISIONS_UNREAD if incomplete else None, outside_seed_window=outside,
         )
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
@@ -446,16 +445,8 @@ class SqlGraphRead:
         }
         picked = tuple(MessageGraphKey(native, by_native[native]) for native in ids
                        if native in by_native)
-        if len(ids) > cap:
-            bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
-            return GraphReadResult(
-                "partial", picked[: self._budget.rows], GraphStop("range", bound)
-            )
-        if len(picked) > self._budget.rows:
-            return GraphReadResult(
-                "partial", picked[: self._budget.rows], GraphStop("range", "rows")
-            )
-        return GraphReadResult("ok", picked)
+        return GraphReadResult(
+            "ok", picked[: self._budget.rows], self._stop("range", len(ids) > cap, len(picked)))
 
     async def entity_keys(
         self,
@@ -499,16 +490,12 @@ class SqlGraphRead:
             for row in current
             if row.state == "admitted" and row.pointer is not None
         )
-        if incomplete:
-            return GraphReadResult("partial", keys, GraphStop("range", "revision_hops")), ()
-        if len(ids) > cap:
-            return GraphReadResult("partial", keys, GraphStop("range", "candidates")), ()
-        if len(pointers) > self._budget.anchors:
-            return GraphReadResult("partial", keys, GraphStop("range", "anchors")), ()
-        if len(keys) > self._budget.rows:
-            stop = GraphStop("range", "rows")
-            return GraphReadResult("partial", keys[: self._budget.rows], stop), ()
-        return GraphReadResult("ok", keys), standing
+        stop = (GraphStop("range", "candidates") if len(ids) > cap else
+                self._stop("range", len(pointers) > self._budget.anchors, len(keys)))
+        result = GraphReadResult(
+            "partial" if incomplete else "ok", keys[: self._budget.rows], stop,
+            REVISIONS_UNREAD if incomplete else None)
+        return result, standing if result.whole else ()
 
     async def _anchor_rows(
         self, selected: sa.Select[Any], cap: int, rooms: tuple[str, ...] | None,

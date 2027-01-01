@@ -369,7 +369,7 @@ async def test_what_is_found_takes_only_the_places_of_what_the_walk_reached_last
     base, result = await _add(home, "now-message", rows=7)
     assert kinds(base) == {"start": 1, "near": 3, "far": 3}
     assert kinds(result) == {"start": 1, "near": 3, "found": 3}
-    assert result.status == "partial" and {"rows", "depth"} <= set(result.limits)
+    assert result.status == "ok" and {"rows", "depth"} <= set(result.limits)
     base, result = await _add(home, "now-message", rows=10)
     assert kinds(result) == {"start": 1, "near": 3, "far": 2, "found": 4}
     base, result = await _add(home, "now-message", rows=1)
@@ -407,7 +407,7 @@ async def test_of_too_many_talks_the_newest_ask_and_that_is_told(home):
     await _embed(home, f"talk-{MAX_QUESTIONS}")
     keys = [f"talk-{hour}-message" for hour in reversed(range(MAX_QUESTIONS + 1))]
     _, result = await _add(home, *keys, rows=8)
-    assert result.cause == "questions_unread"  # and not that the oldest has no vector
+    assert result.cause is None and "rows" in result.limits  # and not that it was not read
     _, result = await _add(home, *keys[1:], rows=8)
     assert result.cause is None
 

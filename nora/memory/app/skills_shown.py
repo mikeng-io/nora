@@ -69,7 +69,7 @@ class LearnedSkillReads:
                 viewer, unit, _work, lambda _: (),
             )
             items = tuple(shown for skill in found.values if (shown := self._shown(skill)))
-            return Page(items=items, order="learned_at desc", complete=found.status == "ok")
+            return Page(items=items, order="learned_at desc", complete=found.whole)
 
         return await self._guard.answer(_answer)
 

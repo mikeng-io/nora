@@ -57,7 +57,7 @@ async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
         replace(BOUNDS, rows=1),
     )
     assert [row.graph_id for row in result.rows] == ["exact"]
-    assert result.status == "partial" and result.limits == ("rows",)
+    assert result.status == "ok" and result.limits == ("rows",)
     vector_result = await service.retrieve(READ, RetrievalAnchors(query=vector_query), BOUNDS)
     assert vector_result.status == "ok"
     assert [row.graph_id for row in vector_result.rows] == ["lexical", "lexical-message"]
@@ -72,7 +72,8 @@ async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
         ("time_window", {"until": AT}, {"root", "two"}),
     ],
 )
-async def test_each_walk_bound_reports_partial(scenario, limit, changes, visible) -> None:
+async def test_a_walk_that_is_merely_full_is_ok_and_names_its_bound(
+        scenario, limit, changes, visible) -> None:
     await scenario.entity("root")
     await scenario.item("one", at=AT + timedelta(hours=1))
     await scenario.item("two")
@@ -83,9 +84,19 @@ async def test_each_walk_bound_reports_partial(scenario, limit, changes, visible
     assert complete.status == "ok"
     assert {row.graph_id for row in complete.rows} == {"root", "one", "two"}
     result = await service.retrieve(READ, references("root"), replace(BOUNDS, **changes))
-    assert result.status == "partial"
+    assert (result.status, result.cause) == ("ok", None)
     assert limit in result.limits
     assert {row.graph_id for row in result.rows} == visible
+
+
+async def test_nothing_is_said_to_be_found_only_where_all_was_looked_through(scenario) -> None:
+    await scenario.claim("long-ago", content={"text": "the lantern"}, asserted_at=AT)
+    service, asked = scenario.service(), RetrievalAnchors(query="lantern")
+    later = replace(BOUNDS, since=AT + timedelta(days=1))
+    outside = await service.retrieve(READ, asked, later)
+    assert (outside.status, outside.limits, outside.rows) == ("partial", ("time_window",), ())
+    nowhere = await service.retrieve(READ, RetrievalAnchors(query="harmonica"), later)
+    assert (nowhere.status, nowhere.limits, nowhere.rows) == ("nothing_found", (), ())
 
 
 async def test_person_anchor_walks_incoming_claims_and_items(scenario) -> None:

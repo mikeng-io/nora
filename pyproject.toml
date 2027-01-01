@@ -1,6 +1,6 @@
 [project]
 name = "nora"
-version = "8.0.122"
+version = "8.0.130"
 description = "A self-hosted, sessionless social AI agent with memory and background cognition"
 requires-python = ">=3.11"
 dependencies = [
@@ -118,6 +118,8 @@ nora = [
     "documents/*.json",
     "documents/*.md",
     "skills/**/*.md",
+    # The Compose file that `nora init` writes, a copy of deploy/public/compose.yaml.
+    "host_cli/templates/*.yaml",
     "py.typed",
     # The build-time version stamp (DEC-79). Generated, gitignored, and absent
     # from a source checkout — declared here so a WHEEL built from a stamped
@@ -166,6 +168,8 @@ warn_unused_ignores = true
 module = [
     "nora.domain.*", "nora.config", "nora.config.*",
     "nora.clients", "nora.clients.*", "nora.calls", "nora.calls.*",
+    "nora.host_cli", "nora.host_cli.*",
+    "nora_cli", "nora_cli.*",
     "nora.music", "nora.music.*",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
@@ -322,6 +326,7 @@ forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
     "nora.config",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
+    "nora.host_cli",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
@@ -398,7 +403,7 @@ forbidden_modules = [
     "nora.agent", "nora.config", "nora.engagement",
     "nora.infra", "nora.ingest", "nora.obs", "nora.doctrine", "nora.persons",
     "nora.platform", "nora.tag", "nora.skills", "nora.presence", "nora.analytics",
-    "nora.instructions", "tests",
+    "nora.instructions", "nora.host_cli", "tests",
 ]
 allow_indirect_imports = "True"
 
@@ -529,6 +534,12 @@ ignore_imports = ["nora.web.v1.* -> nora.domain.*"]
 name = "nora.clients imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
 type = "forbidden"
 source_modules = ["nora.clients"]
+forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "nora.host_cli imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
+type = "forbidden"
+source_modules = ["nora.host_cli"]
 forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
 
 [dependency-groups]

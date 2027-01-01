@@ -71,7 +71,7 @@ async def test_a_last_day_that_does_not_fit_or_is_not_read_says_so_and_costs_onl
         return found.find("connected_records"), found.find("profiles")
 
     lately, _ = await read()
-    assert (lately.get("status"), lately.get("limit")) == ("partial", "rows")
+    assert (lately.get("status"), lately.get("limit")) == (None, "rows")
 
     async def endless(*_args, **_kwargs):
         await asyncio.Event().wait()

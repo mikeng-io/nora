@@ -114,7 +114,7 @@ async def test_judges_dial_the_eval_route_where_the_measurer_runs(
 
     text = example_config_path.read_text()
     text = text.replace(
-        'base_url = "http://localhost:20128/v1"',
+        'base_url = "https://api.openai.com/v1"',
         'provider = "generated-gateway"\nbase_url = "http://localhost:20128/v1"',
         1,
     )

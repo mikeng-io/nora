@@ -35,7 +35,10 @@ from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.test_pass_anchors import pointers, reader
-from tests.infra.test_pass_assembly import CountedRetrieval, _counted
+from tests.infra.test_pass_assembly import (
+    CountedRetrieval,
+    _counted,
+)
 from tests.infra.test_retrieval_scope import (
     DM,
     OTHER,

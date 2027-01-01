@@ -1,4 +1,4 @@
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS llama-build
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS llama-build
 RUN apt-get update && apt-get install -y --no-install-recommends git cmake g++ ninja-build libvulkan-dev glslc spirv-headers glslang-dev && rm -rf /var/lib/apt/lists/*
 RUN git init /src && cd /src && git remote add origin https://github.com/ggml-org/llama.cpp.git && git fetch --depth=1 origin 78ffbaa18533c2ed51eab2ef5ae0702330efc3e9 && git checkout FETCH_HEAD
 RUN set -e; for device in cpu vulkan; do \
@@ -16,7 +16,7 @@ RUN set -e; for device in cpu vulkan; do \
 # consistency, but this is a SEPARATE image with its own dependency set --
 # `stt` is not a reuse of nora:latest, it's a different app that happens to
 # live in the same repo (docs/superpowers/specs/2026-08-21-nora-stt-infrastructure-design.md).
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # curl is needed for this Dockerfile's own HEALTHCHECK below; ffmpeg gives
 # soundfile a universal decoder for signal voice notes (opus/ogg works without

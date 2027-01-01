@@ -321,7 +321,7 @@ async def range_rows(
     next_batch: Callable[[Any, int], Any], last: Callable[[Any], Any],
 ) -> GraphReadResult[GraphRow]:
     """Admit batches of candidates in their order until `limit + 1` rows are kept, the
-    candidates run out, or the page's rounds are spent (partial). A row it would keep but for its
+    candidates run out, or the page's rounds are spent (its stop). A row it would keep but for its
     withheld content is left out, and the answer names that cause (`rows_withheld`)."""
     larger, after = max(limit + 1, MIN_BATCH), None
     kept: list[GraphRow] = []
@@ -334,10 +334,10 @@ async def range_rows(
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         if not found:
-            return _but_withheld(tuple(kept), withheld)
+            return but_withheld(tuple(kept), withheld)
         opened = await session.open_rows(
             tuple(last(key) for key in found), projection="shape")
-        if opened.status != "ok" and not opened.rows_withheld:
+        if opened.stop or (opened.cause and not opened.rows_withheld):
             return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
         if opened.cause == LINKS_UNREAD:
             withheld = withheld or opened.cause  # Which rows is not told: each reads as absent.
@@ -354,20 +354,18 @@ async def range_rows(
                 on_page = withheld
             if len(kept) > limit:
                 # One left out past the page's last row is the next page's to name.
-                return _but_withheld(tuple(kept), on_page)
+                return but_withheld(tuple(kept), on_page)
         if len(found) < batch:
-            return _but_withheld(tuple(kept), withheld)
+            return but_withheld(tuple(kept), withheld)
         after = found[-1]
-    return _but_withheld(tuple(kept), withheld, GraphStop("range", "candidates"))
+    return but_withheld(tuple(kept), withheld, GraphStop("range", "candidates"))
 
 
-def _but_withheld(
+def but_withheld(
     values: tuple[_T, ...], cause: str | None, stop: GraphStop | None = None,
 ) -> GraphReadResult[_T]:
     """What a read answers beside the rows it left out for `cause`, if any."""
-    if cause is not None:
-        return GraphReadResult("unavailable", values, cause=cause)
-    return GraphReadResult("partial" if stop else "ok", values, stop)
+    return GraphReadResult("unavailable" if cause else "ok", values, stop, cause)
 
 
 async def window_rows(
@@ -406,7 +404,7 @@ async def holding_lines(
 ) -> GraphReadResult[GraphEdge]:
     """The lines leaving `sources` whose both ends the member may see, in source order. A row,
     and then the page, is read until it has one line more than it carries, so a hidden end never
-    counts; later rows may then have fewer. Past either, or a row's examined edges, partial."""
+    counts; later rows may then have fewer. Past either, or a row's examined edges, it stops."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     place = {source: index for index, source in enumerate(sources)}
@@ -460,7 +458,7 @@ async def holding_lines(
         kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target))]
     if len(lines) > LINES_PER_PAGE:
         stop = GraphStop("edges", "edges")
-    return _but_withheld(tuple(lines[:LINES_PER_PAGE]), withheld, stop)
+    return but_withheld(tuple(lines[:LINES_PER_PAGE]), withheld, stop)
 
 
 def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list[str]:

@@ -575,7 +575,8 @@ def assemble_dependencies(
         otp=runtime_loops.otp, link_holder=capabilities.first_holder, slots=capabilities.slots,
         job_results=fire.job_results, live_passes=runtime_loops.live_passes,
         operator=operator_parts(
-            cfg, core.engine, policy=core.allowlist, access=core.access),
+            cfg, core.engine, policy=core.allowlist, access=core.access,
+            services=core.managed.services),
         custody=core.custody, owed_readings=capabilities.comprehension,
         drafts=draft_sender(
             cfg, relay=capabilities.relay, access=core.access, registry=platforms.registry,

@@ -236,7 +236,7 @@ async def test_warm_live_route_template_honours_a_forget_between_reads(scenario)
     await intake.forget(unit=UNIT, author=PERSON, targets=(key,), at=AT)
     async with reader.open_retrieval(*args) as read:
         current = await read.resolve_exact_seeds((key,))
-    assert current.ids == () and current.cause is None, current
+    assert current.ids == () and current.reasons == (), current
     assert live_route_statement.cache_info().hits > warmed.hits
 
 

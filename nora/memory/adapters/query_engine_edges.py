@@ -249,9 +249,9 @@ async def read_edges(
     used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
     endpoint_rows = read._structural_rows({key: connected[key] for key in used})
     if len(ids) > cap - walk or len(endpoints) > anchors:
-        return GraphReadResult("partial", rows, GraphStop("edges", "edges")), endpoint_rows
+        return GraphReadResult("ok", rows, GraphStop("edges", "edges")), endpoint_rows
     if len(visible) > row_limit:
-        return GraphReadResult("partial", rows, GraphStop("edges", "rows")), endpoint_rows
+        return GraphReadResult("ok", rows, GraphStop("edges", "rows")), endpoint_rows
     if reuse is not None and not types and load_fan_out is None:
         # The walk leaves out what a talk is made of, so a talk's links are not all here.
         keys = tuple(key for key in keys if not walk or (

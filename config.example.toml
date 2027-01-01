@@ -29,7 +29,7 @@ mode = "bridge"
 # SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
-enabled = true                   # without SIGNAL_ACCOUNT its bridge waits, not set up
+enabled = false                  # off by default; needs a registered or linked Signal account
 
 [platforms.discord]
 enabled = false                  # off by default
@@ -64,10 +64,12 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # lease_seconds = 300
 
 [llm]
-base_url = "http://localhost:20128/v1"
+# Any OpenAI-compatible endpoint, reachable from where Nora runs: in a container, `localhost` is the
+# container itself. Each `your-...-model-id` below is a placeholder for a model that endpoint serves.
+base_url = "https://api.openai.com/v1"
 api_key_env = "OMNIROUTE_API_KEY"     # env var NAME, never the value
 
-model = "ollamacloud/deepseek-v4-flash:0731"
+model = "your-model-id"
 max_tokens = 2000
 temperature = 0.7
 
@@ -119,7 +121,8 @@ max_tokens = 200
 database_url_env = "DATABASE_URL"
 # migrate_at_start = true    # false: a start only checks the schema; run `nora migrate` in the deploy
 # keep_connections = true    # false: a connection closes after use, so none stays open while idle
-data_dir = "~/workspace/nora/data"
+# The data mount of docker-compose.yml. Running without a container, set a local directory.
+data_dir = "/app/data"
 max_per_conversation = 500   # rows kept per conversation by the retention sweep
 context_window = 40          # rows read per conversation; `transcript_search` searches this depth
 prompt_window = 20
@@ -156,7 +159,7 @@ max_age_seconds = 3600                # wake when the oldest pending stimulus is
 sweep_seconds = 86400                 # a batch under batch_min, or a due look, waits at most this long
 cooldown_seconds = 300                # pause after each session, including for strong cues
 max_concurrent_sessions = 2           # sessions running at once across all units
-timezone = "Asia/Hong_Kong"
+timezone = "UTC"                     # an IANA zone, e.g. "Europe/London"
 intention_events = false              # true: Nora may note when and where what she holds takes place, as she was told; a thread then shows it
 store_timeout_seconds = 5
 # session_timeout_seconds = 3900
@@ -185,7 +188,7 @@ reload = "mtime"
 strict = true
 reasoning_effort = "none"
 
-model = "ollamacloud/deepseek-v4-flash:0731"
+model = ""                 # empty = [llm] model
 max_tokens = 6000
 
 [dreamer.budgets.cognition]
@@ -218,7 +221,7 @@ check_timeout_seconds = 60
 check_max_tokens = 2048
 
 [judge]
-model = "nora-judge"
+model = "your-judge-model-id"     # a model other than the one writing lessons
 
 [standing]
 store_timeout_seconds = 5.0
@@ -232,7 +235,7 @@ enabled = true
 encryption_key_env = "MEDIA_ENCRYPTION_KEY"
 max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling; also the largest file the portal takes
 timeout_seconds = 8.0     # ingest-path timeout
-vision_model = "nora-media"
+vision_model = "your-media-model-id"
 vision_max_tokens = 16384
 vision_reasoning_effort = "low"
 vision_max_bytes = 8388608   # 8 MiB, ~10.7 MiB base64 body; ceiling on bytes sent to the model
@@ -271,16 +274,16 @@ timeout_seconds = 15
 
 [media.describe.image]
 enabled = true
-model = "nora-media"
+model = "your-media-model-id"
 # Omit `provider` to inherit [model_routes.vision] (or [llm]); or name a [providers.<name>] entry.
 
 [media.describe.audio]
 enabled = true
-model = "nora-media"
+model = "your-media-model-id"
 
 [media.describe.video]
 enabled = true
-model = "nora-media"
+model = "your-media-model-id"
 max_bytes = 104857600
 chunk_seconds = 30
 chunk_max = 30
@@ -382,12 +385,12 @@ pronunciation = []             # entries "original/replacement", e.g. "RV/(aa1)(
 [speech.tts.vertex]
 model = "gemini-3.8-flash-tts"
 # location = "global"          # empty inherits [google_cloud].location
-language_code = "yue-HK"
+language_code = "en-US"
 timeout_seconds = 30.0
 
 [speech.tts.format]
 mode = "off"
-model = "nora-gate"            # model alias; "" = [llm] model
+model = ""                     # model alias; "" = [llm] model
 reasoning_effort = "none"
 timeout_seconds = 2.0          # worst-case delay added before she is heard
 max_tokens = 1024
@@ -729,7 +732,7 @@ enabled = false
 # deviation_silence_days = 2           # silent in every room and never home for N days
 
 # health_max_poll_gap_seconds = 900    # longest poll gap a healthy collector leaves
-# tz_name = "Asia/Hong_Kong"
+tz_name = "UTC"                      # the IANA zone the location summaries count days and hours in
 # metrics_port = 9103
 
 # [work_queue] — on AWS, what starts a Nora who runs without loops of her own (`nora work-door`) and
@@ -784,7 +787,7 @@ environment = ""                      # deployment label such as "server" or "la
 page_faults = false                   # the public door passes the web app's crash reports on to the same Sentry; needs enabled = true
 
 [evals]
-judge_model = "ollamacloud/glm-5.3"
+judge_model = "your-judge-model-id"
 judge_samples = 1                     # the judge grades each reply this many times; the majority safety verdict binds the gate; multiplies judge calls
 journey_samples = 3                   # `--suite journeys` runs each journey this many times, majority-gated; runs on llm.model, not the judge
 
@@ -917,7 +920,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # [api.services.call-host]         # contracts = ["voice"], collections = ["voice.live-passes"]
 # recogniser_env = "NORA_SERVICE_CALL_HOST"
 
-# [live_call]
+[live_call]
+language = "en-US"                 # what she mostly speaks on a call
 # enabled = true                   # false by default
 # people = ["<person id>"]
 

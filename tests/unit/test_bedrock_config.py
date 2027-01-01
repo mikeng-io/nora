@@ -107,7 +107,7 @@ def test_a_model_or_an_effort_that_cannot_run_is_told_without_a_call(
 def test_loading_asks_for_no_model_key(example_config_path, monkeypatch):
     text = example_config_path.read_text()
     for old, new in (
-        ('base_url = "http://localhost:20128/v1"\napi_key_env = "OMNIROUTE_API_KEY"',
+        ('base_url = "https://api.openai.com/v1"\napi_key_env = "OMNIROUTE_API_KEY"',
          'provider = "aws"'),
         ("comprehension = true", "comprehension = false"),
     ):

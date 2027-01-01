@@ -18,7 +18,8 @@ from nora.infra.sql.settings import Value
 
 #: `undone`: nobody took it in time, or it broke before anything was stored.
 RequestState = Literal["asked", "taken", "complete", "refused", "denied", "undone"]
-#: One that nobody took for so long is never carried out, so that it can't surprise anybody later,
+#: One that nobody took for so long is never carried out, so that it can't surprise anybody later
+#: (`nora_end_late_setting_request` in the database holds the same time, for the door),
 #: and one that was taken is tried again for no longer than this.
 _WAITS, _LONGEST = sa.text("interval '30 seconds'"), sa.text("interval '2 minutes'")
 
@@ -93,8 +94,9 @@ class SqlSettingRequests:
         """One of this person's own, ended now where nobody took it in time."""
         mine = (_C.id == id_, _C.person_id == person_id)
         async with self._engine.begin() as conn:
-            await conn.execute(sa.update(SETTING_REQUEST).where(*mine, _LATE)
-                               .values(state="undone"))
+            # The door may not change a request: the function ends this one, and only where late.
+            await conn.execute(sa.select(
+                sa.func.nora_end_late_setting_request(person_id, id_)))
             row = (await conn.execute(sa.select(*_READ).where(*mine))).one_or_none()
         return None if row is None else _request(row)
 

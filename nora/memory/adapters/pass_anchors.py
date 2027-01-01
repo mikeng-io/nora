@@ -76,7 +76,7 @@ class AnchorRead:
     review_evidence: tuple[tuple[str, str], ...] = ()
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
-    partial: str | None = None
+    partial: tuple[str, ...] = ()  # why these are not all, as `told_apart` takes them
     wake_anchors: tuple[str, ...] = ()
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
@@ -97,7 +97,7 @@ class _Seeds:
     review_evidence: tuple[tuple[str, str], ...] = ()
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
-    partial: str | None = None
+    partial: tuple[str, ...] = ()
     gathering_triggers: tuple[tuple[str, int], ...] = ()
     unshown_witness: str | None = None
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
@@ -258,8 +258,8 @@ class SqlPassAnchors:
             review_evidence=seeds.review_evidence,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
-            partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
-            standing=wake_standing, standing_cut=standing_cut,
+            partial=tuple(filter(None, (*seeds.partial, read.left_out))), wake_anchors=wake_anchors,
+            whole_unit=authority.whole_unit, standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads, matters=seeds.matters,
             unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
         )
@@ -383,7 +383,7 @@ class _AnchorQueries:
             for ref in (row.revision_id, *row.dependents)
             if ref is not None and ref not in claimed
         ))
-        visible, partial = await self._open_wake_refs(claimed_order, secondary)
+        visible, truncated = await self._open_wake_refs(claimed_order, secondary)
         stimulus_heads = await self._resolve_heads(claimed_order, visible)
         current, unreadable = await self._judge_unopened(tuple(
             key for key in claimed_order if key not in visible
@@ -407,7 +407,6 @@ class _AnchorQueries:
         ))
         ids = (*claimed_heads, *secondary_ids)
         touched, cut = await self._touched_intentions(tuple(visible))
-        partial = partial or ("anchor_links_bound" if cut else None)
         earlier = await self._earlier_verdicts(
             tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
         )
@@ -433,7 +432,8 @@ class _AnchorQueries:
                     for identity in _identities(image, visible[key].source)
                 ),
             ),
-            partial=partial,
+            partial=(*(("anchor_secondary_bound",) if truncated else ()),
+                     *(("anchor_links_bound",) if cut else ())),
             required_since=min(
                 (visible[key].event_time for key in ids if visible[key].event_time is not None),
                 default=None,
@@ -471,11 +471,11 @@ class _AnchorQueries:
 
     async def _open_wake_refs(
         self, claimed: tuple[str, ...], secondary: tuple[str, ...],
-    ) -> tuple[dict[str, GraphRow], str | None]:
+    ) -> tuple[dict[str, GraphRow], bool]:
         cap = _ANCHOR_BUDGET.anchors
         if len(claimed) + len(secondary) <= cap:
             rows = _opened(await self._read.open_rows((*claimed, *secondary)))
-            return {row.graph_id: row for row in rows}, None
+            return {row.graph_id: row for row in rows}, False
         visible = {
             row.graph_id: row for start in range(0, len(claimed), cap)
             for row in _opened(await self._read.open_rows(claimed[start:start + cap]))
@@ -483,10 +483,8 @@ class _AnchorQueries:
         remaining = max(0, cap - len(claimed))
         extra = await self._read.open_rows(secondary[:remaining]) if remaining else None
         if extra is not None:
-            rows = extra.values if extra.status == "partial" else _opened(extra)
-            visible.update((row.graph_id, row) for row in rows)
-        truncated = len(secondary) > remaining or (extra is not None and extra.status == "partial")
-        return visible, ("anchor_secondary_bound" if truncated else None)
+            visible.update((row.graph_id, row) for row in _opened(extra))
+        return visible, len(secondary) > remaining
 
     async def _resolve_heads(
         self, keys: tuple[str, ...], visible: dict[str, GraphRow],
@@ -563,7 +561,7 @@ class _AnchorQueries:
         if not refs:
             return frozenset(), False
         links, ends = await self._read.edge_batch(refs)
-        if links.status == "partial" and len(refs) > 1:
+        if links.stop and len(refs) > 1:
             half = len(refs) // 2
             first, first_cut = await self._touched_intentions(refs[:half])
             second, second_cut = await self._touched_intentions(refs[half:])
@@ -572,7 +570,7 @@ class _AnchorQueries:
             _records(links)
         return frozenset(
             key for key, row in ends.items() if row.kind == "intention" and row.state == "open"
-        ), links.status == "partial"
+        ), links.stop is not None
 
     async def review(self, data: ReviewInput, now: datetime) -> _Seeds:
         selected = await review_anchors(self._read, data, now, self._scope)
@@ -671,7 +669,7 @@ def _live(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
 
 
 def _records(result: GraphReadResult[_Row]) -> tuple[_Row, ...]:
-    if result.status != "ok":
+    if not result.whole:
         cause = "anchor_read_failed" if result.cause == "statement_failed" else result.cause
         raise RetrievalUnavailableError(cause or "anchor_read_bound")
     return result.values

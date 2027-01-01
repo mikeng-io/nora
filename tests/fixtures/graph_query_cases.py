@@ -193,7 +193,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
             result = await part.lexical(term)
         assert "measure-lexical" in result.ids, result
         if real_unit_growth:
-            assert result.cause == "lexical_breadth", result
+            assert "lexical_breadth" in result.reasons, result
 
     async def walk():
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:
@@ -208,7 +208,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
         async with adapter.open_retrieval(READ, frozenset(), None, bounds, NOW) as part:
             await part.resolve_exact_seeds(("measure-head",))
             result = await part.fresh_items({"measure-head": 0})
-        assert result.outside_window and not result.links
+        assert "time_window" in result.reasons and not result.links
 
     async def load():
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:
@@ -292,16 +292,13 @@ async def _timed_adversarial_searches(scenario, *, vector_seeded, seed, real_uni
         async with engine.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.vector(query, "fixture-model")
         if real_unit_growth:
-            assert result.status == "partial" or (
-                result.status == "ok" and len(result.values) == budget.rows
-            ), result
+            assert result.stop or len(result.values) == budget.rows, result
         else:
             assert result.status == "ok" and result.values[0].graph_id == "fixture-guess:1"
 
     async def common():
         async with engine.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.lexical(COMMON_REVIEW_TERM)
-        expected_status = "partial" if real_unit_growth else "ok"
-        assert result.status == expected_status and result.values, result
+        assert result.values and (result.stop is not None) == real_unit_growth, result
 
     return {"sparse_visibility": sparse, "common_term": common}

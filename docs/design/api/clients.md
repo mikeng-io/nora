@@ -26,13 +26,13 @@ rule. What separates daily use, host operations and outside models is the
 | client | door and caller | built from | for |
 |---|---|---|---|
 | **portal** (`portal/`) | public door, browser session and [fresh proof](../web/sign-in.md#fresh-proof) | generated from `/v1/contract` | daily human use, [live changes](conventions.md#live-changes), the [control panel](../web/control-panel.md) and every act that needs fresh proof |
-| **command line** (`nora`) | private door (operator credential) or public door (person's [client sign-in](callers.md#client-sign-in)); plus offline host commands (`app/`) | [client engine](#the-client-engine) (`clients/`) | host operations, maintenance, scripting and host bootstrap when Nora is stopped |
+| **command line** (`nora`) | private door (operator credential) or public door (person's [client sign-in](callers.md#client-sign-in)); plus offline host commands (`host_cli/`, `app/`) | [client engine](#the-client-engine) (`clients/`) | host operations, maintenance, scripting and host bootstrap when Nora is stopped |
 | **MCP server** | public door (person's [MCP grant](#mcp)) | [client engine](#the-client-engine) (`clients/`) | outside models and agents: application usage, data reads and writes, and granted control |
 
 ## The client engine
 
 The command line and the MCP server share one contract-driven **client engine** (`clients/`),
-which imports nothing of Nora's.
+which imports nothing of Nora's but her version.
 
 - **One discovery path.** At runtime it fetches `/v1/contract` from the server it talks to,
   reads the `x-nora-*` metadata and schemas ([conventions](conventions.md#versions)), and
@@ -67,13 +67,22 @@ small set of host commands for when she is stopped or must not be needed.
 | `nora get {collection} [id]` | a one-shot read (page, item or contract query) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](callers.md#client-sign-in) at one Nora, for this device |
-| `nora instance`, `setup`, `up`, `down`, `doctor`, `config`, `auth`, `db` | offline host commands for when Nora is not running or must not be needed: adding an [instance](../system/README.md#instances), its set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations; written by hand at the host (`app/`) |
+| `nora mcp`, `nora mcp login {server}`, `nora mcp logout` | the [MCP server](#mcp) on standard input and output, and the person's [MCP grant](#mcp) for it on this device |
+| `nora init`, `up`, `down`, `status`, `logs`, `platform`, `upgrade`, `doctor` | offline host commands that run her with Docker Compose: making an installation with its inside secrets, starting and stopping it, choosing its chat platforms, taking up a release and finding what is wrong (`host_cli/`) |
+| `nora instance`, `setup`, `config`, `auth`, `db` | offline host commands on what she holds at the host: adding an [instance](../system/README.md#instances), her set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations (`app/`) |
 
 - **Names are part of the contract.** Each collection and each operation kind has one stable
   name in `/v1/contract`. Renaming one is a breaking change.
 - **Only a caller while Nora runs.** Generated commands reach Nora through a door and hold none
   of her code. Work on what Nora holds while she runs is an API operation through the private or
   public door, never a command that opens her database directly.
+- **What runs her does not need her.** `host_cli/` imports nothing of Nora's, so it can be
+  installed where there is Docker and none of her code. What needs that code or her database, such as a
+  migration or the set-up link, it asks of her own command in her container. It deletes nothing
+  she knows.
+- **Installed without her as `nora-cli`.** That distribution (`packages/nora-cli/`) is `clients/`
+  and `host_cli/` under one `nora` command, at Nora's own version. Of each command that needs her
+  code it says how to run it in her container.
 - **Two doors, stated plainly.** At the host it uses the operator credential on the private door
   for operations and maintenance (`system`, `management` at instance level, `graph` lessons,
   `intake` corrections and naming, `unplaced-events`); elsewhere it uses a person's client
@@ -100,6 +109,16 @@ offline host command.
 - **Connected by an MCP grant.** Approved in the browser with OAuth authorization code and PKCE
   and [fresh proof](../web/sign-in.md#fresh-proof), bound to that person, that client, this Nora,
   the `mcp` [client class](callers.md#client-sign-in) and the operation kinds allowed.
+- **Kept apart from the command line's sign-in.** `nora mcp login` takes the browser's answer on
+  this device alone and keeps the grant in a store of its own (`clients/mcp_login.py`), readable by
+  that user only. The MCP server uses that grant, or one its environment gives it, and nothing
+  else: the command line's sign-in and the operator credential are refused, never a fallback. So
+  no outside model reads what only a person's own terminal may.
+- **Renewed by the MCP server, and only as an MCP grant.** It renews the kept grant when it runs out
+  or is refused, one process at a time, and uses a token only once Nora's own contract document has
+  shown that it is an MCP grant. A grant that cannot be renewed calls nothing, and the model is told
+  so. `nora mcp logout` removes the registration at the issuer before forgetting it, and keeps it if
+  asking again could end it.
 - **Fail-closed on writes and per-kind opt-in.** Each operation kind declares whether an MCP
   client may be granted it; silence means no, enforced both at approval and at the door. An MCP
   grant that names no kinds is read-only, and it can never submit a kind that needs fresh proof.

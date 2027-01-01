@@ -8,7 +8,8 @@ from typing import Protocol
 from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
-from nora.domain.clearance import Clearance
+from nora.domain.clearance import Clearance, whose_open
+from nora.domain.lineage import RenderRoom
 from nora.domain.managed import AccessUnreadError
 
 
@@ -37,6 +38,11 @@ class OwnPages:
         self._readers = Readers(access, lineage)
 
     async def __call__(self, person: str, unit: str | None = None) -> Mapping[str, Clearance]:
+        return {one: clearance for one, (_, clearance) in (await self._read(person, unit)).items()}
+
+    async def _read(
+        self, person: str, unit: str | None,
+    ) -> dict[str, tuple[RenderRoom, Clearance]]:
         if self._access.is_file_backend:
             raise AccessUnreadError("a page needs somebody who signed in")
         chat = self._readers.lineage.portal_room(person)
@@ -44,15 +50,21 @@ class OwnPages:
             {chat.unit} if chat is not None else set())
         # A unit all of whose rooms are missing is in no list of units.
         self._raise_unlisted(unit)
-        found: dict[str, Clearance] = {}
+        found: dict[str, tuple[RenderRoom, Clearance]] = {}
         for one in sorted(units if unit is None else units & {unit}):
-            _, clearance = await self._readers.clearance_of(person, one)
+            target, clearance = await self._readers.clearance_of(person, one)
             if clearance.unread:
                 raise AccessUnreadError("who is in a room could not be read")
             if clearance.rooms:
-                found[one] = clearance
+                found[one] = target, clearance
         self._raise_unlisted(unit)  # A listing may have run out meanwhile.
         return found
+
+    async def whose(self, kind: str, person: str, unit: str) -> frozenset[str]:
+        """Whose own things of `kind`, such as what they play, one person's own pages may tell in
+        `unit`; nobody's where it is no unit of theirs. Raises when a list could not be read."""
+        found = (await self._read(person, unit)).get(unit)
+        return frozenset() if found is None else whose_open(*found, unit, kind)
 
     def _raise_unlisted(self, unit: str | None) -> None:
         missing = self._readers.lineage.unlisted_units()

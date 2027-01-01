@@ -255,7 +255,8 @@ def render_reads(
 def render_graph_result(name: str, result: Mapping[str, object]) -> str:
     """Frame the rendered rows once, keeping coverage and failure information."""
     attrs = tuple((key, str(result[key])) for key in (
-        "status", "cause", "coverage", "match_count", "match_count_at_least", "rows_omitted",
+        "status", "limit", "cause", "coverage", "match_count", "match_count_at_least",
+        "rows_omitted",
     ) if key in result)
     rows = result.get("rows")
     body: list[str] = []

@@ -56,6 +56,7 @@ from nora.memory import (
     DO_NOT_SHARE,
     PointerKind,
     ReadingRoom,
+    ending_note,
     note_beside,
     remember_internal,
     remember_kept_here,
@@ -90,7 +91,6 @@ def _key(room: KnownRoom) -> str:
 
 _PROFILE_NOTES = {
     "nothing_found": "No profile claims were found for this room.",
-    "partial": "The profile read reached a limit.",
     "unavailable": "This room's profile could not be checked.",
 }
 
@@ -530,8 +530,8 @@ async def _room_profiles(c) -> tuple[dict[str, str], ...]:
 def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str, str]:
     profile = read.profile
     result = {"status": profile.status}
-    if profile.status in _PROFILE_NOTES:
-        result["note"] = _PROFILE_NOTES[profile.status]
+    if note := _PROFILE_NOTES.get(profile.status) or ending_note(profile.limits, profile.cause):
+        result["note"] = note
     if profile.status == "unavailable":
         return result
     for part, rows in profile.parts:
@@ -557,7 +557,8 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
                 summary = f"{summary} ({mark})"
             return {**result, "part": part, "summary": summary}
     if profile.status == "ok":  # nothing cited is shown, so nothing is found
-        return {"status": "nothing_found", "note": _PROFILE_NOTES["nothing_found"]}
+        return {**result, "status": "partial"} if profile.limits else {
+            "status": "nothing_found", "note": _PROFILE_NOTES["nothing_found"]}
     return result
 
 

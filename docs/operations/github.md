@@ -243,6 +243,35 @@ Both workflows use no third-party action — `gh` and `python3` only. That is al
 and `googleapis/release-please-action`, so a marketplace Discord action would be refused at
 run time.
 
+## Command line publication
+
+`.github/workflows/publish-cli.yml` puts the distribution `nora-cli` (`packages/nora-cli/`) of
+each stable release on PyPI, then its formula into the Homebrew tap. It is apart from
+`.github/workflows/release-images.yml`, so neither holds the other back. Every release is built
+and tried. Nothing is published until an owner has done this once, with the variable last:
+
+1. **The environment `pypi`** (Settings → Environments). Let only the branch `master` and tags
+   `v*` deploy to it.
+2. **PyPI's trust in it.** On PyPI, Publishing → Add a new pending publisher: project `nora-cli`,
+   owner `mikeng-io`, repository `nora`, workflow `publish-cli.yml`, environment `pypi`. No PyPI
+   token exists.
+3. **The tap**, which may come later. Create the public repository `mikeng-io/homebrew-tap` with
+   a first commit, and the environment `homebrew-tap` with the same limits as `pypi`. Give that
+   environment the secret `HOMEBREW_TAP_TOKEN`, a fine-grained token that may write the contents
+   of the tap alone. Without it the job says so, and leaves the formula in the artifact
+   `homebrew-formula`.
+4. **The switch**: `gh variable set NORA_PUBLISH_CLI --body true`.
+
+To try a release and publish nothing: Actions → publish-cli → Run workflow, with its tag. To
+publish one that was missed, run it from `master` with `dry_run` off. A run of a release that is
+on PyPI already leaves a file with the same SHA-256 as it is and goes on to the tap, which only
+the newest release changes. Other bytes under the same name end the run: PyPI never replaces a
+file, so the way out is the next release. A later build can give other bytes when the runner's
+Python compresses differently, and it ends so too.
+
+It publishes with `uv`, because no other publishing action is on the list of
+[allowed actions](#release-notifications).
+
 ## Merge rules
 
 On a private repository these need GitHub Pro (or Team for an organisation); on a public one

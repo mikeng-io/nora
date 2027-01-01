@@ -112,7 +112,7 @@ class AskedAboutRows:
             GraphReadTime(self._clock()), budget,
         ) as read:
             opened = await read.open_rows(tuple(ids))
-        if opened.status != "ok":
+        if not opened.whole:
             raise LookupError("the portal room's graph is unavailable")
         return frozenset(row.graph_id for row in opened.values
                          if not (row.deleted_source or row.revoked))

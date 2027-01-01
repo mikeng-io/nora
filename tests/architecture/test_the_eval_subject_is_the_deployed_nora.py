@@ -287,8 +287,7 @@ def test_the_generated_config_matches_the_deployment_or_is_refused():
 def test_the_models_are_the_deployments_aliases_not_a_raw_upstream_id(
     key: str, expected: str,
 ) -> None:
-    """`config.example.toml` names raw upstream ids
-    (`ollamacloud/deepseek-v4-flash:0731`). The deployment routes through
+    """`config.example.toml` names placeholders (`your-model-id`). The deployment routes through
     OmniRoute ALIASES, and an alias is what carries its fallback chain — so a
     raw id is both a different model and a different failure behaviour.
     """

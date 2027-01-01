@@ -35,13 +35,14 @@ from nora.clients import (
     add_sign_in_subcommands,
     do_command,
     get_command,
+    mcp_command,
     run_login,
     run_logout,
-    run_mcp,
 )
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
+from nora.host_cli import add_host_subcommands
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
     DatabaseRefusedError,
@@ -67,9 +68,7 @@ from nora.platform.signal import directory
 from nora.policy import Policy, PolicyError, load_policy
 from nora.secret import SecretError
 
-# Deliberately larger than `nora.app.adoption.DEFAULT_SCAN_LIMIT`: adoption is a
-# recurring chore competing for SQLite's single writer, while this is one
-# operator-initiated read that should cover the whole retained backlog.
+# Larger than adoption's, which recurs: one read by the operator covers the whole backlog.
 DEFAULT_SCAN_LIMIT = 5000
 #: Commands that are given how to read the configuration and where the database is.
 _WITH_DATABASE = (add_bridges_subcommand, add_registry_subcommand,
@@ -88,8 +87,7 @@ def add_subcommands(
 ) -> None:
     """Register commands on the daemon parser while preserving its global configuration option."""
     groups = subparsers.add_parser("groups", parents=[parent],
-        help="every group signal-cli knows, with its id and policy verdict",
-    )
+        help="every group signal-cli knows, with its id and policy verdict")
     groups.set_defaults(func=cmd_groups)
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
@@ -153,8 +151,7 @@ def add_subcommands(
     lessons_retire.add_argument("--why", required=True, help="reason shown in the command result")
     lessons_retire.add_argument("--apply", action="store_true", help="write")
     lessons_retire.set_defaults(func=cmd_lessons_retire)
-    # The lessons the doctrine check refused, with the law each pulled
-    # against. Operator-only by design.
+    # The lessons the doctrine check refused, with the law each pulled against.
     lessons_tensions = lessons_sub.add_parser(
         "tensions", parents=[parent],
         help="lessons refused for loosening a law rule, newest first",
@@ -210,8 +207,7 @@ def add_subcommands(
         "--no-record", action="store_true", help="print the report without writing it")
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
-    # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
-    # config_cli.py for the atomic-write and double-validation guarantees.
+    # The operator's safe way to change config.toml: written whole and validated twice.
     config_cli.add_config_subcommands(subparsers, parent)
     _add_api_subcommands(subparsers, parent)
     add_price_subcommand(subparsers, parent, _config, _database_url)
@@ -246,12 +242,13 @@ def _add_api_subcommands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register Nora's API commands: `nora get`, `nora do`, `nora mcp`, sign-in and `nora auth`."""
+    """Register the API's commands, `nora auth`, and those that run her on this computer."""
     add_call_subcommands(
         subparsers, parent, private_url=PRIVATE_API_BASE_URL, get=cmd_get, do=cmd_do)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
     add_mcp_subcommand(subparsers, parent, mcp=cmd_mcp)
     add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
+    add_host_subcommands(subparsers)
 
 
 def add_migrate_subcommand(
@@ -286,9 +283,9 @@ async def cmd_logout(args: argparse.Namespace) -> int:
 
 
 async def cmd_mcp(args: argparse.Namespace) -> int:
-    """`nora mcp`: serve MCP until its client leaves; an interrupt ends it while it waits."""
+    """`nora mcp`, its login and its logout; an interrupt ends each while it waits."""
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    return await asyncio.to_thread(run_mcp, url=str(args.url), token_env=str(args.token_env))
+    return await asyncio.to_thread(mcp_command, args)
 
 
 def _read_operator_token(config_arg: str) -> str:
@@ -338,9 +335,9 @@ def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
         raise CliError(str(exc)) from exc
 
 
-def _policy(cfg: Config) -> Policy:
+def _policy(cfg: Config, channels: ChannelDirectory | None = None) -> Policy:
     try:
-        return load_policy(cfg.policy_file)
+        return load_policy(cfg.policy_file, channels=channels)
     except PolicyError as exc:
         raise CliError(f"policy error: {exc}") from exc
 
@@ -442,12 +439,19 @@ async def cmd_openai_codex_login(args: argparse.Namespace) -> int:
 
 async def cmd_groups(args: argparse.Namespace) -> int:
     cfg = _config(args)
-    signal = cfg.platforms.signal
     policy = _policy(cfg)
+    if cfg.platforms.signal.enabled:
+        await _print_signal_groups(cfg, policy)
+    else:
+        print("signal is off in config.toml, so its groups are not asked for")
+    await _print_discord_guilds(cfg, policy)
+    return 0
+
+
+async def _print_signal_groups(cfg: Config, policy: Policy) -> None:
+    signal = cfg.platforms.signal
     try:
-        groups = await directory.list_groups(
-            base_url=signal.base_url, account=signal.account,
-        )
+        groups = await directory.list_groups(base_url=signal.base_url, account=signal.account)
     except directory.DirectoryError as exc:
         raise CliError(
             f"{exc}\n"
@@ -463,7 +467,9 @@ async def cmd_groups(args: argparse.Namespace) -> int:
     ):
         print(line)
 
-    # Reload policy against these same REST results so channel modes reflect live guild expansion.
+
+async def _print_discord_guilds(cfg: Config, policy: Policy) -> None:
+    """Reload policy against these same REST results, so channel modes reflect the live guilds."""
     discord_cfg = cfg.platforms.discord
     if discord_cfg.enabled:
         token = cfg.credentials.get(discord_cfg.token_env, "")
@@ -477,10 +483,8 @@ async def cmd_groups(args: argparse.Namespace) -> int:
             try:
                 guilds = await discord_directory.list_guilds(token=token)
                 for entry in guild_entries:
-                    raw = await discord_directory.list_channels(
-                        token=token, guild_id=entry.guild,
-                    )
-                    by_guild[entry.guild] = raw
+                    by_guild[entry.guild] = await discord_directory.list_channels(
+                        token=token, guild_id=entry.guild)
             except discord_directory.DirectoryError as exc:
                 error = str(exc)
             channels_dir = StaticChannelDirectory(
@@ -497,19 +501,11 @@ async def cmd_groups(args: argparse.Namespace) -> int:
                     if ch.parent_id
                 },
             )
-            policy = _policy_with(cfg, channels_dir)
+            policy = _policy(cfg, channels_dir)
         for line in report.render_discord_guilds(
             guilds=guilds, channels=by_guild, policy=policy, error=error,
         ):
             print(line)
-    return 0
-
-
-def _policy_with(cfg: Config, channels: ChannelDirectory) -> Policy:
-    try:
-        return load_policy(cfg.policy_file, channels=channels)
-    except PolicyError as exc:
-        raise CliError(f"policy error: {exc}") from exc
 
 
 async def cmd_presence_members(args: argparse.Namespace) -> int:
@@ -637,9 +633,8 @@ async def cmd_pending(args: argparse.Namespace) -> int:
     persons = _persons(cfg)
     limit = int(args.limit)
     if limit <= 0:
-        # `RecordStore.unattributed` returns `[]` for a non-positive limit, and
-        # the report would then say "no unattributed rows at all" — a false
-        # statement about the database produced by a typo in a flag.
+        # The store answers a non-positive limit with no rows, and the report would then say
+        # that there are none.
         raise CliError(f"--limit must be positive; got {limit}")
     url = _database_url(cfg)
     contacts, groups, note = await _directory(base_url=signal.base_url,

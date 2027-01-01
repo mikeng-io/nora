@@ -1,5 +1,6 @@
 """The templates are contracts: config.py's parser is written against config.example.toml."""
 
+import asyncio
 import re
 import shutil
 import tomllib
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from nora.__main__ import build_parser
 from nora.config import Config, LLMConfig, drop_removed_keys, load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,11 +31,25 @@ def test_config_example_exists_and_parses():
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
         "engagement", "proactive", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
-        "documents", "external_files", "google", "google_cloud",
+        "documents", "external_files", "google", "google_cloud", "live_call",
         "identity_file", "policy_file",
         "obs", "evals", "skills", "work_queue",
     }
     assert data["content_checks"] == {"enabled": False}
+
+
+def test_the_example_validates_and_names_nobodys_own_setup(capsys):
+    """What a new install copies is valid as it stands, has every platform off and carries no
+    one deployment's paths, gateway or models."""
+    path = ROOT / "config.example.toml"
+    text = path.read_text()
+    assert [own for own in ("~/workspace/nora", "localhost:20128", "ollamacloud/")
+            if own in text] == []
+    platforms = tomllib.loads(text)["platforms"]
+    assert [name for name, section in platforms.items() if section["enabled"]] == []
+    args = build_parser().parse_args(["config", "validate", "--config", str(path)])
+    assert asyncio.run(args.func(args)) == 0
+    assert "is valid" in capsys.readouterr().out
 
 
 # --- Drift between the template and the real deployment ---------------------
@@ -199,6 +215,11 @@ _MAY_DIFFER = {
     # The template names the primary upstream. Changes in gateway membership go undetected.
     "llm.model", "dreamer.model",
     "media.vision_model", "media.describe.image.model", "evals.judge_model",
+    # The template ships neutral placeholders where a deployment names its own models,
+    # zone and speaking language, and ships every platform off.
+    "judge.model", "media.describe.audio.model", "media.describe.video.model",
+    "speech.tts.format.model", "speech.tts.vertex.language_code",
+    "cognition.timezone", "analytics.tz_name", "live_call.language", "platforms.signal.enabled",
     # Three live opt-ins. Each is the deployment spending something the template must not
     # spend on a fresh operator's behalf, which is the same rule `image_gen.enabled` sits
     # under above — NOT drift.
@@ -335,7 +356,7 @@ def test_config_example_still_loads_through_the_config_model(tmp_path, monkeypat
     # Spot-check the drifted values actually landed in the typed model, rather
     # than trusting that "it loaded" means "it loaded what we think".
     # Literals pinned to the template values; update them together with the template.
-    assert cfg.llm.model == "ollamacloud/deepseek-v4-flash:0731"
+    assert cfg.llm.model == "your-model-id"
     assert cfg.llm.reasoning_effort == "low"
     assert cfg.llm.timeout_seconds == 360
 
@@ -360,10 +381,10 @@ def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypa
         loaded[name] = load(dst).dreamer
 
     example, live = loaded["config.example.toml"], loaded["config.toml"]
-    # A fresh install must reach an upstream without a local OmniRoute combo.
-    assert example.model == "ollamacloud/deepseek-v4-flash:0731", (
-        "the template must name a REACHABLE upstream for the Dreamer, not a "
-        "combo — a copied config has no OmniRoute combos defined"
+    # A fresh install names one model and has no gateway combos.
+    assert example.model == "", (
+        "the template's Dreamer must inherit [llm] model: a copied config "
+        "has no OmniRoute combos defined"
     )
     assert live.model, "the deployment must name a Dreamer lane at all"
     assert set(example.budgets) == set(live.budgets), (

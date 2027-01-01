@@ -53,16 +53,16 @@ OF_NORA = ('public-door', 'call-host')
 # inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
-    'stt': '48a97147526cad04b69a5c08c4a5c34f3839e8d40c5d36a7541cc1bacfa76168',
+    'stt': 'de2891a8d823a6a5ec5d9dfe68672b79eb5a2cf68dc0d4b6ab6662ec3f452bb6',
     'voice-sidecar': '75e2c3ffadcac1db1cbcad7a57d29e8d9468b071e7145e8d90b696fd2d4f7532',
-    'voice-wake': '07adf1ebfc31508963b0298917adf03aa5cae5951dff85df2cf48572414aa101',
-    'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
+    'voice-wake': '09e4efa2c0f0baaa2ca7b62c355bc52afc3c97d1fc48f13a08194526fbb2af43',
+    'face-recogniser': 'bc622a810635d53c2d085c34fc7237aa93ec349e9609c1dceb0051927b3158fd',
     'signal-bridge': '0c7d954e9beb8c171d033ed24676372c1fc444f4a124bc13c42031026d9ccc7e',
-    'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
+    'discord-bridge': 'ee9080dd1d8b3ebd3b262a54a6718cfb587fa5d1516407f4f2720e75337f31be',
     'whatsapp-bridge': '666941f37a6238faaea6005cfaad3c0cacada9b28442e42efc10aa7177aa40cc',
     'instagram-bridge': '50166e262042865efc2198708e8fb953f2a742cf570e93b15994d5d62f8007fd',
-    'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
-    'telegram-bridge': '3743c5dfcded996efdb84ebc7dbfb4df5a4f06ec82049423aea39973234b63fd',
+    'bridge-projection': '09bd7f430a1d3c39d7f4132a8de2f43f9d10fc91f7f3e87cbe3bcabc02d7e14a',
+    'telegram-bridge': '587a27051ac19353b0bd9441fc956d2b5cc447936d6886d30457d056e966d6e7',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
@@ -84,6 +84,8 @@ _LOCAL_ROOTS = ('nora', 'deploy')
 
 UPSTREAM, UPSTREAM_REGISTRY = 'mikeng-io/nora', 'ghcr.io/mikeng-io/nora-'
 REGISTRY = os.environ.get('NORA_IMAGE_REGISTRY') or UPSTREAM_REGISTRY  # a fork sets its own
+# The streets upstream's portal map draws (west,south,east,north); NORA_BASEMAP_BBOX names others.
+UPSTREAM_BASEMAP_BBOX = '113.80,22.12,114.52,22.60'
 AMD64, ARM64 = 'linux/amd64', 'linux/arm64'
 TAG = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 VERSION = re.compile(TAG.pattern + r'(?:-([1-9][0-9]*)-g([0-9a-f]{7,40}))?')
@@ -630,6 +632,10 @@ def publish_image(args, commit: str, previous: dict) -> None:
                          '--build-arg', f'NORA_BUILT_AT={stamp["built_at"]}']
             elif name.endswith('-bridge'):
                 extra = ['--build-arg', f'NORA_VERSION={args.version}']
+            elif name == 'portal':
+                box = os.environ.get('NORA_BASEMAP_BBOX') or (
+                    UPSTREAM_BASEMAP_BBOX if args.repo == UPSTREAM else '')
+                extra = ['--build-arg', f'BASEMAP_BBOX={box}']
             for filename in external:
                 (root / context / filename).write_bytes((Path(context) / filename).read_bytes())
             metadata = args.directory.resolve() / f'{name}.metadata.json'

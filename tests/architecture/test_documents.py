@@ -29,6 +29,10 @@ GOOD_ENGINEERING = _front("class: engineering\nsubject: how a change is checked\
     [
         ("docs/design/thing/README.md", GOOD_DESIGN),
         ("docs/engineering/process.md", GOOD_ENGINEERING),
+        (
+            "docs/research/a-claim.md",
+            _front("class: research\nsubject: what was found\nowns: []"),
+        ),
         ("docs/adr/0042-a-decision.md", _front("class: adr\nsubject: why x\nowns: []")),
         (
             "docs/guide/x.md",

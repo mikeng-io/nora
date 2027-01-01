@@ -52,7 +52,7 @@ class FakeMemberRead:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         cap = min(self._budget.anchors, self._budget.candidates)
         if asked > cap or len(values) > self._budget.rows:
-            return GraphReadResult("partial", values[: self._budget.rows],
+            return GraphReadResult("ok", values[: self._budget.rows],
                                    GraphStop("open", "candidates"))
         return GraphReadResult("ok", values)
 

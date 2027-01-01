@@ -124,7 +124,8 @@ async def test_a_list_of_rooms_is_from_each_it_tells_of_and_what_its_profile_is_
                 exposure="external",
                 graph_id="g", made_from=Lineage.of({ROW: (message("signal:elsewhere"),)}))
             return {key: SimpleNamespace(
-                profile=SimpleNamespace(status="ok", parts=(("about", (row,)),)),
+                profile=SimpleNamespace(
+                    status="ok", limits=(), cause=None, parts=(("about", (row,)),)),
                 origin_marker=lambda _row: "", from_direct_room=lambda _row: False)
                 for key in subjects}
 

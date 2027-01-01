@@ -168,7 +168,7 @@ async def test_each_part_that_loses_something_is_told_beside_what_the_walk_left_
     add_to = SqlWakeQuestions.add_to
 
     async def adds(service, base, *asked, **how):
-        return await add_to(service, replace(base, cause="edges_limit"), *asked, **how)
+        return await add_to(service, replace(base, limits=("edges_limit",)), *asked, **how)
     monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
     clock = _Clock(monkeypatch)
     _at(monkeypatch, "records", does="SELECT 1/0")
@@ -176,7 +176,7 @@ async def test_each_part_that_loses_something_is_told_beside_what_the_walk_left_
                         before="exact_vector_shortlist"):
         result = await _wake(home)
     assert result.shown & FOUND == {"entity", "old"}
-    assert result.cause == "edges_limit, meaning_time, records_unread"
+    assert result.cause == "meaning_time, records_unread"
 
 
 @pytest.mark.parametrize(("part", "read", "after", "lost"), [
