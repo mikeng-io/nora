@@ -58,9 +58,10 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   process may do any of it. The door does say who asks, so one that is taken over can ask as anybody but the operator,
   and the main process checks only whether that person may; a feature it switches without being checked at all.
 - **Who changed a setting is the main process's line too.** It stands in the journal of the operations on people, where the
-  door may write, and the database refuses every login but the main process's and the owner's a line of that kind and any change to one. A price
-  is not held so: the door changes one itself, so a door that is taken over can name anybody but the operator there. Nor is which person
-  a former one became, by which the web app tells the name: every process may write that.
+  door may write, and the database refuses every login but the main process's and the owner's a line of that kind and any change to one.
+  A price is not held so. The door writes that line itself and may leave out who, which is told as done at the host. Every
+  process may change a price and which line says who set it, the operator's too. Nor is the name shown held: every process
+  may write a person's name, and which person a former one became.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
   The door can add a candidate for any service.

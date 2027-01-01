@@ -22,7 +22,7 @@ from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.prices import SqlPrices
 from nora.infra.sql.process_logins import PROCESSES
-from nora.infra.sql.setting_reads import SqlSettingReads
+from nora.infra.sql.setting_reads import CHANGES_OF_SETTINGS, SqlSettingReads
 from tests.infra.test_setting_writers import _written
 from tests.infra.test_settings_store import GENERATED, _write
 from tests.process_logins import own_logins
@@ -75,6 +75,10 @@ async def engines(logins: dict[str, str]) -> AsyncIterator[dict[str, AsyncEngine
     finally:
         for engine in made.values():
             await engine.dispose()
+
+
+def test_every_kind_that_is_told_as_a_change_of_a_setting_is_tried_here() -> None:
+    assert {kind for kind, of in CHANGES_OF_SETTINGS.items() if of == "setting"} == set(KINDS)
 
 
 @pytest.mark.parametrize("process", PROCESSES)
