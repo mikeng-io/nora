@@ -15,7 +15,7 @@ from scripts import ci_ledger, ci_night, ci_shards
 from tests.architecture.test_ci_plan_ledger import shard_report
 
 ROOT = Path(__file__).resolve().parents[2]
-GREEN = {job: {"result": "success"} for job in ("plan", "backend", "web")}
+GREEN = {job: {"result": "success"} for job in ("plan", "backend", "web", "speed")}
 
 
 def _reports(*, red: str = "", shards: int = ci_shards.SHARDS) -> None:
