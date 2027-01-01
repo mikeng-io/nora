@@ -4,6 +4,7 @@ of them stand at the host, and carries out what the public door recorded."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
@@ -21,6 +22,7 @@ from nora.domain.connections import (
     PAUSE,
     ConnectionRefusal,
     KnownService,
+    OutsideAccount,
 )
 from nora.domain.credentials import CredentialActor, CredentialError, NoCredentialError
 from nora.infra.sql.connections import Attempt, ConnectionDesk, InUse
@@ -45,6 +47,20 @@ def account_label(identity: Any) -> str | None:
         if phone := _PHONE.fullmatch(form):
             return f"… {phone[1].partition('@')[0][-4:]}"
     return None
+
+
+def linked_account(identity: Any) -> OutsideAccount:
+    """Whose account a phone linked, by what the platform says."""
+    return OutsideAccount(identity.primary, account_label(identity))
+
+
+def linked_by_phone(
+    services: Sequence[KnownService], registry: Any,
+) -> dict[str, OutsideAccount]:
+    """The accounts among `services` that a phone links here and that are in use."""
+    return {service.id: linked_account(registry.identities[service.id]) for service in services
+            if service.relinks and registry.states.get(service.id) == _LIVE
+            and service.id in registry.identities}
 
 
 def kept_at_host(
@@ -93,8 +109,8 @@ class SetAside:
 
 class Connecting:
     """Runs for as long as Nora does. Without `custody` it only says what stands at the host.
-    `changed` is called after each round; `bridges` is what each said of itself: whether it has
-    the host's."""
+    `linked` tells which accounts a phone linked; `changed` is called after each round; `bridges`
+    is what each said of itself: whether it has the host's."""
 
     def __init__(
         self, desk: ConnectionDesk, services: Sequence[KnownService],
@@ -102,6 +118,7 @@ class Connecting:
         custody: CredentialCustody | None = None, trials: Mapping[str, Trial] | None = None,
         changed: Callable[[], Awaitable[None]] | None = None,
         platforms: SetAside | None = None, bridges: dict[str, bool] | None = None,
+        linked: Callable[[], Mapping[str, OutsideAccount]] = dict,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._desk, self._at_host, self._sleep = desk, at_host, sleep
@@ -109,7 +126,9 @@ class Connecting:
         self._custody, self._trials, self._changed = custody, trials or {}, changed
         self._platforms = platforms
         self._bridges = {} if bridges is None else bridges
+        self._linked = linked
         self._said: Mapping[str, str | None] | None = None
+        self._said_linked: Mapping[str, OutsideAccount] = {}
 
     async def run(self) -> None:
         while True:
@@ -122,10 +141,10 @@ class Connecting:
     async def once(self) -> None:
         """Say what stands at the host, then carry out what was asked, the oldest first."""
         used = {} if self._custody is None else await self._desk.in_use()
-        kept = self._at_host(used)
-        if kept != self._said:
-            await self._desk.say_at_host(kept)
-            self._said = kept
+        kept, linked = self._at_host(used), self._linked()
+        if (kept, linked) != (self._said, self._said_linked):
+            await self._desk.say_at_host(kept, linked)
+            self._said, self._said_linked = kept, linked
         if self._custody is None:
             return
         for asked in await self._desk.open_attempts():
@@ -250,14 +269,16 @@ def connecting(
     services = known_services(cfg)
 
     bridges = {} if keys is None else keys.own.at_host
+    linked = functools.partial(linked_by_phone, services, registry)
 
     def _kept(used: Collection[str]) -> dict[str, str | None]:
         return kept_at_host(services, cfg.credentials, registry, bridges, used)
 
     if keys is None:
-        return Connecting(ConnectionDesk(engine), services, _kept)
+        return Connecting(ConnectionDesk(engine), services, _kept, linked=linked)
     return Connecting(keys.desk, services, _kept, custody=keys.custody, trials=trials(cfg),
-                      changed=keys.keyring.refresh, platforms=SetAside(registry), bridges=bridges)
+                      changed=keys.keyring.refresh, platforms=SetAside(registry), bridges=bridges,
+                      linked=linked)
 
 
 def up_unless_set_aside(engine: Any) -> Callable[[str], Awaitable[bool]]:

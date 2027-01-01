@@ -1,4 +1,5 @@
-"""Linking WhatsApp again for somebody who asks in the web app (docs/design/platform/whatsapp.md).
+"""Linking WhatsApp, again or for the first time, for somebody who asks in the web app
+(docs/design/platform/whatsapp.md).
 
 The public door cannot reach a bridge. It records the request, and this loop of running Nora has
 the bridge carry it out. The code goes from the bridge to the browser sealed to the browser's own
@@ -21,6 +22,9 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from nora.app.bridge_endpoints import bridge_endpoint
+from nora.app.connecting import linked_account
+from nora.app.known_services import WHATSAPP
+from nora.infra.sql.connections import ConnectionDesk
 from nora.infra.sql.relinks import RelinkState, SqlRelinks
 from nora.platform.bridge.client import BridgeAdapter, BridgeUnavailableError
 
@@ -46,7 +50,11 @@ def seal(code: list[str], *, key: str, purpose: str) -> str:
 
 
 class LinkingBridge(Protocol):
-    async def link_again(self, attempt_id: str) -> tuple[str, list[str] | None]: ...
+    async def link_again(
+        self, attempt_id: str, *, first: bool = False,
+    ) -> tuple[str, list[str] | None]: ...
+
+    async def resolve_identity(self) -> Any: ...
 
     async def close(self) -> None: ...
 
@@ -55,10 +63,10 @@ class Relinking:
     """Carries out one request at a time, for as long as its page asks about it."""
 
     def __init__(
-        self, store: SqlRelinks, bridge: LinkingBridge, *,
+        self, store: SqlRelinks, bridge: LinkingBridge, desk: ConnectionDesk, *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self._store, self._bridge, self._sleep = store, bridge, sleep
+        self._store, self._bridge, self._desk, self._sleep = store, bridge, desk, sleep
 
     async def run(self) -> None:
         try:
@@ -77,8 +85,15 @@ class Relinking:
         asked = await self._store.next_relink()
         if asked is None:
             return False
+        # Who asked may choose the first account. Whether there is none is only known now, and where
+        # that can't be read this raises and the bridge is asked nothing.
+        first = asked.first and not await self._desk.has_account(WHATSAPP)
         try:
-            said, code = await self._bridge.link_again(str(asked.id))
+            said, code = await self._bridge.link_again(str(asked.id), first=first)
+            if said == "linked" and asked.first:
+                # It is done once it is on record which account that was, so that none follows it.
+                await self._desk.say_linked(
+                    WHATSAPP, linked_account(await self._bridge.resolve_identity()))
         except BridgeUnavailableError:
             return True  # it starts again with the new session, or is asked again
         if said == "starting":
@@ -102,4 +117,4 @@ def relinking(cfg: Any, engine: Any) -> Relinking | None:
     if not cfg.platforms.whatsapp.enabled:
         return None
     return Relinking(SqlRelinks(engine), BridgeAdapter(
-        "whatsapp", bridge_endpoint(cfg, "whatsapp")))
+        WHATSAPP, bridge_endpoint(cfg, WHATSAPP)), ConnectionDesk(engine))

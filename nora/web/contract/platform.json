@@ -1954,6 +1954,12 @@
     "additionalProperties": false,
     "description": "Link the account again after the platform signed it out. Sending the same one again keeps it\ngoing and brings each new code; soon after the last time it ends.",
     "properties": {
+     "first": {
+      "default": false,
+      "description": "Nora has no account on record there, so that any may be linked. It counts only while the bridge never had one either.",
+      "title": "First",
+      "type": "boolean"
+     },
      "id": {
       "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
       "title": "Id",

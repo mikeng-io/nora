@@ -32,13 +32,20 @@ CONNECTION = sa.Table(
     sa.CheckConstraint("wanted IN ('on', 'paused')", name="connection_wanted_check"),
 )
 
-# The services whose credential stands in the host's files, as the main process finds them: the
-# public door cannot see those files.
+# The services whose credential stands in the host's files or with its bridge, as the main process
+# finds them: the public door cannot see those. Of an account that a phone links here the row stays
+# once it is gone, so that no other takes its place as if it were the first.
 HOST_CONNECTION = sa.Table(
     "host_connection", METADATA,
     sa.Column("service", sa.Text, primary_key=True),
     sa.Column("account_name", sa.Text),
+    # By the platform's own id, and since when it is known.
+    sa.Column("account_key", sa.Text),
+    sa.Column("linked_at", sa.DateTime(timezone=True)),
+    sa.Column("here", sa.Boolean, nullable=False, server_default=sa.true()),
     sa.CheckConstraint("btrim(service) <> ''", name="host_connection_service_check"),
+    sa.CheckConstraint("btrim(account_key) <> ''", name="host_connection_account_check"),
+    sa.CheckConstraint("here OR account_key IS NOT NULL", name="host_connection_here_check"),
 )
 
 CREDENTIAL = sa.Table(

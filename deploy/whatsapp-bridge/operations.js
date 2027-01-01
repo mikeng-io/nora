@@ -153,6 +153,6 @@ export class Operations {
       try { held = await this.#record(id, op.id); } catch { return UNAVAILABLE; }
       if (held) return refused(op, 'rejected', 'operation_conflict');
     }
-    return answer(linkItem(op.id, await links.ask(id)));
+    return answer(linkItem(op.id, await links.ask(id, { first: op.first === true })));
   }
 }

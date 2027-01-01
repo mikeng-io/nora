@@ -1784,6 +1784,7 @@ export const en = {
   "manage.link.showing": "On the phone with Nora's WhatsApp, open Linked devices, tap Link a device and scan this. The code renews itself.",
   "manage.link.joining": "Scanned. WhatsApp is linking.",
   "manage.link.linked": "Linked. Nora is back on WhatsApp in about a minute.",
+  "manage.link.linkedFirst": "Linked. Nora is on WhatsApp in about a minute.",
   "manage.link.other_number": "That phone has another number than the one Nora had, so it was not linked. If its linked devices show a new one, remove it there.",
   "manage.link.no_number": "Nora can't tell which number she had, so this has to be done on her own machine.",
   "manage.link.working": "WhatsApp is not signed out any more.",

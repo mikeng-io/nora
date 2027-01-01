@@ -1754,6 +1754,7 @@ export const hans: Catalogue = {
   "manage.link.showing": "在 Nora 的 WhatsApp 手机上打开“已关联的设备”，点“关联设备”，再扫描这个二维码。它会自动更新。",
   "manage.link.joining": "已扫描，WhatsApp 正在连接。",
   "manage.link.linked": "已连接。Nora 大约一分钟后会回到 WhatsApp。",
+  "manage.link.linkedFirst": "已连接。Nora 大约一分钟后可以使用 WhatsApp。",
   "manage.link.other_number": "那部手机的号码跟 Nora 原来的不同，所以没有连接。如果它的已关联设备多了一项，请在那里移除。",
   "manage.link.no_number": "Nora 不知道原来是哪个号码，所以要在她自己的机器上处理。",
   "manage.link.working": "WhatsApp 已经不是退出状态。",

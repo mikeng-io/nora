@@ -23909,7 +23909,7 @@
    },
    "relink_operations.relink": {
     "additionalProperties": false,
-    "description": "Typed request body for `relink`. `key` is the public half of a key pair that the browser\nmade for this: a P-256 point, uncompressed, in base64url.",
+    "description": "Typed request body for `relink`. Where Nora never had an account there it links the\nfirst, which takes every management action. `key` is the public half of a key pair that the\nbrowser made for this: a P-256 point, uncompressed, in base64url.",
     "properties": {
      "id": {
       "format": "uuid",

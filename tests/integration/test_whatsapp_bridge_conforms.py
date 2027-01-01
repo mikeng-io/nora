@@ -21,18 +21,26 @@ import sqlalchemy as sa
 from aiohttp import web
 
 from nora.app.api import build_private_door, private_operations
+from nora.app.relink import Relinking
 from nora.domain.actions import ActionOwner
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment, OutboundQuote
 from nora.domain.self_presence import transport_state
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.schema import BRIDGE_EVENT, MESSAGES
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.calls import BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.calls import (
+    BridgeEndpoint,
+    BridgeNotSetUpError,
+    BridgeUnavailableError,
+)
 from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.web.v1.services import Services, issue_service_credential
+from tests.infra.test_relink_door import Browser
 from tests.ports import lease_port
 from tests.web.examine_server import run as examine_server
 
@@ -455,6 +463,68 @@ async def test_the_bridge_outlives_the_connections_postgres_closes(
         assert await bridge.sent() == ["text"] * 4
         assert await bridge.ask("GET", "/starts") == {"starts": 1}
     await engine.dispose()
+
+
+async def test_a_bridge_that_never_had_an_account_is_linked_once_nora_says_it_is_the_first(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    """Running Nora's own loop over the record and the bridge, from nothing to a sent message."""
+    engine, browser, id_ = create_sql_engine(clean_pg_url), Browser(), uuid4()
+    store, desk = SqlRelinks(engine), ConnectionDesk(engine)
+    async with _running(
+        clean_pg_url, tmp_path, STAND_IN_NEVER_LINKED="1",
+    ) as bridge, bridge.nora() as nora:
+        async def _waits() -> bool:
+            try:
+                await nora.resolve_identity()
+            except BridgeNotSetUpError:
+                return True
+            except BridgeUnavailableError:  # it is starting
+                return False
+            raise AssertionError("it has an account")
+
+        await _until(_waits)
+        assert await nora.link_again("l0") == ("no_number", None)
+
+        loop = Relinking(store, BridgeAdapter("whatsapp", BridgeEndpoint(bridge.address, GOOD)),
+                         desk)
+        await store.ask_relink(id_, person_id="carol", key=browser.key, first=True)
+
+        async def _is(state: str) -> str | None:
+            await loop.once()
+            found = await store.watch_relink(id_, person_id="carol", everything=True)
+            assert found is not None
+            assert found.state in ("asked", "showing", "joining", "linked")
+            return (found.sealed or "linked") if found.state == state else None
+
+        await _until(lambda: _is("showing"))
+        assert browser.opens(str(await _is("showing")), str(id_))[0].startswith("1111111")
+        assert not await desk.has_account("whatsapp")
+        await bridge.ask("POST", "/scan", seconds=0)
+        await _until(lambda: _is("linked"))
+        assert await desk.has_account("whatsapp")
+        facts = (await SqlConnections(engine).connection_facts())["whatsapp"]
+        assert (facts.account_key, facts.account_name) == ("+85290000001", "… 0001")
+        assert await bridge.ask("GET", "/starts") == {"starts": 2}
+        assert await nora.link_again("l2", first=True) == ("working", None)
+        assert (await nora.send(target=TARGET, text="hello")).ok
+    await engine.dispose()
+
+
+async def test_a_bridge_that_could_not_start_with_a_session_links_none(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    async with _running(
+        clean_pg_url, tmp_path, STAND_IN_NEVER_LINKED="1", NORA_BRIDGE_ACCOUNT_KEY="",
+    ) as bridge, bridge.nora() as nora:
+        async def _answers() -> bool:
+            with suppress(BridgeUnavailableError):
+                return bool(await nora.link_again("l1", first=True))
+            return False
+
+        await _until(_answers)
+        assert await nora.link_again("l1", first=True) == ("failed", None)
+        assert await bridge.ask("GET", "/starts") == {"starts": 1}
 
 
 @pytest.mark.parametrize("installed", [False, True], ids=["just scanned", "about to restart"])

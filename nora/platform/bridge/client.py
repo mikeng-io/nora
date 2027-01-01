@@ -183,10 +183,14 @@ class BridgeAdapter(DegradeLatch):
         if self._transport_owner is None:
             await self._calls.close()
 
-    async def link_again(self, attempt_id: str) -> tuple[str, list[str] | None]:
+    async def link_again(
+        self, attempt_id: str, *, first: bool = False,
+    ) -> tuple[str, list[str] | None]:
         """How an attempt to link the account again stands, which this question begins or keeps
-        going, and the rows of the code to scan while there is one. It is never logged."""
-        outcome, item = await self._calls.submit({"id": attempt_id, "kind": "relink"})
+        going, and the rows of the code to scan while there is one. It is never logged.
+        `first`: Nora has no account on record there."""
+        outcome, item = await self._calls.submit(
+            {"id": attempt_id, "kind": "relink", **({"first": True} if first else {})})
         if outcome == "complete":
             return "linked", None
         if outcome == "rejected":

@@ -24,7 +24,7 @@ no campaigns, no broadcasts, no outbound automation to unknown people. Calls
 are never answered. Pairing links the account and puts its credentials in the
 bridge's session store; losing that store requires re-pairing and does not
 touch Nora's record. The first time, whoever [connects it](../system/connections.md#how-each-is-made)
-scans a code with the phone of that account, is shown its number and confirms it. A logout stops reconnecting and leaves health able to say
+[scans a code](#the-first-account) with the phone of that account, and is then shown its number. A logout stops reconnecting and leaves health able to say
 the account is unpaired. Credentials never reach logs, traces, fixtures or the
 model. An official business integration would be a different account and trust
 design, not a configuration of this bridge.
@@ -135,3 +135,17 @@ page ◄── reads the sealed code ◄── request row ◄── running Nor
 - **The old session stays until the new one works.** The new one is made in a directory of its own.
   The bridge starts anew with it and goes back to the old one if WhatsApp turns the new one away
   before it was ever open.
+
+## The first account
+
+Where Nora never had an account on WhatsApp, the same way links the first one, whatever its number. Having its phone
+at hand and scanning with it is what says that it is meant, so nothing is asked after that.
+
+- **Whoever asks holds [every management action](../system/connections.md#how-one-stands)**, and not only *manage credentials*. The
+  door records that with the request. One who loses any of them while the code is shown is shown it no more.
+- **Her own record says that it is the first**, and running Nora asks it again at each step. Where it can't be read nothing
+  is linked. A bridge whose store is empty is no proof: an account that was there stays on record, and the next phone is
+  then not taken for the first.
+- **The bridge has to agree.** It links a first account only where it never had a session, so the word of Nora alone
+  replaces none.
+- **Which account it became is on record before anybody is told that it is linked.** From then on only that one is linked again.

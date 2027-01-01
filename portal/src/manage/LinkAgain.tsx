@@ -25,8 +25,8 @@ async function ask(id: string, key: string, person: string): Promise<Act> {
   return (await call).data?.outcome === "pending" ? { outcome: "complete" } : acted(call as Parameters<typeof acted>[0]);
 }
 
-/** Links WhatsApp again with a code that only this page can open. It is held here alone, and Nora ends it soon after the page stops asking. `out`: it is signed out. */
-export function LinkAgain({ out }: { out: boolean }) {
+/** Links WhatsApp with a code that only this page can open. It is held here alone, and Nora ends it soon after the page stops asking. `out`: it can be linked now. `first`: no phone was linked before, and what its button then says. */
+export function LinkAgain({ out, first }: { out: boolean; first?: string | undefined }) {
   const { act, busy, failure } = useActHere(), client = useQueryClient();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [seen, setSeen] = useState<Seen>({ state: "asked" });
@@ -65,12 +65,12 @@ export function LinkAgain({ out }: { out: boolean }) {
       {asked && (
         <div className="adding swap">
           {rows && <Code rows={rows} label={t("manage.link.picture")} />}
-          <p className="small" role="status">{t(away ? "manage.link.away" : `manage.link.${state}`)}</p>
+          <p className="small" role="status">{t(away ? "manage.link.away" : state === "linked" && first ? "manage.link.linkedFirst" : `manage.link.${state}`)}</p>
         </div>
       )}
       {failure}
       {going ? <Button variant="ghost" onClick={() => setAsked(null)}>{t("manage.link.stop")}</Button>
-        : state !== "linked" && state !== "no_number" && <Button disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
+        : state !== "linked" && state !== "no_number" && <Button disabled={busy} onClick={() => void begin()}>{asked ? t("manage.link.anew") : (first ?? t("manage.link.go"))}</Button>}
     </div>
   );
 }

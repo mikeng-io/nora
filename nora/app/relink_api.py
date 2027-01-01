@@ -1,16 +1,21 @@
 """The `management` operation `relink`: whoever may manage credentials has WhatsApp linked again
-with a code that only their own browser can open (docs/design/platform/whatsapp.md)."""
+with a code that only their own browser can open (docs/design/platform/whatsapp.md). Her first
+account there is linked the same way, by whoever holds every management action."""
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from nora.app.status_api import ByManagement, refused_to_manage
+from nora.app.connections_api import WhoConnects, asked_of
+from nora.app.known_services import WHATSAPP
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -22,17 +27,21 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.infra.sql.connections import ConnectionFacts
 from nora.infra.sql.relinks import OPEN_STATES, Relink, RelinkState, SqlRelinks
 from nora.web.v1 import OperationKindSpec, OperationRoute
 from nora.web.v1.operations import FreshProofCheck
+
+log = logging.getLogger("nora.app.relink_api")
 
 _SOURCE = "management.relink"
 _SELF = Scope(kind=ScopeKind.SELF)
 
 
 class RelinkOperation(BaseModel):
-    """Typed request body for `relink`. `key` is the public half of a key pair that the browser
-    made for this: a P-256 point, uncompressed, in base64url."""
+    """Typed request body for `relink`. Where Nora never had an account there it links the
+    first, which takes every management action. `key` is the public half of a key pair that the
+    browser made for this: a P-256 point, uncompressed, in base64url."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -79,10 +88,11 @@ def _outcome(state: RelinkState) -> OperationOutcome:
 
 
 def relink_operations_route(
-    store: SqlRelinks, *, by_management: ByManagement, fresh_proof: FreshProofCheck,
+    store: SqlRelinks, *, who: WhoConnects, fresh_proof: FreshProofCheck,
+    facts: Callable[[], Awaitable[Mapping[str, ConnectionFacts]]],
 ) -> OperationRoute:
-    """Declare `relink` beside people's kinds on `POST /v1/management/operations`.
-    `by_management` says who may manage credentials; nobody else has it."""
+    """Declare `relink` beside people's kinds on `POST /v1/management/operations`. `who` says what
+    somebody may do with connections, `facts` what is on record of each."""
 
     def _answer(
         outcome: OperationOutcome, payload: RelinkItem | None = None,
@@ -90,18 +100,30 @@ def relink_operations_route(
         return OperationAnswer(outcome=outcome, payload=payload, observed_at=datetime.now(UTC),
                                source=_SOURCE, scope=_SELF)
 
+    async def _asked_by(caller: Caller) -> tuple[OperationOutcome | None, bool]:
+        """Why `caller` may not have one linked, or None, and whether it would be her first."""
+        refused, everything = await asked_of(caller, who)
+        if refused is not None:
+            return refused, False
+        try:
+            first = not (await facts()).get(WHATSAPP, ConnectionFacts()).had_account
+        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+            log.error("whether WhatsApp had an account is unavailable: %s", type(exc).__name__)
+            return OperationOutcome.UNAVAILABLE, False
+        return (OperationOutcome.DENIED if first and not everything else None), first
+
     async def _refused_first(request: OperationRequest) -> OperationAnswer[RelinkItem] | None:
-        refused = await refused_to_manage(request.caller, by_management)
+        refused, _ = await _asked_by(request.caller)
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[RelinkItem]:
         body, person = request.payload, request.caller.person_id
         if not isinstance(body, RelinkOperation):
             raise TypeError("unexpected relink payload")
-        refused = await refused_to_manage(request.caller, by_management)
+        refused, first = await _asked_by(request.caller)
         if refused is not None or person is None:
             return _answer(refused or OperationOutcome.DENIED)
-        found = await store.ask_relink(body.id, person_id=person, key=body.key)
+        found = await store.ask_relink(body.id, person_id=person, key=body.key, first=first)
         if found is None:
             return _answer(OperationOutcome.REJECTED)
         return _answer(_outcome(found.state), _item(found))
@@ -112,14 +134,15 @@ def relink_operations_route(
             asked = UUID(request.item_id or "")
         except ValueError:
             asked = None
-        allowed = (None if asked is None or person is None
-                   else await refused_to_manage(request.caller, by_management))
+        allowed, everything = ((None, False) if asked is None or person is None
+                               else await asked_of(request.caller, who))
         if allowed is OperationOutcome.UNAVAILABLE:
             return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=now,
                         source=_SOURCE, scope=_SELF, failed_sources=(_SOURCE,), complete=False)
         found = None
         if allowed is None and asked is not None and person is not None:
-            found = await store.watch_relink(asked, person_id=person)
+            found = await store.watch_relink(
+                asked, person_id=person, everything=everything)
         return Read(outcome=ReadOutcome.NOTHING_FOUND if found is None else ReadOutcome.OK,
                     payload=None if found is None else _item(found), observed_at=now,
                     source=_SOURCE, scope=_SELF)

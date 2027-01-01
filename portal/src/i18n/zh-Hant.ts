@@ -1754,6 +1754,7 @@ export const hant: Catalogue = {
   "manage.link.showing": "在 Nora 的 WhatsApp 手機上打開「已連結裝置」，按「連結裝置」，再掃描這個 QR code。它會自動更新。",
   "manage.link.joining": "已掃描，WhatsApp 正在連結。",
   "manage.link.linked": "已連結。Nora 大約一分鐘後會回到 WhatsApp。",
+  "manage.link.linkedFirst": "已連結。Nora 大約一分鐘後可以使用 WhatsApp。",
   "manage.link.other_number": "那部手機的號碼跟 Nora 原本的不同，所以沒有連結。如果它的已連結裝置多了一項，請在那裏移除。",
   "manage.link.no_number": "Nora 不知道原本是哪個號碼，所以要在她自己的機器上處理。",
   "manage.link.working": "WhatsApp 已經不是登出狀態。",

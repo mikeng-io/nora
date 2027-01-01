@@ -52,7 +52,7 @@ async def key_now(key: OutsideKey) -> str:
 class KnownService:
     """One outside service. `asks` are the names its credentials are kept under; `part` is the
     health part that tells of it. `connects`: this Nora can use what is given for it here.
-    `relinks`: she can link the phone she had there before again."""
+    `relinks`: a phone is linked here, her first one or the one she had before."""
 
     id: str
     use: ServiceUse

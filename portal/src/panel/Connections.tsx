@@ -102,11 +102,11 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 const whyNot = (way: Connected) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
 /** How one stands, with why where it is not as it should be, and what is to be done at its page. The hint is for the eye: the name of the row is what leads there. */
 function HowItStands({ way, others }: { way: Connection; others: boolean }) {
-  const { state, offers } = way, why = whyNot(way), hint = (word: string) => <span className="cp-go" aria-hidden="true">{word}<ArrowRight className="i" /></span>;
+  const { state } = way, why = whyNot(way), hint = (word: string) => <span className="cp-go" aria-hidden="true">{word}<ArrowRight className="i" /></span>;
   return (
     <>
       <Stands way={way} />
-      {state === "not_set_up" && offers.includes("connect") && <> {hint(p("con.connect"))}</>}
+      {state === "not_set_up" && takes(way) && <> {hint(p("con.connect"))}</>}
       {why && <span className="cp-do small">{sentences([why, !others && atHost(way)])}{mendable(way) && <> {hint(does(way))}</>}</span>}
     </>
   );
@@ -116,5 +116,5 @@ function HowItStands({ way, others }: { way: Connection; others: boolean }) {
 function inShort(way: Connection, others: boolean) {
   const { kind, state, last_written_at: last } = way, why = whyNot(way), stands = <Stands way={way} />;
   if (why) return { says: <Wants is={stands}>{sentences([why, !others && atHost(way)])}</Wants> };
-  return { says: kind === "chat" && last ? <><span className="sr">{p("ways.wrote")}: </span>{age(last)}</> : purposeOf(way), value: state !== "not_set_up" ? stands : way.offers.includes("connect") && <span className="cp-go">{p("con.connect")}</span> };
+  return { says: kind === "chat" && last ? <><span className="sr">{p("ways.wrote")}: </span>{age(last)}</> : purposeOf(way), value: state !== "not_set_up" ? stands : takes(way) && <span className="cp-go">{p("con.connect")}</span> };
 }

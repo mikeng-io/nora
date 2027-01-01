@@ -16,6 +16,8 @@ import { ME, ROOM } from './world.mjs';
 const KEPT = process.env.STAND_IN_KEPT;
 /** A container that exists already, in place of a process here. */
 const CONTAINER = process.env.STAND_IN_CONTAINER;
+/** It starts as it is installed, before any phone was linked. */
+const NEVER_LINKED = Boolean(process.env.STAND_IN_NEVER_LINKED);
 const PORT = Number(process.env.NORA_BRIDGE_PORT);
 const FOLDER = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const docker = (...args) => promisify(execFile)('docker', args);
@@ -127,14 +129,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 const session = path.join(KEPT, 'session');
-if (!existsSync(path.join(session, 'creds.json'))) {
+if (NEVER_LINKED) mkdirSync(session, { recursive: true });
+else if (!existsSync(path.join(session, 'creds.json'))) {
   mkdirSync(session, { recursive: true });
   writeFileSync(path.join(session, 'creds.json'), JSON.stringify({ ...initAuthCreds(), me: ME }, BufferJSON.replacer));
 }
 // A container reaches it by the host's address; a process of this machine by the loopback alone.
 server.listen(Number(process.env.STAND_IN_PORT ?? 0), CONTAINER ? '0.0.0.0' : '127.0.0.1', async () => {
   await start();
-  await opened.promise;
+  if (!NEVER_LINKED) await opened.promise;
   console.log(JSON.stringify({ control: `http://127.0.0.1:${server.address().port}`, ...address() }));
 });
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, async () => { await stop(); process.exit(0); });

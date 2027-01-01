@@ -7,7 +7,6 @@ is the one that decides: what is refused here is refused early, not instead."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -19,12 +18,13 @@ from nora.app.connections_api import (
     Connections,
     Held,
     WhoConnects,
+    asked_of,
     offers_of,
     open_attempt_for,
     revision_of,
 )
 from nora.app.operator_caller import asker, callers_by
-from nora.app.status_api import read_of_held, refused_to_manage
+from nora.app.status_api import read_of_held
 from nora.domain.api import (
     Caller,
     ContractName,
@@ -212,29 +212,17 @@ def connection_operations_route(
         return OperationAnswer(outcome=outcome, payload=payload, observed_at=datetime.now(UTC),
                                source=_SOURCE, scope=_SELF)
 
-    async def _asked_of(caller: Caller) -> tuple[OperationOutcome | None, bool]:
-        """Why `caller` may ask for nothing, or None, and whether they hold every action."""
-        told: list[Held | None] = []
-
-        async def _note(caller: Caller, read: Callable[[bool], Awaitable[Any]]) -> Any:
-            async def _with(held: Held | None) -> Any:
-                told.append(held)
-                return await read(held is not None)
-            return await who(caller, _with)
-
-        return await refused_to_manage(caller, _note), told == ["everything"]
-
     async def _refused_first(
         request: OperationRequest,
     ) -> OperationAnswer[ConnectionChange] | None:
-        refused, _ = await _asked_of(request.caller)
+        refused, _ = await asked_of(request.caller, who)
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ConnectionChange]:
         body, person = request.payload, asker(request.caller)
         if not isinstance(body, _Asked):
             raise TypeError("unexpected connection payload")
-        refused, everything = await _asked_of(request.caller)
+        refused, everything = await asked_of(request.caller, who)
         if refused is not None or person is None:
             return _answer(refused or OperationOutcome.DENIED)
         kind: str = getattr(body, "kind", "")
