@@ -1,7 +1,7 @@
 {
   "services": {
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:5d66debdbf2df3a63d0fee5e57cd99a114af372dd044d4ccf6637fb2599f1205",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:9231fcd22c2e8f84ff565323451444cb3bd5098581d30b8b36ec9b7e31b03e9f",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -59,7 +59,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:a61749ef4582ba40ec559c7f3582dca08b64577db9b9edb1162b9e0cd5a7351c",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:74e065367520a3e9e9afa4310c77cb7fe6be1e8f3b92baacca7a231a9c7f231b",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -122,7 +122,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:9b06eb8e7c718e23ea94fd80cd55aa66d8e27fab23e484e1dc73d5ca960c3f8b",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:ecd65119464b1f8539a6f8aaa9b1c41e52d0d41769fc808805486780f8c6d517",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -182,7 +182,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:1bb944bdaa39683796e62f40179e7eff3dad9663b39a02572e4cce4470beebcb",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:77e07935268d5c7db2dd30da66f923c44ab8c694a2230833269fe2922fc940ab",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -250,7 +250,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:4cc720ffde314f943e78c9fe23ff4346c7d427dc49e455f2c586170f4fd6036b",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:ec577420714972e551f85ddabd613f6b3efd8296dacf5a91d380b3a8b62f51f7",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -306,7 +306,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f4eaceffc9b4c5c8e3e371de4a0ba0f3c8ae96185abc3e4ad72de2f4d5019a1a",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:8faef4a874c63b585f0b65c76f5d80259266daa416f8518e22f2adf1096acd9c",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -411,7 +411,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:b1376c542b20f5ce7fd466fbf01bc80c16102b5022443d260a996dad04b3fc2e",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:481f95c0bdd84bfa3ac4cb16344813ebe83f25cd2afdf6d885a8c6fd80690015",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -429,7 +429,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f4eaceffc9b4c5c8e3e371de4a0ba0f3c8ae96185abc3e4ad72de2f4d5019a1a",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:8faef4a874c63b585f0b65c76f5d80259266daa416f8518e22f2adf1096acd9c",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -485,7 +485,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f4eaceffc9b4c5c8e3e371de4a0ba0f3c8ae96185abc3e4ad72de2f4d5019a1a",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:8faef4a874c63b585f0b65c76f5d80259266daa416f8518e22f2adf1096acd9c",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -995,7 +995,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:f4eaceffc9b4c5c8e3e371de4a0ba0f3c8ae96185abc3e4ad72de2f4d5019a1a",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:8faef4a874c63b585f0b65c76f5d80259266daa416f8518e22f2adf1096acd9c",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1078,7 +1078,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:dc20a61521f5e39516c0f1c57828c7309bb0ea465fcef635c1c12aba3d1293b9",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:2a8ac1f5d5ef1f3a6252c6b2d168d505e0a381a22155eb7520d8b583b2700acb",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1182,7 +1182,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:f4eaceffc9b4c5c8e3e371de4a0ba0f3c8ae96185abc3e4ad72de2f4d5019a1a",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:8faef4a874c63b585f0b65c76f5d80259266daa416f8518e22f2adf1096acd9c",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
@@ -1596,7 +1596,7 @@
         "mem_reservation": "64m",
         "labels": {
           "io.nora.release.issuer": "true",
-          "io.nora.files": "8be2646381cd487d"
+          "io.nora.files": "3a28b88ceb15eb9c"
         },
         "networks": [
           "ory-issuer"
@@ -1657,7 +1657,7 @@
         "content": "# No shell tracing: psql's password prompts consume the cleartext locally.\nset -eu\npsql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT 'CREATE ROLE hydra'\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hydra')\n\\gexec\nALTER ROLE hydra LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n\nSELECT 'CREATE DATABASE hydra OWNER hydra'\n WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'hydra')\n\\gexec\nBEGIN;\nALTER DATABASE hydra OWNER TO hydra;\nREVOKE CONNECT ON DATABASE hydra FROM PUBLIC;\n-- Ory's own provisioning has closed the other databases to everybody else.\nREVOKE CONNECT ON DATABASE nora FROM hydra;\nCOMMIT;\nSQL\n\n# A successful SCRAM login proves the existing verifier already matches.\n# \\password encrypts on the client before issuing ALTER ROLE.\nif PGPASSWORD=\"$$ORY_HYDRA_DB_PASSWORD\" psql -X -w -q \\\n  \"user=hydra dbname=hydra require_auth=scram-sha-256\" -c 'SELECT 1' >/dev/null 2>&1; then\n  exit\nfi\nprintf '%s\\n%s\\n' \"$$ORY_HYDRA_DB_PASSWORD\" \"$$ORY_HYDRA_DB_PASSWORD\" |\n  psql -X -w -v ON_ERROR_STOP=1 \\\n    -c \"SET password_encryption = 'scram-sha-256'\" -c \"\\password hydra\"\n"
       },
       "ory-hydra": {
-        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4444\n  admin:\n    host: 0.0.0.0\n    port: 4445\n  cookies:\n    same_site_mode: Lax\nlog:\n  # At info the address of every request is written, and what it asks with it.\n  level: warn\n  format: json\n  leak_sensitive_values: false\n# Pages of the portal, on whose origin the issuer is.\nurls:\n  login: /sign-in/issuer/login\n  consent: /sign-in/issuer/consent\n  error: /sign-in/issuer/error\n# An app is told a number made for it instead of the person's id. Nobody registers a client\n# but the operator: dynamic registration stays off, which is Hydra's default.\noidc:\n  subject_identifiers:\n    supported_types:\n      - public\n      - pairwise\n# An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.\noauth2:\n  pkce:\n    enforced_for_public_clients: true\nsqa:\n  opt_out: true\n"
+        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4444\n  admin:\n    host: 0.0.0.0\n    port: 4445\n  cookies:\n    same_site_mode: Lax\nlog:\n  # At info the address of every request is written, and what it asks with it.\n  level: warn\n  format: json\n  leak_sensitive_values: false\n# Pages of the portal, on whose origin the issuer is.\nurls:\n  login: /sign-in/issuer/login\n  consent: /sign-in/issuer/consent\n  error: /sign-in/issuer/error\n  device:\n    verification: /sign-in/issuer/code\n    success: /sign-in/issuer/approved\n# Clients register themselves: a registration grants nothing until a person approves it in the\n# browser. An app is told a number made for it instead of the person's id.\noidc:\n  dynamic_client_registration:\n    enabled: true\n    default_scope:\n      - offline_access\n  subject_identifiers:\n    supported_types:\n      - public\n      - pairwise\n# A stranger's registration may name addresses for the issuer to fetch: none on a private network,\n# where Nora, the database and the issuer's own admin port are.\nclients:\n  http:\n    disallow_private_ip_ranges: true\n# A client that keeps no secret proves by PKCE that a code is its own; Nora checks it too.\noauth2:\n  pkce:\n    enforced_for_public_clients: true\nsqa:\n  opt_out: true\n"
       }
     }
   },
