@@ -98,7 +98,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
   them is written there with its reason, and one that nothing needs any more is taken out. A
   published standard's own object, such as a passkey's, keeps the names the standard gives it.
   [Holdings](contracts.md#reading) are thousands of rows, so whose a row is points by id into the
-  people of the row, and they are asked for by `open` or `ids`.
+  people of the row. They are listed by a window, `open` or `ids`, and queried by `words`, by
+  holdings named by id, or both.
 
 ## Answers
 

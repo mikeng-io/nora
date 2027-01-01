@@ -116,7 +116,7 @@ part is [emergence](emergence.md).
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
 | [observation](observation.md) | sources, aggregates, deeds, stimuli |
 | [query engine](query-engine.md) | the one component every graph read goes through, and what a read may cost |
-| [retrieval](retrieval.md) | one read semantics for prefetch and read tools; the walk and nearness |
+| [retrieval](retrieval.md) | one read semantics for prefetch, read tools and the queries of Nora's API; the walk and nearness |
 | [surface](surface.md) | the instruction, tool classes, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
 | [wake policy](wake-policy.md) | canonical intake emission dispositions and per-source wake rules shared by live evaluation and replay |
