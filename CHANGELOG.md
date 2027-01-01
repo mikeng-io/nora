@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.139](https://github.com/mikeng-io/nora/compare/v8.0.138...v8.0.139) (2027-01-01)
+
+
+### Features
+
+* **clients:** start nora mcp for part of its grant and read once with it ([5ff0761](https://github.com/mikeng-io/nora/commit/5ff07613bee9a43775f77ef9a95836636948332f))
+
 ## [8.0.138](https://github.com/mikeng-io/nora/compare/v8.0.137...v8.0.138) (2027-01-01)
 
 
