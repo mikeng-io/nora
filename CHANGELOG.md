@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.138](https://github.com/mikeng-io/nora/compare/v8.0.137...v8.0.138) (2027-01-01)
+
+
+### Maintenance
+
+* remove pre-launch publication caveats after v8.0.137 ([31a87a2](https://github.com/mikeng-io/nora/commit/31a87a2be0ecbb851216f4a33076ce05f0e3a88c))
+
 ## [8.0.137](https://github.com/mikeng-io/nora/compare/v8.0.136...v8.0.137) (2027-01-01)
 
 
