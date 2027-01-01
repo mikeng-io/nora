@@ -198,7 +198,7 @@
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | health place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down, needs somebody or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
-| holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |
+| holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; listed as a shape without words, or queried with words |  | [design/api/contracts.md](design/api/contracts.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | host code | a one-time code the operator makes at the host and hands over in person, with which somebody who manages and holds no strong proof sets one up |  | [design/web/host-proofs.md](design/web/host-proofs.md) |
 | host fact | what a process must know before it can reach its database, held in a file at the host |  | [design/system/settings.md](design/system/settings.md) |

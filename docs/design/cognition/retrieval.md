@@ -35,8 +35,8 @@ tool, the caller for a query of the API. All return the same shape.
 **A query of the API** reads under the [member authority](query-engine.md#authority), which
 for an MCP client is narrowed by [what may leave](../api/clients.md#mcp) before anything is
 searched. Its seeds are the caller's `words`, the holdings it names by id, or both, taken as
-given inside one unit: no model reads the question. Every other step is the same. A named row
-outside the scope reads as one that does not exist.
+given inside one unit: no model resolves or rewrites the question. Every other step is the
+same. A named row outside the scope reads as one that does not exist.
 
 ## The walk
 

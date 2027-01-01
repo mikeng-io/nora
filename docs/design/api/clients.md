@@ -48,6 +48,7 @@ which imports nothing of Nora's but her version.
   sign-in acts with that person's full read access — Nora cannot tell a person typing in a
   terminal from a process running there — so a person keeps their command-line sign-in for
   their own terminal and scripts, and connects outside models through the MCP server with an
+  MCP grant. A script or hook whose output an outside model reads is such a model: it holds an
   MCP grant.
 
 ## The portal
@@ -140,8 +141,9 @@ started for. It adds no route, no rule and no offline host command.
 - **It can be started for a part of what its grant opens**, because an outside model chooses better
   among few tools. Narrowed to named contracts, such as `graph` alone, it lists only the
   collections and granted operations of those. Bound to one unit, it fills in `unit` on every call
-  that takes one and does not ask the model for it; the `rooms` of `graph`, which tell the units
-  there are, go too, unless a tool still offered needs a room.
+  that takes one and does not ask the model for it, and leaves out the `rooms` of `graph`, which tell
+  the units there are. Whichever part it is started for, `rooms` stays, for that unit where one is
+  bound, whenever a tool still offered needs a room.
 - **That focus is never a security boundary.** It takes tools out of the model's sight, at the
   client, and nothing out of the grant's reach. The public door still asks for the grant, the `mcp`
   class, clearance and egress on every request, as if nothing had been narrowed.

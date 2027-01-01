@@ -6,7 +6,7 @@ owns:
   - API collection: "one named set of resources in a contract, with one owner, which alone decides what a resource in it says"
   - operation kind: "one named change a contract offers, with one owner, which alone carries it out"
   - management subjects: "the holders of access statements within one resource of a person's management reach, each with every statement there that person may read"
-  - holdings: "what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id"
+  - holdings: "what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; listed as a shape without words, or queried with words"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -102,26 +102,27 @@ holds each one's shape.
   shape says what it is, in one word of a closed set and never a table's name, when, who said or
   did it, whose, where and what it rests on, and carries no words; the words are read by id.
 - **Holdings are queried, to find and follow them**, by [retrieval](../cognition/retrieval.md): from
-  `words`, holdings named by id, or both, in one unit. It walks the admitted edges, the nearest first:
-  `about`, `cites`, `draws on`, `rests on`, `serves`, `closed by`, `part of` and `at`. Derived rows
-  come first, so claims, intentions, entities and exchanges before single items, each with its words
-  by the rule above, its basis, what is inferred also with confidence and reasoning, and the way that
-  led to it, which passes only through rows this read may give. The answer says whether all was looked
-  through or which bound stopped it. A query from a row it gave walks on from there, so search,
-  lineage and neighbourhood are one read.
+  `words`, holdings named by id, or both, in one unit. It walks the graph's
+  [edges](../cognition/graph.md#rows-edges-and-two-axes) as far as they are admitted, the nearest first.
+  Derived rows come before single items: claims, intentions, exchanges and, in a query alone, the
+  entities that rows are about. Each comes with its words by the rule above, its basis, what is inferred
+  also with confidence and reasoning, and the way that led to it, which passes only through rows this
+  read may give. The answer says whether all was looked through or which bound stopped it. A query from a
+  row it gave walks on from there, so search, lineage and neighbourhood are one read.
 - **Situations** are the unit's [situations](../cognition/claims.md#situations) that have not ended,
-  what people owe each other among them, under the member authority: listed, or queried by `words` or
-  an entity, which also finds the [quiet](../cognition/claims.md#how-a-claim-ends) ones. Each tells
-  its sort, its span or due day, who owes it to whom, its confidence, the open intentions joined to it
-  and the ids of its evidence, and has the same id in *holdings*, where a query leads back to its
-  sources. *Claims* are another read: the caller's own profile, under the subject authority. Someone
-  else's facts, traits and guesses are in none of the three.
+  what people owe each other among them, under the member authority: listed without the
+  [quiet](../cognition/claims.md#how-a-claim-ends) ones, or queried by `words` or an entity, which finds
+  those too. Each tells its words and [label](../cognition/claims.md#the-label), its sort, its span or
+  due day, who owes it to whom, its confidence, the open intentions joined to it and the ids of its
+  evidence, and has the same id in *holdings*, where a query leads back to its sources. *Claims* are
+  another read: the caller's own profile, under the subject authority. Someone else's facts, traits and
+  guesses are in none of the three.
 - **What is kept back leaves no trace in them.** The authority, and for an MCP client [what may
   leave](clients.md#mcp), narrow rows and evidence before any is ranked, counted, given a place or
   called complete. What is kept back is never told as unknown, takes no place, and never leaves a page
-  short with a cursor to more. Where clearance fails, or a read the answer rests on, it is
-  *unavailable*, never empty or a count of zero ([more is not
-  unread](../cognition/query-engine.md#more-is-not-unread)).
+  short with a cursor to more. Where clearance fails the answer is *unavailable*; another failed read
+  makes it [partial with its cause, or unavailable](../cognition/query-engine.md#more-is-not-unread);
+  never empty or zero.
 - **A holding says something by itself, or it is no row.** One that only holds another is told
   as that one: a conversation of a single message as the message, a message that is only a picture
   as the picture. Lines to it lead there, and its id answers with the other, still admitted by
@@ -145,8 +146,8 @@ holds each one's shape.
   accounts. A state that began longer ago than the list looks back has no beginning there, and its
   interruption has. Whoever holds a management action anywhere in the instance reads all of it, each
   the same; any other person signed in reads [less of it](../web/status.md#who-sees-what) in the same
-  shape: what they are not shown is empty, such a part does not exist, and of interruptions they find
-  nothing. The operator's is measured in the process that is asked, at the moment it is asked.
+  shape: what they are not shown is empty, a part not shown does not exist, and of interruptions they
+  find nothing. The operator's is measured in the process that is asked, at the moment it is asked.
 - In `system`, *tools* and *skills* are what [people read of
   her](../agent/skills.md#what-people-read-of-her): the tools switched on here and the authored
   skills, the same for every person signed in, and with a unit the skills she learned there that
@@ -160,12 +161,12 @@ holds each one's shape.
   is signed in, so they are a [sign-in step](conventions.md#paths-and-methods) and not here.
 - For an [MCP client](clients.md#mcp), reads are closed unless opened and follow non-private
   views. In `graph`: everything but `messages`, which are the person's own private chats; its `rooms`
-  tell the ids and units the other reads are asked by. In `system`: the everyone-signed-in view of
-  `health` (no administrator reasons, no `interruptions`, neither the location nor the online-activity
+  tell the ids and units the other reads are asked by. In `system`: only the everyone-signed-in view
+  of `health` (no administrator reasons, no `interruptions`, neither the location nor the online-activity
   part), `installations` without other agents, `tools`, and `skills` (authored, and those learned
   within the person's clearance and the MCP limits: none that rests on an internal row, as her deeds
   are); `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`:
-  metadata-stripped copies, never original video ([custody](../media/custody.md)), of `attachments`
+  only metadata-stripped copies, never original video ([custody](../media/custody.md)), of `attachments`
   the list and not the file, of `media` what was sent in shared rooms; `references` stay person-only
   and picture `marks` browser-session-only ([recognition](../media/recognition.md#where-references-come-from)).
   In `music`: the list without which device is playing, never song audio, and list operations alone
@@ -258,8 +259,7 @@ up: a bridge never reads the graph, and what it needs arrives in the operation i
   and is ready stays at the root, for the deployment.
 - On `platform`, *complete* rests on the platform's own answer that it took it. The
   [act](../cognition/acts.md) counts, and is shown to a person, only once observe has recorded it.
-- `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is
-  kept, in memory.
+- `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is kept, in memory.
 - **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
   word, so it is asked for by a [query](conventions.md#paths-and-methods), and an operation names
   the same way, in its body, what it is about. So the `comments` of a post are a query of their own,
@@ -287,11 +287,11 @@ up: a bridge never reads the graph, and what it needs arrives in the operation i
   generation](../voice/README.md#the-controller). It is applied once, however often it is sent.
 - A [player](../voice/music.md) has the same words as the [group's music](../web/music.md) for the
   same things, and is another player with a list of its own.
-- Words the wake gate heard are an `intake` operation of its own, a [woken
+- Words the wake gate heard are an `intake` operation of the wake gate's, a [woken
   utterance](../voice/README.md#hearing), which voice places and records. It is never a `message`: that
   names no sender, because its caller is the sender, and a service is never a person.
 - A live stream of sound, like the computer's browser connection, is opened by an operation and
-  belongs to the caller that opened it. Its frames are its own, and it ends when that access does.
+  belongs to the caller that opened it. Its frames are its own, and it ends when the caller's access does.
 - A person may join and leave a venue they may view, send their own microphone and hear the rest. They
   hold none of a controller's operations.
 
