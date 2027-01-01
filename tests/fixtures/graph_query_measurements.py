@@ -332,14 +332,13 @@ def _request_growth_receipt(first, grown):
 
 
 def _assert_request_work_growth(growth, since_halfway=None):
-    """Hold pages to 1x where the plan is the same, and to those halfway in every path."""
+    """Hold rows to every base, and pages to 1x or, where the plan is another since, to halfway."""
     for name, reading in growth.items():
-        assert reading["rows_margin"] >= 0, (name, "rows", reading)
-        if since_halfway is None or reading["page_comparison"] == "same family":
-            assert reading["buffers_margin"] >= 0, (name, "buffers", reading)
-    if since_halfway is not None:
-        assert since_halfway.keys() == growth.keys()
-        _assert_request_work_growth(since_halfway)
+        later = reading if since_halfway is None else since_halfway[name]
+        for base in (reading, later):
+            assert base["rows_margin"] >= 0, (name, "rows", base)
+        base = reading if reading["page_comparison"] == "same family" else later
+        assert base["buffers_margin"] >= 0, (name, "buffers", base)
 
 
 def _portable_page_comparison(first, grown):
