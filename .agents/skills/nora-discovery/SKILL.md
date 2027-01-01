@@ -12,7 +12,8 @@ one without asking Mike; it grants no spend and no access of its own. It holds u
 repair: find the cause and stop the harm first.
 
 1. **Look at what is known here.** Of something large, such as a whole design, take three to five
-   parts that are mechanisms of their own. Set the limit of searches and pages now. Read
+   parts that are mechanisms of their own. Where something is about to be decided, the
+   decision is a part too, with the ways it goes wrong. Set the limit of searches and pages now. Read
    [the names](../../../docs/research/names.md) and search the work issues for the subject.
    A name that is there is where you start.
 2. **Describe it twice, without one word of ours and without its field.**
