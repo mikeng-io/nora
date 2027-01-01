@@ -71,12 +71,10 @@ LEFT = {name: why for why, names in {
         query_engine_holdings._candidates query_engine_holdings._paths
         query_engine_holdings._rooms query_engine_holdings.media_shown
         query_engine_holdings.newest_media query_engine_holdings.open_holding_ids
-        query_engine_ranges.deed_ids_serving query_engine_ranges.open_anchor_ids
-        query_engine_refusals.link_carries query_engine_sightings.sighted_people
-        query_engine_skills.live_skills query_engine_told.note_edge_ids
-        subject_claims._about subject_claims._citations subject_claims._guess_grades
-        subject_claims._links subject_claims._shown subject_claims.read
-        subject_claims.readable_claims
+        query_engine_ranges.open_anchor_ids query_engine_refusals.link_carries
+        query_engine_told.note_edge_ids subject_claims._about subject_claims._citations
+        subject_claims._guess_grades subject_claims._links subject_claims._shown
+        subject_claims.read subject_claims.readable_claims
     """,
 }.items() for name in names.split()}
 

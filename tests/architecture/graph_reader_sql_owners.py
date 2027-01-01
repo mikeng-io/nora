@@ -184,7 +184,7 @@ ENGINE_SQL_OWNERS = (
             "ties",
             "matter_at",
             "listed",
-            "deed_ids_serving",
+            "deeds_serving",
             "stop_ids",
             "change_askers",
             "room_items",

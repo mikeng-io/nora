@@ -393,7 +393,7 @@ async def test_a_revision_keeps_both_provenances(scenario, checker):
     assert claims[first.id]["state"] == "superseded"
     assert claims[revised.id]["replaces"] == first.id
     async with scenario.engine.connect() as conn:
-        [(_, _, cited)] = await live_skills(conn, UNIT, NOW, 8)
+        [(_, cited, _)] = await conn.execute(live_skills(UNIT, NOW))
     assert set(cited) == {*deeds, *more}
     assert await skills_in(scenario, ROOM) == ["rain-report"]
 

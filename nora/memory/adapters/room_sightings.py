@@ -44,9 +44,9 @@ class RoomSightings:
         self._chat = chat
         self._unit_pass = unit_pass
         self._tells: dict[Chat, bool] = {}
-        #: Sightings that only a failed read keeps back.
+        #: Posts and pictures with a sighting that only a failed read keeps back.
         self.unread: set[str] = set()
-        #: Sightings kept back because of who would hear them.
+        #: Those with one that is kept back because of who would hear it.
         self.not_told: set[str] = set()
 
     @classmethod
@@ -88,25 +88,32 @@ class RoomSightings:
         if self._access is None or not people:
             return set()
         e, i, m = EDGE.c, MEDIA_ITEM.c, MESSAGES.c
-        rows = (await self._conn.execute(sa.select(
-            e.src_id, m.platform, m.conversation_id,
-        ).select_from(EDGE.join(
+        cited = (await self._conn.execute(sa.select(
+            e.src_id, e.dst_id, m.platform, m.conversation_id,
+        ).select_from(EDGE.outerjoin(
             MEDIA_ITEM, sa.and_(i.unit == e.unit, i.graph_id == e.dst_id),
-        ).join(MESSAGES, m.id == i.message_id)).where(
+        ).outerjoin(MESSAGES, m.id == i.message_id)).where(
             e.unit == self._unit, e.type == "cites", e.src_id.in_(sorted(people))))).all()
+
+        def seen_in(sightings: Collection[str]) -> set[str]:
+            return {row.dst_id for row in cited if row.src_id in sightings}
+
+        rows = [row for row in cited if row.platform is not None]
         rooms = {row.src_id: (row.platform, row.conversation_id) for row in rows}
         posts = set() if await self.told_here() else people.keys() - rooms.keys()
-        self.not_told |= posts
+        self.not_told |= seen_in(posts)
         named = await _named(self._access, rows)
         if named is None:
-            self.unread |= rooms.keys()
+            self.unread |= seen_in(rooms)
             return posts | rooms.keys()
         heard = await self._hears(named)
-        self.not_told |= {key for key, room in rooms.items() if room in named and room not in heard}
+        self.not_told |= seen_in(
+            {key for key, room in rooms.items() if room in named and room not in heard})
         told = {key for key, room in rooms.items() if room in heard}
         off, unknown = await who_is_off(
             self._access.social_off_ids, frozenset().union(*(people[key] for key in told)))
-        self.unread |= {key for key in told if people[key] & unknown and not people[key] & off}
+        self.unread |= seen_in(
+            {key for key in told if people[key] & unknown and not people[key] & off})
         return posts | rooms.keys() - {key for key in told if not people[key] & (off | unknown)}
 
     async def looks(self, pictures: Collection[str]) -> dict[str, str]:

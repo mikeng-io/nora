@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import array
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-from nora.memory.adapters.query_engine_refusals import link_carries
+from nora.memory.adapters.query_engine_find import find, whole
+from nora.memory.adapters.query_engine_readable import readable
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -33,18 +35,20 @@ async def sighted_people(
         later = CLAIM.alias("sighting_ending").c
         standing |= (c.state == "superseded") & sa.exists().where(
             later.unit == c.unit, later.replaces == c.id, later.asserted_at > ceiling)
-    cited = defaultdict(list)
-    for claim, item, *link in (await read._conn.execute(sa.select(
-        c.id, e.dst_id, e.id, e.origin_room, e.lineage,
+    seen = await find(read, sa.select(
+        c.id, e.dst_id.label("group"), array([e.id]).label("link"),
     ).join_from(
         CLAIM, EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id, e.type == "cites"),
     ).where(
-        c.unit == read.unit, c.part == SIGHTING_PART, e.dst_id.in_(items),
-        *(() if past else (standing,)),
-    ).order_by(c.id).limit(read._budget.candidates))).all():
-        if link_carries(read, *link):
-            cited[claim].append(item)
+        *readable(CLAIM, read.unit, read._clearance), c.part == SIGHTING_PART,
+        e.dst_id.in_(items), *(() if past else (standing,)),
+    ).order_by(c.id), None, within=read._budget.candidates,
+        keep=lambda row: not row.deleted_source)
+    cited: dict[str, list[str]] = defaultdict(list)
+    for one in seen.asked:
+        cited[one.id].append(one.group)
     people: dict[str, set[str]] = defaultdict(set)
+    whole(seen)
     opened = await read.open_rows(tuple(cited))
     if opened.status == "unavailable" and opened.cause != "tombstoned_since":
         raise RetrievalUnavailableError(opened.cause or "sightings_unavailable")
@@ -60,9 +64,9 @@ async def sighted_people(
     if sent and not past and ceiling is None:
         for item, look in (await rooms.looks(sent)).items():
             found.setdefault(item, {})["faces"] = look
-    for item in {item for claim in rooms.unread & cited.keys() for item in cited[claim]}:
+    for item in rooms.unread & set(items):
         found.setdefault(item, {})["faces"] = "unavailable"
-    kept_back = {item for claim in rooms.not_told & cited.keys() for item in cited[claim]}
+    kept_back = rooms.not_told & set(items)
     # Said of every post that was looked at, so that it gives away nothing of this one.
     looked = {item for item in items if selected[item].source == "social_item"
               and (selected[item].image or {}).get("faces")}

@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from types import MappingProxyType
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 import sqlalchemy as sa
 
@@ -27,6 +27,7 @@ from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
+from nora.memory.adapters.query_engine_find import find
 from nora.memory.adapters.query_engine_holdings import (
     but_withheld,
     holding_lines,
@@ -40,7 +41,7 @@ from nora.memory.adapters.query_engine_holdings import (
 from nora.memory.adapters.query_engine_ranges import (
     change_askers,
     count_since,
-    deed_ids_serving,
+    deeds_serving,
     open_anchor_ids,
     stop_ids,
     unsent_rows,
@@ -49,7 +50,7 @@ from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
-from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
+from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
 from nora.memory.adapters.retrieval_scope import opted_out_rows
@@ -79,6 +80,17 @@ from nora.memory.domain.query_engine import (
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
+
+#: Whether a row of this table may be told of, beside what a page holds.
+PageLimit = Callable[[str, Mapping[str, Any]], bool]
+
+
+def _leads(source: str, image: Mapping[str, Any]) -> bool:
+    return source == "edge" and image.get("exposure") != "operator"
+
+
+def _beside_a_picture(source: str, image: Mapping[str, Any]) -> bool:
+    return source == "claim" and told_beside_a_picture(image)
 
 
 class MemberScopeSnapshot(Protocol):
@@ -151,7 +163,7 @@ class _MemberSession(SqlGraphRead):
         self,
         conn: Any,
         scope: MemberScope,
-        snapshot: MemberScopeSnapshot,
+        snapshot: MemberScopeSnapshot | None,
         access: IdentityAccess,
         time: GraphReadTime,
         budget: GraphReadBudget,
@@ -166,8 +178,7 @@ class _MemberSession(SqlGraphRead):
         self._identity = access
         self._unsent: set[str] = set()
         self._asked: set[str] = set()
-        self._accounts = False
-        self._sightings = False
+        self._also: list[PageLimit] = []
         self.room_sightings = RoomSightings(conn, scope.unit, access)
         self.reuse_retrieval_work()
 
@@ -175,14 +186,15 @@ class _MemberSession(SqlGraphRead):
         return bool(people)  # Whose play the member may know is asked of each row.
 
     @contextmanager
-    def _telling(self, what: Literal["_accounts", "_sightings"]) -> Iterator[None]:
-        """Rows admitted for what is told of them alone are never taken for rows to be shown."""
+    def telling(self, also: PageLimit) -> Iterator[None]:
+        """Besides what a page holds, rows are admitted that `also` lets through for what is told
+        of them alone; they are never taken for rows to be shown."""
         held, self._reuse = self._reuse, None
-        setattr(self, what, True)
+        self._also.append(also)
         try:
             yield
         finally:
-            setattr(self, what, False)
+            self._also.pop()
             self._reuse = held
 
     def from_direct_room(self, row: GraphRow) -> bool:
@@ -270,19 +282,22 @@ class _MemberSession(SqlGraphRead):
             return False
         return self._cleared(route.source, image, route.graph_id)
 
+    async def _carried(self, links: tuple[str, ...]) -> set[str]:
+        """A link that only leads to a row is not shown, so Clearance alone is asked about it."""
+        with self.telling(_leads):
+            return await super()._carried(links)
+
     def _on_page(self, source: str, image: Mapping[str, Any]) -> bool:
-        if self._accounts and (source == "graph_deed" or image.get("part") == SKILL_PART):
-            return self._told_as_account(source, image)
-        if self._sightings and source == "claim":
-            return told_beside_a_picture(image)
+        if any(also(source, image) for also in self._also):
+            return True
         return on_a_page(source, image, viewer_ids=self.scope.viewer_ids,
                          private=self.scope.clearance.here) and (
                              not self.scope.outside or may_leave(source, image))
 
     def _told_as_account(self, source: str, image: Mapping[str, Any]) -> bool:
         # An internal row never leaves, and an account tells what its rows say.
-        return told_as_account(source, image) and (
-            not self.scope.outside or image.get("exposure") == "external")
+        return (source == "graph_deed" or image.get("part") == SKILL_PART) and told_as_account(
+            source, image) and (not self.scope.outside or image.get("exposure") == "external")
 
     def _cleared(self, source: str, image: Mapping[str, Any], record: str | None) -> bool:
         clearance, lineage = self.scope.clearance, image.get("lineage")
@@ -341,22 +356,17 @@ class _MemberSession(SqlGraphRead):
         themselves never leave this read, and to an MCP client there are none."""
         if self.scope.outside:
             return GraphReadResult("ok")
-        cap = min(self._budget.candidates, self._budget.rows)
-        try:
-            async with asyncio.timeout_at(self._deadline):
-                served = dict(await deed_ids_serving(
-                    self._conn, self._unit, intentions, cap + 1, self.searched(),
-                ))
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
-        ids = tuple(served)
-        with self._telling("_accounts"):
-            opened = await self.open_rows(ids[:cap], projection=projection)
+        with self.telling(self._told_as_account):
+            found = await find(self, deeds_serving(self, intentions), None,
+                               within=min(self._budget.candidates, self._budget.rows))
+            served = {one.graph_id: one.intention_id for one in found.asked}
+            opened = await self.open_rows(tuple(served), projection=projection)
+        if found.status == "unavailable":
+            return GraphReadResult("unavailable", cause=found.cause)
         accounts = tuple(
             _account(row, served[row.graph_id]) for row in opened.values
-            if row.source == "graph_deed" and not row.deleted_source
-        )
-        return _capped(opened.carrying(accounts), len(ids) > cap, "range")
+            if row.source == "graph_deed" and not row.deleted_source)
+        return replace(opened.carrying(accounts), stop=opened.stop or found.stop)
 
     async def sighted(
         self, posts: tuple[str, ...],
@@ -369,7 +379,7 @@ class _MemberSession(SqlGraphRead):
         if not opened.whole:
             return GraphReadResult("unavailable", cause=opened.cause or "posts_unread")
         try:
-            with self._telling("_sightings"):
+            with self.telling(_beside_a_picture):
                 async with asyncio.timeout_at(self._deadline):
                     people = await sighted_people(
                         self, {row.graph_id: row for row in opened.values})
@@ -404,7 +414,7 @@ class _MemberSession(SqlGraphRead):
         be told the skill, every row it was learned from, and what counts for or against it."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
-        with self._telling("_accounts"):
+        with self.telling(self._told_as_account):
             return await self._learned_skills()
 
     async def _learned_skills(self) -> GraphReadResult[SkillAccount]:
@@ -413,17 +423,16 @@ class _MemberSession(SqlGraphRead):
             async with asyncio.timeout_at(self._deadline):
                 if not await any_live_skill(self._conn, self._unit):
                     return GraphReadResult("ok")
-                heads = await live_skills(self._conn, self._unit, now, cap + 1)
-                found = await grounded_skills(
-                    self, heads[:cap], self._budget.rows, cap, lambda head: True)
+                found = await grounded_skills(self, None, cap)
                 accounts = []
-                for head, (id_, skill, cited) in found:
+                for head, skill, cited in found[:cap]:
                     if head.asserted_at is None:
                         return GraphReadResult("unavailable", cause="learned_skills_unread")
                     stored = stored_skill(skill.name, skill.when_to_load, skill.body, skill.tools)
                     support, contradiction = await skill_tally_within(
                         self._conn, self._unit,
-                        {"id": id_, "content": stored, "asserted_at": head.asserted_at}, now,
+                        {"id": head.graph_id, "content": stored,
+                         "asserted_at": head.asserted_at}, now,
                         self._account_permitted,
                     )
                     accounts.append(SkillAccount(
@@ -434,7 +443,7 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        return _capped(GraphReadResult("ok", tuple(accounts)), len(heads) > cap, "range")
+        return _capped(GraphReadResult("ok", tuple(accounts)), len(found) > cap, "range")
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
         """Whether a verdict, deed or answer may count in what the member is told."""

@@ -343,23 +343,13 @@ async def private_line_said(
         sa.not_(notice), said.hidden_at.is_(None), graph_visible(MESSAGES)).limit(1)) is not None
 
 
-async def deed_ids_serving(
-    conn: AsyncConnection, unit: str, intentions: tuple[str, ...], cap: int,
-    rooms: tuple[str, ...],
-) -> tuple[tuple[str, str], ...]:
-    """Deeds said in `rooms` of passes that served any of `intentions`, newest first, each
-    with the intention it served."""
-    if not intentions:
-        return ()
+def deeds_serving(read: "SqlGraphRead", intentions: tuple[str, ...]) -> sa.Select[Any]:
+    """What was done for each of `intentions` in a room, the newest first."""
     d = GRAPH_DEED.c
-    at = sa.func.coalesce(d.occurred_at, d.asserted_at)
-    rows = await conn.execute(
-        sa.select(d.graph_id, d.intention_id).where(
-            d.unit == unit, d.intention_id.in_(intentions), d.state == "live",
-            d.graph_id.is_not(None), d.origin_room.in_(rooms),
-        ).order_by(at.desc(), d.graph_id).limit(cap),
-    )
-    return tuple((str(key), str(intention)) for key, intention in rows)
+    return sa.select(d.graph_id, d.intention_id).where(
+        *readable(GRAPH_DEED, read.unit, read._clearance), d.intention_id.in_(intentions),
+        d.state == "live", d.graph_id.is_not(None), d.origin_room.is_not(None),
+    ).order_by(sa.func.coalesce(d.occurred_at, d.asserted_at).desc(), d.graph_id)
 
 
 async def stop_ids(
