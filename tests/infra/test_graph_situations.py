@@ -9,17 +9,21 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 import pytest
 
-from nora.domain.api import Caller, CallerKind
+from nora.domain.api import Caller, CallerKind, decode_cursor
 from nora.domain.identity import room_handle
 from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.managed import CheckResult, Verdict
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.memory import holdings_route, situations_route
+from nora.memory.app import situations
+from nora.memory.domain.holdings import LINES_PER_ROW
 from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadResult
+from nora.memory.domain.situations import SituationPlace, SituationsAsked
 from nora.web.v1 import build_door
 from tests.infra.test_graph_holdings import NOW, ago, claim, edge, forget, intention
 from tests.infra.test_graph_threads import (
@@ -36,6 +40,7 @@ from tests.infra.test_graph_threads import (
     said_in,
 )
 from tests.infra.test_graph_threads import scenario as scenario
+from tests.infra.test_plan_places import POINT
 from tests.infra.test_retrieval_scope import OTHER_ROOM, UNIT
 from tests.web.outside_door import HEADERS, OF_A_POINT, WHERE, client_of, outside
 
@@ -76,12 +81,13 @@ class Doors:
         return answer["payload"]
 
 
-async def _doors(scenario: Any, aiohttp_client: Any, engine: Any = None) -> Doors:
+async def _doors(scenario: Any, aiohttp_client: Any, engine: Any = None, *,
+                 place_ids: Any = None) -> Doors:
     graph = _Graph(scenario)
     held = engine(graph.engine) if engine else graph.engine
     routes = [route(graph=held, bindings=_Bindings(), viewer_access=graph.ask, screen=_screen(),
                     room_label=_label, read_timeout=60)  # the answer is tested, not its speed
-              for route in (holdings_route, situations_route)]
+              for route in (holdings_route, partial(situations_route, place_ids=place_ids))]
 
     async def own(person: str) -> Any:
         async def identify(_token: str) -> Caller:
@@ -175,6 +181,7 @@ async def _hide(scenario: Any, visible: str) -> None:
     await edge(scenario, visible, "hidden-line", "cites")
     await intention(scenario, "intention:hidden", **_derived(OTHER_ROOM))
     await edge(scenario, "intention:hidden", visible)
+    await _hidden_edge(scenario, "claim:unlinked", "entity:lighthouse")
     for key in hidden:
         await edge(scenario, key, visible, "draws_on")
         await edge(scenario, key, "entity:lighthouse", "about")
@@ -192,7 +199,14 @@ async def test_quiet_ones_are_found_by_a_query_alone_and_hidden_ones_never(
 ) -> None:
     await _quiet_world(scenario)
     await _lighthouse(scenario, "claim:film", "claim:boat")
-    assert await doors.ids() == ["claim:boat"] == await doors.ids("mcp")
+    await claim(scenario, "claim:chat", room=DM_A, sort="plan", identities=[B], at=ago(days=1),
+                content={"text": "The lighthouse, in private."})
+    await edge(scenario, "claim:chat", "entity:lighthouse", "about")
+    await claim(scenario, "claim:unlinked", sort="ongoing", at=ago(days=9))
+    # What is of a private chat is there for the person, and not for their MCP client.
+    chat = {A: {"claim:chat": False}, "mcp": {}}
+    for who in (A, "mcp"):
+        assert await doors.ids(who) == [*chat[who], "claim:boat", "claim:unlinked"]
     asks: list[tuple[str, dict[str, Any]]] = [
         ("", {}), ("&limit=1", {}), ("", {"words": "lighthouse"}),
         ("", {"words": "lighthouse", "limit": 1}), ("", {"about": "entity:lighthouse"}),
@@ -206,7 +220,7 @@ async def test_quiet_ones_are_found_by_a_query_alone_and_hidden_ones_never(
     for who in (A, "mcp"):
         for body in ({"words": "lighthouse"}, {"about": "entity:lighthouse"}):
             found = {item["id"]: item["quiet"] for item in (await doors.page(who, **body))["items"]}
-            assert found == {"claim:film": True, "claim:boat": False}, (who, body)
+            assert found == {"claim:film": True, "claim:boat": False, **chat[who]}, (who, body)
     before = await answers()
     await _hide(scenario, "claim:film")
     for one, other in zip(before, await answers(), strict=True):
@@ -214,7 +228,8 @@ async def test_quiet_ones_are_found_by_a_query_alone_and_hidden_ones_never(
     # The one positive control: B, who may see them, is told of them by the same questions.
     assert "claim:hidden-0" in await doors.ids(B)
     assert "claim:hidden-0" in await doors.ids(B, words="lighthouse")
-    assert "claim:hidden-0" in await doors.ids(B, about="entity:lighthouse")
+    assert {"claim:hidden-0", "claim:unlinked"} <= set(
+        await doors.ids(B, about="entity:lighthouse"))
     film = await doors.one("claim:film", B)
     assert (film["quiet"], film["evidence"]) == (False, ["hidden-line"])
 
@@ -293,26 +308,127 @@ async def test_a_link_or_a_thing_the_reader_may_not_see_finds_and_tells_nothing(
     assert (await doors.one("claim:boat"))["about"] == []
 
 
-async def test_how_rare_a_word_is_in_a_hidden_talk_moves_nothing_in_the_order(
+async def test_how_rare_a_word_is_in_a_hidden_situation_moves_nothing_in_the_order(
     doors: Doors, scenario: Any,
 ) -> None:
-    here = {"origin_room": GROUP_KEY, "exposure": "external"}
-    for n in range(3):
-        await scenario.exchange(f"talk-{n}", "The lantern and the anchor", at=ago(hours=5), **here)
-    for n in range(6):
-        await scenario.exchange(f"talk-more-{n}", "The anchor again", at=ago(hours=5), **here)
     await claim(scenario, "claim:lantern", sort="ongoing", at=ago(days=3),
                 content={"text": "A lantern stands there."})
-    await claim(scenario, "claim:anchor", sort="ongoing", content={"text": "An anchor lies there."})
+    for n in range(3):
+        await claim(scenario, f"claim:anchor-{n}", sort="ongoing",
+                    content={"text": "An anchor lies there."})
     asked = {"words": "lantern anchor"}
     before = [await doors.ids(who, **asked) for who in (A, "mcp")]
     assert before[0][0] == "claim:lantern", "the rarer word comes first"
-    for n in range(40):
-        await scenario.exchange(f"talk-hidden-{n}", "The lantern", room=OTHER_ROOM, person=B,
-                                at=ago(hours=5), origin_room=said_in(OTHER_ROOM),
-                                exposure="external")
+    for n in range(12):
+        await claim(scenario, f"claim:hidden-{n}", sort="ongoing",
+                    content={"text": "A lantern stands there."}, **_derived(OTHER_ROOM))
     assert [await doors.ids(who, **asked) for who in (A, "mcp")] == before
-    assert (await doors.ids(B, **asked))[0] == "claim:anchor", "B was told all those talks"
+    assert (await doors.ids(B, **asked))[0].startswith("claim:anchor"), "B is shown all of them"
+
+
+def _score(cursor: str) -> Any:
+    place = decode_cursor(cursor)
+    return {part: place[part] for part in ("n", "s", "t", "i")}
+
+
+async def test_words_never_tell_of_a_coordinate_that_is_masked(doors: Doors, scenario: Any) -> None:
+    await claim(scenario, "claim:boat", sort="ongoing", at=ago(days=2), title="The boat",
+                summary=f"It is still at {WHERE}.",
+                content={"text": f"The lantern boat lies at {WHERE} tonight."})
+    await claim(scenario, "claim:other", sort="ongoing", content={"text": "A boat is for sale."})
+    # Nor does a talk that holds the point, in which the search of the graph weighs its words.
+    await scenario.exchange("talk-point", f"We are at {WHERE}", origin_room=GROUP_KEY,
+                            exposure="external", at=ago(hours=5))
+    lat, lng = WHERE.split(", ")
+    for who in (A, "mcp"):
+        for part in (lat, lng, WHERE, lat.split(".")[1]):
+            assert await doors.ids(who, words=part) == [], (who, part)
+        for words in ("boat", "lantern"):
+            shown = {item["id"]: item["text"] for item in (
+                await doors.page(who, words=words))["items"]}
+            assert shown["claim:boat"] == (
+                "The lantern boat lies at [location withheld] tonight."), (who, words)
+        # The right number beside a word changes neither what is found, its order nor its weight.
+        right, wrong = [await doors.page(who, words=f"boat {guess}", limit=1)
+                        for guess in (lat, "55.5555")]
+        assert right["items"] == wrong["items"] != []
+        assert _score(right["next_cursor"]) == _score(wrong["next_cursor"])
+
+
+async def test_words_never_find_a_text_that_is_withheld(doors: Doors, scenario: Any) -> None:
+    await claim(scenario, "claim:canary", sort="plan", title="Greenhouse keys",
+                summary="The ferry waits.", content={"text": f"The submarine holds {CANARY}"})
+    await claim(scenario, "claim:half", sort="plan", title=f"Periscope {CANARY}",
+                content={"text": "A lantern is lit."})
+    for who in (A, "mcp"):
+        for words in ("submarine", "greenhouse", "ferry", "periscope", CANARY):
+            assert await doors.ids(who, words=words) == [], (who, words)
+        assert await doors.ids(who, words="lantern") == ["claim:half"]
+        assert set(await doors.ids(who)) == {"claim:canary", "claim:half"}
+
+
+async def test_words_are_looked_for_among_so_many_and_a_bound_is_no_failed_source(
+    doors: Doors, scenario: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for n in range(4):
+        await claim(scenario, f"claim:boat-{n}", at=ago(hours=n + 1), sort="ongoing",
+                    content={"text": "A boat is out."})
+    monkeypatch.setattr(situations, "_SEARCHED", 3)
+    _, body = await doors.ask("", body={"words": "boat"})
+    assert [item["id"] for item in body["payload"]["items"]] == [
+        f"claim:boat-{n}" for n in range(3)]
+    assert (body["payload"]["complete"], body["from"]["failed"]) == (False, [])
+
+
+async def test_more_evidence_than_a_row_carries_is_a_bound_and_no_failed_source(
+    doors: Doors, scenario: Any,
+) -> None:
+    await claim(scenario, "claim:long", sort="ongoing")
+    for n in range(LINES_PER_ROW + 1):
+        await claim(scenario, f"claim:cited-{n}", part="fact", identities=[A])
+        await edge(scenario, "claim:long", f"claim:cited-{n}", "cites")
+    for path in (LIST, "/v1/graph/situations/claim:long"):
+        status, body = await doors.ask(path)
+        payload = body["payload"]
+        item = payload["items"][0] if "items" in payload else payload
+        assert (status, len(item["evidence"])) == (200, LINES_PER_ROW)
+        assert (body["from"]["complete"], body["from"]["failed"]) == (False, []), path
+    assert (await doors.page())["complete"] is False
+
+
+async def test_a_plan_tells_its_places_and_a_client_neither_which_is_saved_nor_a_point(
+    scenario: Any, aiohttp_client: Any,
+) -> None:
+    async def told(viewer: str, keys: Any) -> dict[tuple[str, str], str]:
+        return {key: "saved-hall" for key in keys if viewer == A and key == ("", "hall")}
+
+    doors = await _doors(scenario, aiohttp_client, place_ids=told)
+    await claim(scenario, "claim:dinner", sort="plan", places=[
+        {"name": "Cedar Hall", "town": "Kyoto", "looked_up": True, "point": list(POINT)},
+        {"name": "The hall", "place": "hall", "town": "Kyoto", "point": list(POINT)},
+        {"name": "Ben's", "circle": "not theirs", "place": "home"}, {"name": f"At {WHERE}"}])
+    public = {"name": "Cedar Hall", "words": "Cedar Hall Kyoto"}
+    [item] = (await doors.page())["items"]
+    assert item["places"] == [
+        {**public, "id": None, "point": {"lat": POINT[0], "lng": POINT[1]}},
+        {"id": "saved-hall", "name": "The hall", "words": None, "point": None},
+        {"id": None, "name": "Ben's", "words": None, "point": None},
+        {"id": None, "name": "At [location withheld]", "words": None, "point": None}]
+    [item] = (await doors.page("mcp"))["items"]
+    assert item["places"] == [
+        public, {"name": "The hall", "words": None}, {"name": "Ben's", "words": None},
+        {"name": "At [location withheld]", "words": None}]
+
+
+async def test_an_id_no_row_can_have_is_nothing_found_and_no_failure(doors: Doors) -> None:
+    for who in (A, "mcp"):
+        for key in ("%00", "claim%00", "claim%C2%85x"):
+            status, body = await doors.ask(f"/v1/graph/situations/{key}", who)
+            assert (status, body["outcome"]) == (200, "nothing_found"), (who, key)
+    for key in ("a\x00", "a\ud800"):
+        cursor = replace(SituationPlace("a", NOW), graph_id=key).cursor(
+            SituationsAsked().tag(UNIT))
+        assert (await doors.ask(f"{LIST}&cursor={cursor}"))[0] == 400
 
 
 async def test_a_private_chat_is_never_named_as_the_room(doors: Doors, scenario: Any) -> None:
@@ -468,8 +584,13 @@ class _FaultyRead:
         if name != self._fault.operation:
             return getattr(self._read, name)
 
+        result = self._fault.result
+        if name == "open_situations":
+            async def steps(**_how: Any) -> AsyncIterator[Any]:
+                yield result
+            return steps
+
         async def answer(*_args: Any, **_how: Any) -> Any:
-            result = self._fault.result
             return (result, {}) if name == "edge_batch" else result
         return answer
 
@@ -506,7 +627,7 @@ async def test_a_clearance_that_cannot_be_asked_is_unavailable_and_never_empty(
 
 
 @pytest.mark.parametrize("operation", [
-    "situation_places", "open_rows", "edge_batch", "holding_lines", "current"])
+    "open_situations", "open_rows", "edge_batch", "holding_lines", "current"])
 async def test_a_failed_read_is_unavailable_and_one_row_unread_is_partial_with_its_cause(
     scenario: Any, aiohttp_client: Any, operation: str,
 ) -> None:
@@ -523,6 +644,16 @@ async def test_a_failed_read_is_unavailable_and_one_row_unread_is_partial_with_i
     if operation == "open_rows":  # Whether the one that is asked for exists is not known.
         assert (await unread.ask("/v1/graph/situations/claim:dinner"))[1][
             "outcome"] == "unavailable"
+
+
+async def test_words_that_could_not_be_cut_are_unavailable(
+    scenario: Any, aiohttp_client: Any,
+) -> None:
+    await _dinner(scenario)
+    for values in ((), (frozenset({"dinner"}),)):
+        failed = await _doors(scenario, aiohttp_client, lambda engine, values=values: _Faulty(
+            engine, "cut_words", GraphReadResult("unavailable", values, cause="statement_failed")))
+        assert (await failed.ask("", body={"words": "dinner"}))[1]["outcome"] == "unavailable"
 
 
 async def test_access_that_changes_while_it_is_read_makes_it_unavailable(

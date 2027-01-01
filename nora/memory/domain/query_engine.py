@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,7 +17,6 @@ from nora.memory.domain.member_scope import MemberScope
 if TYPE_CHECKING:
     from nora.memory.domain.holdings import Window
     from nora.memory.domain.retrieval import ReadingRoom
-    from nora.memory.domain.situations import SituationPlace
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
 #: Partial and unavailable name their `cause`. A bound that was reached is a `stop`, beside any.
@@ -349,10 +348,14 @@ class MemberGraphRead(Protocol):
         self, room: str | None = None, *, with_event: bool = False,
     ) -> GraphReadResult[GraphRow]: ...
 
-    async def situation_places(
-        self, *, room: str | None, words: str | None, people: tuple[str, ...],
-        thing: str | None, quiet: bool,
-    ) -> GraphReadResult[SituationPlace]: ...
+    def open_situations(
+        self, *, room: str | None, people: tuple[str, ...], thing: str | None, quiet: bool,
+        after: tuple[datetime, str] | None, step: int,
+    ) -> AsyncGenerator[GraphReadResult[GraphRow], None]: ...
+
+    async def cut_words(
+        self, texts: tuple[str, ...], *, singles: bool,
+    ) -> GraphReadResult[frozenset[str]]: ...
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]: ...
 

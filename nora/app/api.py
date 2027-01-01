@@ -554,7 +554,8 @@ def _member_graph_routes(
                                           place_ids=place_ids, offers=offers),
                         holdings_route)]
     routes.append(situations_route(graph=graph, bindings=bindings, viewer_access=access,
-                                   screen=screen, room_label=room_label, primary_room=primary_room))
+                                   screen=screen, room_label=room_label, primary_room=primary_room,
+                                   place_ids=place_ids))
     if herself is not None:
         routes += herself_routes(herself, ByCaller(*(LearnedSkillReads(
             graph=held, bindings=bindings, viewer_access=access, screen=screen).shown

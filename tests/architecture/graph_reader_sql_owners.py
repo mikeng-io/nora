@@ -217,10 +217,10 @@ ENGINE_SQL_OWNERS = (
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
                     "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
                     "newest_media", "media_shown")}
-    # Ids of a unit's open situations in the rooms of the member's clearance, by their words or by
-    # admitted links to a thing; each is then opened under that clearance like any other row.
+    # Ids of a unit's open situations in the rooms of the member's clearance, the newest first, and
+    # of their links to a thing; each is then admitted under that clearance like any other row.
     | {("nora.memory.adapters.query_engine_situations", name)
-       for name in ("_open", "_newest", "_ranked", "_about")}
+       for name in ("_batch", "_linked")}
     | {("nora.memory.adapters.query_engine_standing", name)
        for name in ("_under", "_known", "_standing", "standing_ids")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the

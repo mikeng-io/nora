@@ -59,6 +59,8 @@ class Walk:
     """What one read reached, and whether any bound stopped it."""
 
     complete: bool = True
+    #: Whether something was not read that should have been, which a bound alone never says.
+    unread: bool = False
     #: The links read so far by id, the rows at their ends, and for which rows all links of a type
     #: were read, so that no step of one read asks for them again.
     links: dict[str, GraphEdge] = field(default_factory=dict)
@@ -70,6 +72,7 @@ class Walk:
             raise Unsettled
         if not result.whole:
             self.complete = False
+        self.unread = self.unread or result.cause is not None
         return result.values
 
 

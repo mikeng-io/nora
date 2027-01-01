@@ -28,7 +28,7 @@ from nora.memory.adapters.api import (
     person_ref,
     room_ref,
 )
-from nora.memory.adapters.threads_api import ROOM_MAX_LENGTH, ThreadOwed, _owed
+from nora.memory.adapters.threads_api import ROOM_MAX_LENGTH, ThreadOwed, ThreadPlace, _owed, _place
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     PrimaryRoom,
@@ -38,6 +38,7 @@ from nora.memory.app.api_reads import (
 )
 from nora.memory.app.member_reads import MemberAccess, MemberGraph, OutsideGraph
 from nora.memory.app.situations import ShownSituation, SituationReads
+from nora.memory.app.thread_places import PlaceIds
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import Confidence
 from nora.memory.domain.graph_operations import Sort
@@ -108,8 +109,8 @@ class SituationIntention(BaseModel):
 
 @open_to_mcp(
     "id", "unit", "text", "title", "summary", "sort", "at", "since", "until", "part_of_day",
-    "due", "owed", "people", "about", "room", "confidence", "reasoning", "intentions", "evidence",
-    "quiet")
+    "due", "places", "owed", "people", "about", "room", "confidence", "reasoning", "intentions",
+    "evidence", "quiet")
 class SituationItem(BaseModel):
     """A situation of a unit that has not ended, as the signed-in person may see it."""
 
@@ -129,6 +130,8 @@ class SituationItem(BaseModel):
         "The part of that day, where that much is known and no hour is."))
     due: dt.date | None = Field(None, description=(
         "The day it has to be done by, which is not when it takes place."))
+    places: list[ThreadPlace] = Field(description=(
+        "Where it takes place; several while the choice is open, none when nobody said."))
     owed: ThreadOwed | None = Field(None, description="Null where nobody owes it to anybody.")
     people: list[PersonRef] = Field(description="Whom it is about.")
     about: list[str] = Field(description=(
@@ -151,6 +154,7 @@ def _to_item(shown: ShownSituation) -> SituationItem:
         id=shown.id, unit=shown.unit, text=shown.text, title=shown.title, summary=shown.summary,
         sort=cast("Sort | None", shown.sort), at=shown.at, since=shown.since, until=shown.until,
         part_of_day=shown.part_of_day, due=shown.due,
+        places=[_place(place) for place in shown.places],
         owed=_owed(shown.owed) if shown.owed else None,
         people=[person_ref(person) for person in shown.people], about=list(shown.about),
         room=room_ref(shown.room), confidence=shown.confidence, reasoning=shown.reasoning,
@@ -166,15 +170,18 @@ def situations_route(
     screen: TextScreen,
     room_label: RoomLabel | None = None,
     primary_room: PrimaryRoom | None = None,
+    place_ids: PlaceIds | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[SituationItem]:
     """Declare the `graph` `situations` collection route for a signed-in person, and for an MCP
-    client, whose reads are narrowed to what may leave Nora before anything is looked for."""
+    client, whose reads are narrowed to what may leave Nora before anything is looked for and who
+    is told of no saved place."""
     readers = ByCaller(*(SituationReads(
         graph=held, bindings=bindings, viewer_access=viewer_access, screen=screen,
-        room_label=room_label, primary_room=primary_room, clock=clock, read_timeout=read_timeout,
-    ) for held in (graph, OutsideGraph(graph))))
+        room_label=room_label, primary_room=primary_room, place_ids=known, clock=clock,
+        read_timeout=read_timeout,
+    ) for held, known in ((graph, place_ids), (OutsideGraph(graph), None))))
 
     async def _page(
         request: ReadRequest, unit: str, asked: SituationsAsked,

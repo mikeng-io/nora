@@ -13376,6 +13376,15 @@
       "type": "array",
       "x-nora-mcp": true
      },
+     "places": {
+      "description": "Where it takes place; several while the choice is open, none when nobody said.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPlace"
+      },
+      "title": "Places",
+      "type": "array",
+      "x-nora-mcp": true
+     },
      "quiet": {
       "description": "Whether it has left the list, because a month passed since the last word about it, its day and the day it was due.",
       "title": "Quiet",
@@ -13509,6 +13518,7 @@
     "required": [
      "id",
      "unit",
+     "places",
      "people",
      "about",
      "intentions",
