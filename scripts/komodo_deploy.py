@@ -22,17 +22,20 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 REGISTRY = 'ghcr.io/mikeng-io/nora-'
+# Each service's image packages: its role group's, then the one that releases before the groups
+# pin, which a rollback still deploys.
 COHORT = {
-    'http-egress': 'http-egress',
-    'nora': 'nora', 'presence': 'nora', 'analytics': 'nora',
-    'stt': 'stt', 'voice-wake': 'voice-wake',
-    'voice-sidecar': 'voice-sidecar', 'signal-bridge': 'signal-bridge',
-    'discord-bridge': 'discord-bridge',
-    'whatsapp-bridge': 'whatsapp-bridge', 'instagram-bridge': 'instagram-bridge',
-    'bridge-projection': 'bridge-projection',
+    'http-egress': ('egress', 'http-egress'),
+    'nora': ('core', 'nora'), 'presence': ('core', 'nora'), 'analytics': ('core', 'nora'),
+    'stt': ('voice', 'stt'), 'voice-wake': ('voice', 'voice-wake'),
+    'voice-sidecar': ('voice', 'voice-sidecar'), 'signal-bridge': ('signal', 'signal-bridge'),
+    'discord-bridge': ('bridge', 'discord-bridge'),
+    'whatsapp-bridge': ('bridge', 'whatsapp-bridge'),
+    'instagram-bridge': ('bridge', 'instagram-bridge'),
+    'bridge-projection': ('bridge', 'bridge-projection'),
 }
 # Services of earlier releases: accepted for rollback, never applied, and their containers removed.
-RETIRED = {'site': 'site', 'app': 'app'}
+RETIRED = {'site': ('site',), 'app': ('app',)}
 ORY_EXTENSION = 'x-nora-ory'
 ORY_LABEL = 'io.nora.release.ory=true'
 ORY_CONSUMERS = ('nora', 'presence', 'analytics')
@@ -132,11 +135,17 @@ def expected_images(manifest: dict) -> dict[str, str]:
     if owned not in (set(COHORT), set(COHORT) - {'http-egress'}):
         raise ValueError('release service set differs from installed ownership')
     for service, image in images.items():
-        pattern = re.escape(REGISTRY + {**COHORT, **RETIRED}[service]) + r'@sha256:[0-9a-f]{64}'
+        packages = '|'.join({**COHORT, **RETIRED}[service])
+        pattern = re.escape(REGISTRY) + rf'(?:{packages})@sha256:[0-9a-f]{{64}}'
         if not re.fullmatch(pattern, image):
             raise ValueError(f'invalid pinned image for {service}')
-    if len({images[s] for s in ('nora', 'presence', 'analytics')}) != 1:
-        raise ValueError('shared Nora services must use one image')
+    for role in dict.fromkeys(packages[0] for packages in COHORT.values()):
+        pins = {images[s] for s, packages in COHORT.items() if packages[0] == role and s in images}
+        # Nora's three were one image before the groups. Another group is one once any of it is on
+        # the group's package.
+        grouped = any(pin.startswith(f'{REGISTRY}{role}@') for pin in pins)
+        if len(pins) > 1 and (grouped or role == 'core'):
+            raise ValueError(f'services of the {role} image group must use one image')
     return {s: image for s, image in images.items() if s not in RETIRED}
 
 
