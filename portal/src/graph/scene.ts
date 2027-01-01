@@ -179,11 +179,11 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     for (const [link, s] of lines) {
       const a = held.get(link.from), b = held.get(link.to);
       if (!a || !b) continue;
-      const wide = (link.as === "cites" ? 1.3 : 1.9) * (show?.drawn ? 1.35 : 1);
+      const wide = (link.as === "cites" ? 1.7 : 2.9) * (show?.drawn ? 1.35 : 1);
       l.push(...lineOf(g.people, link, { ends: [a.x, a.y, b.x, b.y], led: Math.max(a.led, b.led), strength: 0.95 * s.shown * Math.min(a.shown, b.shown), drawn: show?.drawn && !still() ? soft(Math.min(1, (now - s.at) / show.drawn)) : 1, pluck, wide }));
     }
     for (const [k, h] of held) {
-      if (h.led < 0.5) l.push(...(reachOf(g.people, k, 0.95 * h.shown * (1 - h.led * 2), 1.9) ?? []));
+      if (h.led < 0.5) l.push(...(reachOf(g.people, k, 0.95 * h.shown * (1 - h.led * 2), 2.9) ?? []));
       m.push(...markOf(g.people, k, h.grow, [h.x, h.y, h.led, h.shown]));
     }
     return [new Float32Array(l), new Float32Array(m)];

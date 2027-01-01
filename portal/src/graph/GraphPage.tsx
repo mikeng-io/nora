@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Film, List, Maximize, Minus, Plus, X } from "lucide-react";
+import { Film, History, List, Maximize, Minus, Plus, X } from "lucide-react";
 import { Button } from "glisse";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@portal/ui/spinner";
 import type { Holding, HoldingKind } from "../api/holdings";
 import { talk } from "../conversation/state";
@@ -21,13 +21,16 @@ import { Only } from "./Only";
 import { Opened } from "./Opened";
 import { Passage } from "./Passage";
 import { Pattern } from "./Pattern";
+import { chaptersOf } from "./replay/chapters";
 import { tellable } from "./story";
 import { Telling } from "./Telling";
 import { stepOnStage, useGraphScene } from "./useGraphScene";
 import { useRowWords, wordsOf } from "./words";
 
-/** One row that is read or told, and whose rows, or of which room, are looked at alone. */
-export type GraphSearch = { row?: string | undefined; tell?: string | undefined; who?: string | undefined; room?: string | undefined };
+/** It is only fetched by whoever plays it. */
+const Replay = lazy(() => import("./replay/Replay").then((m) => ({ default: m.Replay })));
+/** One row that is read or told, whether what is new is played, and whose rows, or of which room, are looked at alone. */
+export type GraphSearch = { row?: string | undefined; tell?: string | undefined; play?: string | undefined; who?: string | undefined; room?: string | undefined };
 /** Until the first read there is no graph. */
 const none = store<Graph | null>(null), quiet = store(0), stands = store(false);
 const number = inLanguage((l) => new Intl.NumberFormat(l));
@@ -61,13 +64,14 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const [alone, setAlone] = useState<{ id: string; there: boolean }>();
   const asked = id ? rows?.of(id) : undefined;
   const told = search.row || gone || !graph ? undefined : asked, knot = search.row || gone ? asked : undefined;
-  const away = !!asked;
+  const plays = !!search.play && !id && !gone && !!graph;
+  const away = !!asked || plays;
   const latest = useRef({ away, held });
   latest.current = { away, held };
   const go = useCallback((next: GraphSearch, instead = false) => {
     // What alone is looked at stays so through whatever is opened from it.
     const to = { ...(who && { who }), ...(room && { room }), ...next };
-    if ((to.row ?? to.tell) && !latest.current.away) from.current = document.activeElement as HTMLElement | null;
+    if ((to.row ?? to.tell ?? to.play) && !latest.current.away) from.current = document.activeElement as HTMLElement | null;
     void navigate({ to: "/graph", search: to, replace: instead, resetScroll: false, viewTransition: false });
   }, [navigate, who, room]);
   const open = useCallback((k: Knot | null) => go(k ? { row: k.row.id } : {}), [go]);
@@ -106,6 +110,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const light = useCallback((anchor: string | null) => { setNamed(!!anchor); if (!latest.current.away) setOver((anchor && latest.current.held?.graph.get().knots.find((k) => k.row.id === anchor)) || null); }, []);
   const openMatter = useCallback((anchor: string) => go({ row: anchor }), [go]);
   const stories = useMemo(() => (graph ? tellable(graph) : []), [graph]);
+  const lately = useMemo(() => !!graph && chaptersOf(graph).length > 0, [graph]);
   const next = stories[(stories.findIndex((k) => k === told) + 1) % (stories.length || 1)];
   const leave = useCallback(() => go({}), [go]);
   const kinds = useMemo(() => KINDS.filter((kind) => graph?.knots.some((k) => k.row.kind === kind)), [graph]);
@@ -129,7 +134,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const reading = !told && knot;
   return (
     <section className="world" aria-label={t("graph.title")}>
-      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
+      <div className="deck graph" ref={root} data-state={told || plays ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={(e) => stepOnStage(e, { graph, ready, knot, told, over, held, setOver, open, clearLate: () => { late.current = null; } })} />
         {held && graph && !gone && !bare && <Labels held={held} open={open} who={who} pick={(by) => go({ who: by ?? undefined, room: undefined })} onScene={labels} />}
@@ -158,7 +163,8 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
         {back && !bare && graph && graph.since > -WINDOW && <p className="sr" role="status">{t("graph.readingOlder")}</p>}
         {over && !reading && !told && ready && <Card knot={over} aside={named} came={held!.came.get()} scene={ready} onScene={hovering} />}
         {!bare && <div className="gtop">
-          {stories[0] && !gone && <Button variant="filled" icon={<Film aria-hidden="true" />} aria-label={t("graph.tell")} onClick={() => go({ tell: stories[0]!.row.id })}><span className="long">{t("graph.tell")}</span></Button>}
+          {lately && !gone && <Button variant="filled" icon={<History aria-hidden="true" />} onClick={() => go({ play: "lately" })}>{t("graph.missed")}</Button>}
+          {stories[0] && !gone && <Button {...(!lately && { variant: "filled" })} icon={<Film aria-hidden="true" />} aria-label={t("graph.tell")} onClick={() => go({ tell: stories[0]!.row.id })}><span className="long">{t("graph.tell")}</span></Button>}
           <span className="sp" />
           {graph && !gone && <span className="gzoom">
             <Button icon={<Minus aria-hidden="true" />} aria-label={t("graph.farther")} title={t("graph.farther")} onClick={() => ready?.zoom(0.5, undefined, 420)} />
@@ -170,6 +176,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
         {graph && !bare && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
         {held && graph && !bare && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} who={who} pick={(by) => go({ who: by ?? undefined, room: undefined })} {...(!gone && { close: () => setListed(false) })} />}
         {reading && <Opened held={held!} knot={reading} known={just.current === reading.row.id} stands={!!graph} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
+        {plays && held && <Suspense><Replay held={held} open={open} close={leave} /></Suspense>}
         {told && ready && <Telling key={told.row.id} held={held!} scene={ready} knot={told} {...(next && next !== told && { another: () => go({ tell: next.row.id }) })} close={leave} />}
       </div>
     </section>

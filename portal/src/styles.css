@@ -2196,6 +2196,36 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 /* told as a film: the page gives way, and the words stand still in one place */
 :root[data-telling] :is(.rail, .convo, .talk, .scrim) { visibility: hidden; }
 :root[data-telling] .world { position: fixed; z-index: 30; inset: 0; height: 100dvh; margin: 0; --west: 0px; --east: 0px; background: var(--canvas); }
+/* what is new, played on the cloth: people's words lie over it, hers are in it */
+.greplay { position: absolute; z-index: 5; inset: 0; outline: 0; overflow: hidden; background: #0A0D18; animation: gnight .9s var(--in); }
+@keyframes gnight { from { opacity: 0; } }
+.greplay > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .7s var(--in); }
+.greplay[data-there] > canvas { opacity: 1; }
+.greplay > div:not(.greel) > * { position: absolute; left: 0; top: 0; margin: 0; visibility: hidden; will-change: transform; pointer-events: none; }
+.gwait { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 0 24px; text-align: center; text-wrap: balance; color: #C3CFF5; }
+.gsaid { display: flex; align-items: flex-end; gap: 8px; width: max-content; max-width: min(340px, 78vw); color: #1A2134; }
+.gbubble { padding: 9px 14px 10px; border-radius: 18px 18px 18px 5px; background: #FEFDFA; font-size: 16px; line-height: 1.35; box-shadow: 0 6px 24px #080A184C; }
+.gbubble > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.gheld { font-size: 15px; font-weight: 550; color: #F6C4B2; transition: color .6s var(--in); white-space: nowrap; }
+.gtold { display: grid; gap: 4px; width: max-content; max-width: min(56ch, calc(100% - 32px)); font-size: 17px; line-height: 1.4; color: #E8EDF8; text-shadow: 0 1px 12px #0A0D18; text-wrap: pretty; }
+.gtold > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.gtold s { color: #AAB8E6; text-decoration-thickness: 1px; -webkit-line-clamp: 2; }
+.gbubble img { display: block; max-width: 200px; max-height: 150px; border-radius: 12px; margin: 0 -6px; }
+.gof { font-size: 14px; font-weight: 550; color: #1A2134; transition: color .6s var(--in); white-space: nowrap; }
+.gday { font-weight: 450; }
+.greplay > div:not(.greel) > .ghangs { pointer-events: auto; display: grid; gap: 1px; max-width: min(260px, 60vw); padding: 7px 12px 8px; border-radius: 12px; text-align: left; font-size: 14px; line-height: 1.3; color: #FFD9C2; background: #1810129E; transition: color .6s var(--in), background-color .6s var(--in); }
+.gsaid, .ghangs { z-index: 1; }
+.ghangs b { font-weight: 600; }
+.greplay > div:not(.greel) > .ghangs[data-over] { color: #D5DEFA; }
+.greplay:not([data-night]) > div:not(.greel) > .ghangs[data-over] { color: #2A3A66; }
+.ghangs span { font-size: 13px; opacity: .85; }
+.gat { position: absolute; left: clamp(20px, 3vw, 44px); top: calc(22px + env(safe-area-inset-top)); font-size: 15px; color: #1A2134; transition: color .6s var(--in); font-variant-numeric: tabular-nums; }
+.greplay:not([data-night]) .gtold { color: #1A2134; text-shadow: none; }
+.greplay[data-night] :is(.gof, .gat) { color: #C3CFF5; }
+.greplay:not([data-night]) .gheld { color: #8A3F2C; }
+.greplay:not([data-night]) > div:not(.greel) > .ghangs { color: #7A3413; background: #FFFAF4DB; }
+.greplay .greel { --ink: #1A2134; --p7: #1A213438; --p8: #1A213466; --canvas: #F4F1EA; --indigo: #324575; --copper: #AF5321; color: var(--ink); transition: color .6s var(--in); }
+.greplay[data-night] .greel { --ink: #E8EDF8; --p7: #E8EDF833; --p8: #E8EDF86B; --canvas: #141A30; --indigo: #A1B7E8; --copper: #F4A16D; }
 .gtell { position: absolute; z-index: 5; inset: 0; outline: 0; background: linear-gradient(transparent 48%, color-mix(in oklab, var(--canvas) 86%, transparent) 72%, var(--canvas)); }
 .gsay { position: absolute; left: clamp(20px, 7vw, 120px); right: clamp(20px, 7vw, 120px); bottom: clamp(104px, 15vh, 150px); }
 /* The words of each step are their own box, so the next one starts at its top. */

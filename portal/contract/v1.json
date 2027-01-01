@@ -3090,6 +3090,18 @@
       "title": "Attribute",
       "x-nora-mcp": true
      },
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HoldingBefore"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and it came from nothing but messages, pictures, talks, beliefs and plans that all still stand as they were said; never for a fact, a trait or a guess."
+     },
      "by": {
       "anyOf": [
        {
@@ -3400,6 +3412,20 @@
       "title": "Words",
       "type": "string",
       "x-nora-mcp": true
+     },
+     "written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When Nora wrote a claim or an intention as it stands: `at` is when what it says happened. Null for an item or an aggregate.",
+      "title": "Written At"
      }
     },
     "required": [
@@ -3409,6 +3435,72 @@
      "lines"
     ],
     "title": "Holding",
+    "type": "object"
+   },
+   "HoldingBefore": {
+    "description": "What a row said before Nora revised it.",
+    "properties": {
+     "due_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When an intention was due until then.",
+      "title": "Due At"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Summary"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Title"
+     },
+     "written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When Nora had written that.",
+      "title": "Written At"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "HoldingBefore",
     "type": "object"
    },
    "HoldingDetail": {
@@ -3452,6 +3544,18 @@
       "description": "Which attribute of its subject a fact states: a word of an open list.",
       "title": "Attribute",
       "x-nora-mcp": true
+     },
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HoldingBefore"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation or an intention said before its last revision. Given only with words, and only where the reader may see that version too and it came from nothing but messages, pictures, talks, beliefs and plans that all still stand as they were said; never for a fact, a trait or a guess."
      },
      "by": {
       "anyOf": [
@@ -3781,6 +3885,20 @@
       "title": "Words",
       "type": "string",
       "x-nora-mcp": true
+     },
+     "written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When Nora wrote a claim or an intention as it stands: `at` is when what it says happened. Null for an item or an aggregate.",
+      "title": "Written At"
      }
     },
     "required": [

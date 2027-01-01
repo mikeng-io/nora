@@ -57,6 +57,8 @@ KINDS = ("intake.stop", "intake.dispute")
 INSIDE = {
     "own chat": "Own chat words", "from own chat": "Derived words", "place": "Location words",
     "ended": "Ended words", "bob's chat": "Bobs words"}
+#: What the group's intention said before it was revised.
+BEFORE = "Meet on another day"
 #: And by their ids, which a list of holdings gives without their words.
 WITHHELD = tuple(f'"{one}"' for one in (
     "intention:own-chat", "intention:derived", "intention:place", "intention:ended",
@@ -76,7 +78,8 @@ async def _intention(graph: SqlCognitiveGraph, key: str, text: str, room: str = 
 async def _seed(engine: Any) -> None:
     graph = SqlCognitiveGraph(engine)
     derived = {"lineage": Lineage.of({ROW: (unresolved(OWN_CHAT),)}).to_json()}
-    await _intention(graph, "group", f"Meet at {WHERE}")
+    await _intention(graph, "group-was", BEFORE, state="superseded")
+    await _intention(graph, "group", f"Meet at {WHERE}", replaces="intention:group-was")
     await _intention(graph, "own-chat", INSIDE["own chat"], OWN_CHAT)
     await _intention(graph, "derived", INSIDE["from own chat"], **derived)
     await _intention(graph, "place", INSIDE["place"], exposure="location")
@@ -93,7 +96,8 @@ async def _seed(engine: Any) -> None:
                         person="alice", body=INSIDE["own chat"])
     of_group = {"unit": UNIT.id, "origin_room": GROUP}
     await _seed_claim(graph, graph_id="c-group", text=f"Lives by {WHERE}", **of_group)
-    await _seed_edge(engine, src="c-group", dst="said", edge_type="cites", unit=UNIT.id)
+    for source in ("c-group", "intention:group-was"):
+        await _seed_edge(engine, src=source, dst="said", edge_type="cites", unit=UNIT.id)
     await _seed_edge(engine, src="c-group", dst="said-in-private", edge_type="cites", unit=UNIT.id)
     await _seed_claim(graph, graph_id="c-own-chat", text=INSIDE["own chat"], unit=UNIT.id,
                       origin_room=OWN_CHAT)
@@ -202,6 +206,19 @@ async def test_one_thread_or_holding_that_may_not_leave_is_as_one_that_is_not_th
     for one in held - told:
         _, body = await world.mcp.get(f"/v1/graph/holdings/{one}")
         assert (body["outcome"], body["payload"]) == ("nothing_found", None), one
+
+
+async def test_a_client_is_not_told_what_a_row_said_before(world: World) -> None:
+    listed = f"/v1/graph/holdings?unit={UNIT.id}&ids=intention:group"
+    alone = "/v1/graph/holdings/intention:group"
+    [own] = (await world.person(listed))["payload"]["items"]
+    assert own["before"]["text"] == BEFORE == (
+        await world.person(alone))["payload"]["before"]["text"]
+    [told] = await world.mcp.items(listed)
+    _, body = await world.mcp.get(alone)
+    for row in (told, body["payload"]):
+        assert row["text"].startswith("Meet at") and not {"before", "written_at"} & set(row)
+        assert BEFORE not in json.dumps(row)
 
 
 async def test_a_client_changes_only_what_it_may_read(world: World) -> None:

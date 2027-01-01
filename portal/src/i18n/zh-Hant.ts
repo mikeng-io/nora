@@ -577,6 +577,8 @@ export const hant: Catalogue = {
   "graph.line.closed": "事情由此了結",
   "graph.openThread": "打開這件事",
   "graph.ask": "問 Nora",
+  "graph.missed": "我錯過了甚麼？",
+  "graph.replay": "Nora 最近明白了甚麼。左右鍵前後移動，空白鍵停止或繼續。",
   "graph.tell": "說說一件事的來龍去脈",
   "graph.tellThis": "說說它的來龍去脈",
   "graph.tellAnother": "再說一件",

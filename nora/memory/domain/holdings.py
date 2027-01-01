@@ -120,6 +120,22 @@ def sent_as(row: GraphRow) -> Sent | None:
     return None
 
 
+def _of_a_matter(row: GraphRow) -> bool:
+    return row.kind == "intention" or (row.kind == "claim" and row.part == "situation")
+
+
+def says_what_it_was(row: GraphRow) -> bool:
+    """Whether a row is told with what it said before it was revised: what goes on and what Nora
+    means to do; never a belief about somebody, whom an old mistake about them would follow."""
+    return row.replaces is not None and _of_a_matter(row)
+
+
+def gave_way(row: GraphRow) -> bool:
+    """Whether a version was only replaced by the next one, and not hidden, disputed or let go."""
+    return (row.state == "superseded" and _of_a_matter(row) and not row.deleted_source
+            and not row.revoked and row.unavailable is None)
+
+
 def is_open_holding(row: GraphRow) -> bool:
     """An open intention or a situation not yet closed: what `open=true` returns."""
     found = sent_as(row)
