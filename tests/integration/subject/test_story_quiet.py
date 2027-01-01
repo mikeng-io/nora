@@ -15,6 +15,7 @@ from evals.runner_cli import _offline_reflection_stub
 from nora.app.bridge_queue import WorkRunner
 from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK
+from nora.infra.sql.bridge_store import WORK_UNFINISHED
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
@@ -168,7 +169,10 @@ async def test_a_look_that_the_real_clock_opened_is_an_error(
         return datetime.now(UTC) if owed(self, *args) is not None else None
 
     async def late(self, before):
-        await asyncio.sleep(2)
+        # All that is said is admitted and each look it owes has run, however slow the queue is.
+        await self._none_left(
+            BRIDGE_WORK.c.kind.in_(("ingest", QUIET_LOOK)),
+            BRIDGE_WORK.c.state.in_(WORK_UNFINISHED))
         return await ask(self, before)
 
     monkeypatch.setattr(QuietLooks, "owed", over)
