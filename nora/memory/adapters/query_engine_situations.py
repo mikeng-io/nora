@@ -97,7 +97,8 @@ async def _batch(
     session: _MemberSession, room: str | None, people: tuple[str, ...],
     versions: tuple[str, ...] | None, *, quiet: bool, after: Place | None, step: int,
 ) -> GraphReadResult[Place]:
-    c, e, now, unit, at = CLAIM.c, EDGE.c, session._time.clock, session.unit, row_time(CLAIM)
+    unit, now = session.unit, session._time.clock
+    c, e, at = CLAIM.c, EDGE.c, row_time(CLAIM)
     found = sa.select(at.label("at"), c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live",
         c.exposure.in_(("external", "location")), c.valid_to.is_(None) | (c.valid_to > now),
