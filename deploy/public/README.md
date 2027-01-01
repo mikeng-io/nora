@@ -79,8 +79,10 @@ Besides `enabled = true`, these need an address in `config.toml`:
 
    **Replace every other `your-…-model-id` in the file too**, for each is only a placeholder: those under
    `[media.describe.image]`, `[media.describe.audio]` and `[media.describe.video]` name what describes each kind. Where you
-   have no model for one, write `enabled = false` in its table. She does not use the one under `[evals]`. If your model takes no key, set `OMNIROUTE_API_KEY` in `.env` to
-   any word, such as `none`: she does not start while it is empty.
+   have no model for one, write `enabled = false` in its table. She does not use the one under `[evals]`.
+
+   If your model takes no key, set `OMNIROUTE_API_KEY` in `.env` to any word, such as `none`: without it she does not start,
+   or, with `[custody]`, she starts and every answer fails.
 
    Every platform is off in the example. Leave `[store] data_dir` as it is there: that is the volume, and anything else is
    lost with the container.
@@ -122,8 +124,19 @@ docker run --rm -it --log-driver none -v nora-public_whatsapp-session:/app/sessi
 docker compose up -d whatsapp-bridge
 ```
 
-**Signal** needs an account that is already registered in the volume `nora-public_signal-account`. There is no
-tested way here to register or link one.
+**Signal** is linked to the Signal app of a phone, whose account should be hers alone. The code is as good as a password here
+too. In the app open Settings, then Linked devices, and scan what this shows:
+
+```bash
+docker compose stop signal-bridge
+docker run --rm -it --log-driver none --platform linux/amd64 -v nora-public_signal-account:/data/signal-cli \
+  "$(docker compose config --images signal-bridge | grep -m1 signal)" --link
+docker compose up -d signal-bridge        # with the `nora` command: nora up
+```
+
+Leave `SIGNAL_ACCOUNT` empty: the bridge finds the one account that is linked. Where several are, put the number of hers there,
+or it waits. An image before v8.0.133 does not know `--link`. `nora init` prints these commands with the volume of your own
+instance.
 
 ### The web app
 

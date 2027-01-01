@@ -143,7 +143,6 @@ deployment requirements change between releases.
   Homebrew. Nobody has walked the whole path on a clean machine yet.
   [What is still missing](docs/operations/install.md#what-is-still-missing) is
   tracked in [one issue](https://github.com/mikeng-io/nora/issues/368).
-- **Signal** has no tested way to register or link a first account.
 - **Telegram** runs from the public Compose file, and not yet on a host that
   takes its releases from Komodo.
 - **AWS** is an experimental second way to run her, with

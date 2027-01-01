@@ -77,7 +77,7 @@ Any of them, or none. No platform needs another, and one without its account wai
 |---|---|
 | Discord, Telegram | paste the bot's token in the web app, under Connections in the control panel. Without the web app it goes into `.env`, and so does Discord's with the extra `voice` |
 | WhatsApp | scan a code with the phone of an account that is hers alone, under Connections in the control panel, or [in a terminal](../../deploy/public/README.md#whatsapp-and-signal) |
-| Signal | `SIGNAL_ACCOUNT` in `.env`, for an account that is registered already. There is no tested way here to register or link one |
+| Signal | link her to the Signal app of a phone whose account is hers alone, [in a terminal](../../deploy/public/README.md#whatsapp-and-signal). `nora init` and `nora platform add signal` print the commands for your instance |
 | Instagram | a signed-in session, [put into its bridge's volume](platforms.md#instagram) |
 
 What each bot has to be allowed at its platform is in [Connect a platform](platforms.md).
@@ -109,7 +109,7 @@ What each bot has to be allowed at its platform is in [Connect a platform](platf
   key only in the web app.
 - **A model on this computer,** with Ollama or vLLM: the same, with `base_url = "http://host.docker.internal:<port>/v1"`, for
   `localhost` would be her container. It has to listen on more than `127.0.0.1` on Linux. **If it takes no key, set
-  `OMNIROUTE_API_KEY` to any word**, such as `none`: while it is empty, `nora up` stops and says that a credential is missing.
+  `OMNIROUTE_API_KEY` to any word**, such as `none`: without it `nora up` stops, or she starts and every answer fails.
 - **Amazon Bedrock** takes [a table of its own](configuration.md#amazon-bedrock) and AWS's own sign-in. Hand her its
   variables in a `compose.override.yaml` beside `compose.yaml`, under `services.nora.environment`.
 - **The second model** checks what she learns and has to be another than the one she reflects with. It is `model` under
@@ -147,7 +147,11 @@ all of them, the linked sessions and her files too. Each copy is a folder `~/.no
    mkdir -p -m 700 ~/.nora/instances/default
    cp -R ~/.nora/backups/<project>/<time>/. ~/.nora/instances/default/
    cd ~/.nora/instances/default
+   chmod 644 config.toml identity.toml policy.toml
    ```
+
+   The last line is needed: a copy is readable by you alone, and she reads these three as user 1000 inside her container. The
+   folder stays closed to others, and `.env` stays `0600`.
 
 2. Bring the database back. It complains that the role and the database `nora` exist already, which is right:
 
