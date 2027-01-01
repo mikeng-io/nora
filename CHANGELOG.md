@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.129](https://github.com/mikeng-io/nora/compare/v8.0.128...v8.0.129) (2027-01-01)
+
+
+### Security
+
+* **deps:** Bump github.com/andybalholm/brotli ([4d83847](https://github.com/mikeng-io/nora/commit/4d83847bc4c9bb73a92d4f0c95817aaf5045c87a))
+* **deps:** Bump the npm-security group across 3 directories with 1 update ([e9bd39d](https://github.com/mikeng-io/nora/commit/e9bd39d0632a1b5d31c8a584dcb3c22895530299))
+* **deps:** Bump ws from 8.23.1 to 8.23.4 in /deploy/whatsapp-bridge ([68920b5](https://github.com/mikeng-io/nora/commit/68920b5887d0117e4238a902fa822684619daf4d))
+* **deps:** bump github.com/jackc/pgx/v5 ([341559b](https://github.com/mikeng-io/nora/commit/341559b697286a7bbae0f5b78feb86450f3f338a))
+
 ## [8.0.128](https://github.com/mikeng-io/nora/compare/v8.0.127...v8.0.128) (2026-12-31)
 
 
