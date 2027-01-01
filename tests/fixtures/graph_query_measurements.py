@@ -323,14 +323,23 @@ def _request_growth_receipt(first, grown):
             "allowance": allowance,
             "rows_margin": 1.25 * before["rows"] - after["rows"],
             "buffers_margin": 1.25 * before["buffers"] + allowance - after["buffers"],
+            "page_comparison": _portable_page_comparison(*(
+                {"executed_access": [scan for plan in reading["plans"]
+                                     for scan in plan["executed_access"]]}
+                for reading in (before, after))),
         }
     return receipt
 
 
-def _assert_request_work_growth(growth):
+def _assert_request_work_growth(growth, since_halfway=None):
+    """Hold pages to 1x where the plan is the same, and to those halfway in every path."""
     for name, reading in growth.items():
         assert reading["rows_margin"] >= 0, (name, "rows", reading)
-        assert reading["buffers_margin"] >= 0, (name, "buffers", reading)
+        if since_halfway is None or reading["page_comparison"] == "same family":
+            assert reading["buffers_margin"] >= 0, (name, "buffers", reading)
+    if since_halfway is not None:
+        assert since_halfway.keys() == growth.keys()
+        _assert_request_work_growth(since_halfway)
 
 
 def _portable_page_comparison(first, grown):
@@ -340,9 +349,10 @@ def _portable_page_comparison(first, grown):
                 for relation, kind, index in reading["executed_access"] if relation}
 
     before, after = families(first), families(grown)
-    if any(kind == "Seq Scan" for _, kind in before):
-        return "1x table scan"
-    return "same family" if before == after else "different plan families"
+    if before == after:
+        return "same family"
+    return "1x table scan" if any(kind == "Seq Scan" for _, kind in before) else (
+        "different plan families")
 
 
 def _assert_portable_plan(plan):

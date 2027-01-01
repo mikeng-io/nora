@@ -2,7 +2,7 @@
 
 import gc
 import json
-from contextlib import AsyncExitStack, ExitStack
+from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
 from math import ceil, sqrt
@@ -32,7 +32,6 @@ from tests.fixtures.graph_query_axis1 import axis1_requests_from_template
 from tests.fixtures.graph_query_cases import (
     request_cases,
     request_cases_from_template,
-    request_foreground_templates,
 )
 from tests.fixtures.graph_query_growth_pair import request_growth_templates
 from tests.fixtures.graph_query_measurements import (
@@ -41,7 +40,6 @@ from tests.fixtures.graph_query_measurements import (
     _assert_portable_plan,
     _assert_request_work_growth,
     _p95,
-    _portable_page_comparison,
     _request_growth_receipt,
     _request_work,
 )
@@ -585,13 +583,6 @@ async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record
     )
     growth = _request_growth_receipt(readings[1], readings[10])
     record_property("small_request_work", json.dumps(readings))
-    for name, comparison in growth.items():
-        first, grown = (readings[scale][name]["plans"] for scale in (1, 10))
-        accesses = (
-            {"executed_access": [scan for plan in plans for scan in plan["executed_access"]]}
-            for plans in (first, grown)
-        )
-        comparison["page_comparison"] = _portable_page_comparison(*accesses)
     record_property("small_request_growth", json.dumps(growth, sort_keys=True))
     for name, comparison in growth.items():
         assert comparison["rows_margin"] >= 0, (name, "rows", comparison)
@@ -659,36 +650,35 @@ async def test_late_foreground_heap_scatter(scenario, record_property):
 
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_graph_request_path_p95(scenario, size, record_property):
-    templates = await request_foreground_templates(scenario, size)
-    async with AsyncExitStack() as held:
-        if templates:
-            foreground = templates[1].foreground
-            databases = {
-                scale: await held.enter_async_context(request_database(scenario.engine, template))
-                for scale, template in templates.items()}
-        else:
-            db = scenario.engine
-            await seed_request_history(db, UNIT, size)
-            setup = await called_path.build_called_context(scenario, clock=NOW)
-            await request_cases(scenario, setup)
-            await _analyze_graph_query_tables(db, reader_indexes=True)
-            foreground = {"called_row": setup[2], "cut": (await scenario.now()).isoformat()}
-            databases = {1: await held.enter_async_context(copied_database(db)), 10: db}
-            await seed_request_history(db, UNIT, size, after=1, multiplier=10)
-            await _analyze_graph_query_tables(db, reader_indexes=True)
+    db = scenario.engine
+    await seed_request_history(db, UNIT, size)
+    setup = await called_path.build_called_context(scenario, clock=NOW)
+    await request_cases(scenario, setup)
+    await _analyze_graph_query_tables(db, reader_indexes=True)
+    foreground = {"called_row": setup[2], "cut": (await scenario.now()).isoformat()}
+    async with copied_database(db) as first_db:
+        databases = {1: first_db, 10: db}
         cases = {scale: (await request_cases_from_template(
-            replace(scenario, engine=db), foreground))[1] for scale, db in databases.items()}
+            replace(scenario, engine=engine), foreground))[1]
+            for scale, engine in databases.items()}
+        for after, multiplier in ((1, 5), (5, 10)):
+            await seed_request_history(db, UNIT, size, after=after, multiplier=multiplier)
+            await _analyze_graph_query_tables(db, reader_indexes=True)
+            if multiplier == 5:
+                halfway = await _request_work(db, cases[10])
         # Both sizes by turns, so that a slow spell of the machine falls on both.
         timings = await _p95({(scale, name): case for scale, named in cases.items()
                               for name, case in named.items()})
-        work = {scale: await _request_work(db, cases[scale]) for scale, db in databases.items()}
+        work = {scale: await _request_work(engine, cases[scale])
+                for scale, engine in databases.items()}
     variants = {scale: {name: timings[scale, name] for name in named}
                 for scale, named in cases.items()}
     growth = _request_growth_receipt(work[1], work[10])
+    since_halfway = _request_growth_receipt(halfway, work[10])
     record_property(f"{size}_graph_paths", json.dumps({
-        "p95_ms": variants, "work": work, "growth": growth,
+        "p95_ms": variants, "work": work, "halfway": halfway, "growth": growth,
+        "since_halfway": since_halfway,
         "delta_ms": {name: variants[10][name] - variants[1][name] for name in REQUEST_CEILINGS_MS},
-        "fixtures": {key: template.receipt() for key, template in templates.items()},
     }))
     for name, ceiling in REQUEST_CEILINGS_MS.items():
         first, larger = variants[1][name], variants[10][name]
@@ -697,4 +687,4 @@ async def test_graph_request_path_p95(scenario, size, record_property):
     for multiplier, measurements in work.items():
         assert measurements["called"]["statements"] <= CALLED_STATEMENTS, (
             multiplier, measurements["called"])
-    _assert_request_work_growth(growth)
+    _assert_request_work_growth(growth, since_halfway)

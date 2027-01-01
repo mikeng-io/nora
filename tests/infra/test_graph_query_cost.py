@@ -367,7 +367,7 @@ def test_depth_allowance_counts_only_added_pages_in_existing_descents(
     rows, buffers, level, descents, passes,
 ):
     def read(rows, buffers, level, descents):
-        return {"point": {"rows": rows, "buffers": buffers,
+        return {"point": {"rows": rows, "buffers": buffers, "plans": [],
                           "btree": {"index": {"level": level, "descents": descents}}}}
 
     growth = _request_growth_receipt(read(1, 3, 1, 1), read(rows, buffers, level, descents))
@@ -376,6 +376,35 @@ def test_depth_allowance_counts_only_added_pages_in_existing_descents(
     else:
         with pytest.raises(AssertionError):
             _assert_request_work_growth(growth)
+
+
+@pytest.mark.parametrize(("halfway", "grown", "passes"), (
+    (130, 155, True),  # levels off: a lookup of each key, whatever the history
+    (80, 155, False),  # goes on growing with the history
+))
+def test_pages_after_a_whole_read_of_a_small_table_are_held_to_those_halfway(
+    halfway, grown, passes,
+):
+    def read(buffers, kind, index):
+        return {"path": {"rows": 10, "buffers": buffers, "btree": {},
+                         "plans": [{"executed_access": [("registry", kind, index)]}]}}
+
+    first, later = read(20, "Seq Scan", None), read(grown, "Index Scan", "pk_registry")
+    growth = _request_growth_receipt(first, later)
+    since_halfway = _request_growth_receipt(read(halfway, "Index Scan", "pk_registry"), later)
+    assert growth["path"]["page_comparison"] == "1x table scan"
+    with pytest.raises(AssertionError):
+        _assert_request_work_growth(growth)
+    if passes:
+        _assert_request_work_growth(growth, since_halfway)
+    else:
+        with pytest.raises(AssertionError, match="buffers"):
+            _assert_request_work_growth(growth, since_halfway)
+    # A table that is read whole at both sizes is a base: its pages are its growth.
+    whole = _request_growth_receipt(first, read(40, "Seq Scan", None))
+    assert whole["path"]["page_comparison"] == "same family"
+    with pytest.raises(AssertionError, match="buffers"):
+        _assert_request_work_growth(whole, whole)
 
 
 def test_row_work_counts_native_scans_and_scalar_subplans_once():
