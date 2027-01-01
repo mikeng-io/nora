@@ -4,7 +4,6 @@ count (docs/design/api/contracts.md «Reading», docs/design/cognition/retrieval
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,13 +25,9 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_exchanges import _exchange_text
 from nora.infra.sql.schema import ROLLUP_BUILD
-from nora.memory.adapters import query_engine_search, query_engine_walk
-from nora.memory.app.holding_query import find
-from nora.memory.app.read_turns import ReadTurns
+from nora.memory.adapters import query_engine_shown, query_engine_walk
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
-from nora.memory.domain.retrieval import QuerySearch
 from nora.obs.metrics import Metrics
-from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_graph_holdings import (
     NOW,
     TOKENS,
@@ -50,8 +45,6 @@ from tests.infra.test_graph_holdings_told import talk
 from tests.infra.test_graph_threads import CANARY, DM_A, DM_B, A, B, _Graph, said_in
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 from tests.web.outside_door import WHERE, outside
-
-MODEL = "fixture-query-model"
 
 
 async def ask(door: Door, viewer: str = A, **body: Any) -> tuple[int, Any]:
@@ -239,6 +232,8 @@ async def _kept_back(scenario: Any, kind: str) -> str:
     elif kind == "a person's pointer":
         await thing(scenario, key, A, basis="computed", reasoning=None, confidence=None,
                     pointer_kind="identity", pointer_ref=A, origin_room=None)
+    elif kind in ("superseded", "hidden"):
+        await claim(scenario, key, state=kind, content=_ZEBRA)
     elif kind == "own direct room":
         await claim(scenario, key, room=DM_A, content=_ZEBRA)
     elif kind == "told of a place":
@@ -249,12 +244,14 @@ async def _kept_back(scenario: Any, kind: str) -> str:
 
 
 _NEVER = ("own stay", "deed", "deed marked external", "another's direct room", "another room",
-          "internal", "drawn from a direct room", "another's fact", "a person's pointer")
+          "internal", "drawn from a direct room", "another's fact", "a person's pointer",
+          "superseded", "hidden")
 #: What is theirs to see, and may not leave by an MCP client.
 _NEVER_LEAVES = ("own direct room", "told of a place", "an intention that ended")
-#: What the tables tell without the row being admitted, so that it takes none of a bound either.
+#: What the tables tell without the row being admitted, so that it is not even read.
 _TOLD_BY_TABLE = {"own stay", "deed", "deed marked external", "another's fact",
-                  "a person's pointer", "drawn from a direct room", "an intention that ended"}
+                  "a person's pointer", "drawn from a direct room", "told of a place",
+                  "an intention that ended", "superseded", "hidden"}
 
 
 @pytest.fixture
@@ -278,19 +275,22 @@ async def test_no_way_passes_what_this_read_does_not_give(
     # An older link, which those to what is kept back would push out if they were examined.
     await claim(scenario, "claim:near", content={"text": "A walk by the sea"})
     await edge(scenario, "claim:shown", "claim:near", "cites", at=ago(hours=9))
-    if kind in _TOLD_BY_TABLE:
-        # As if a unit were as large as one search takes, and a row had all the links it follows.
-        monkeypatch.setattr(query_engine_search, "LEXICAL_SCOPE_ROWS", 3)
-        monkeypatch.setattr(query_engine_walk, "LINKS_EXAMINED", (1, 1))
+    # As if what there is to see were all that one search ranks, and all that is followed of a row.
+    monkeypatch.setattr(query_engine_shown, "RANKED_ROWS", 2)
+    monkeypatch.setattr(query_engine_walk, "LINKS_FOLLOWED", 1)
+    read = _reads(monkeypatch)
     asks: list[dict[str, Any]] = [
         {"ids": ["claim:shown"]}, {"words": "dinner"}, {"words": "dinner", "limit": 1},
         {"words": "zebra"}, {"words": "dinner zebra", "limit": 1}]
     before = [await told(asked, **one) for one in asks]
     kept = await _kept_back(scenario, kind)
     never = await told(asked, ids=["kept:never"])
-    # A link holds the sources of its ends, as its writer gives it them.
-    await _bridge(scenario, kept, **({"lineage": _FROM_B} if "drawn" in kind else {}))
+    # A link has the limits of its ends, as its writer gives it them.
+    await _bridge(scenario, kept, **{"drawn from a direct room": {"lineage": _FROM_B},
+                                     "told of a place": {"exposure": "location"}}.get(kind, {}))
+    read.clear()
     assert [await told(asked, **one) for one in asks] == before
+    assert kind not in _TOLD_BY_TABLE or not [key for key in read if kept in key]
     assert await told(asked, ids=[kept]) == never
     assert ids(await found(asked, ids=["claim:shown", kept])) == ["claim:shown", "claim:near"]
     if by == "client":
@@ -306,6 +306,22 @@ async def test_no_way_passes_what_this_read_does_not_give(
     monkeypatch.setattr(asked.graph.engine, "open_member", _without(
         asked.graph.engine.open_member, "item:seen"))
     assert ids(await found(asked, ids=["claim:shown"])) == ["claim:shown", "claim:near"]
+
+
+def _reads(monkeypatch: Any) -> set[str]:
+    """The ids of all that words or links find and that is then admitted, from now on."""
+    read, take, heads = set[str](), query_engine_walk._Around._take, query_engine_shown.heads
+
+    async def taken(self: Any, links: Any) -> None:
+        read.update(link for _, link in links)
+        await take(self, links)
+
+    async def now(session: Any, ids: tuple[str, ...]) -> Any:
+        read.update(ids)
+        return await heads(session, ids)
+    monkeypatch.setattr(query_engine_walk._Around, "_take", taken)
+    monkeypatch.setattr(query_engine_shown, "heads", now)
+    return read
 
 
 def _without(opens: Any, lost: str) -> Any:
@@ -361,8 +377,8 @@ async def test_what_is_kept_back_takes_no_place_and_is_not_counted(
     newer links of the one thing than all there is to see: more than a query gives, and than the
     links it follows of a row."""
     await hike(scenario)
-    # A unit as large as one search takes: one row more that counts, and only its newest part is.
-    monkeypatch.setattr(query_engine_search, "LEXICAL_SCOPE_ROWS", 4)
+    # As if what there is to see were all that one search ranks.
+    monkeypatch.setattr(query_engine_shown, "RANKED_ROWS", 1)
     asks: list[dict[str, Any]] = [
         {"words": "hike"}, {"words": "hike", "limit": 2}, {"ids": ["entity:rock"]},
         {"ids": ["entity:rock"], "limit": 2}]
@@ -454,7 +470,6 @@ async def test_words_are_looked_for_only_in_what_is_shown(door, leaves, scenario
     beside another word it moves, adds and weighs nothing. What is shown of the same rows finds
     them."""
     asked = door if by == "person" else leaves
-    _searches(asked, titles=True)
     await _hidden_words(scenario)
     await claim(scenario, "claim:clear", content={"text": "A ridge, a ridge and a lake"})
     async with scenario.engine.begin() as conn:
@@ -477,29 +492,28 @@ async def test_words_are_looked_for_only_in_what_is_shown(door, leaves, scenario
     assert NORTH not in seen and EAST not in seen
 
 
-async def test_the_meaning_of_what_is_withheld_finds_nothing(door, leaves, scenario):
-    """A vector is made of all that is stored, so one of a row that is not shown whole is no
-    way to it, nor does it take the place of one that is."""
-    await _hidden_words(scenario)
-    await claim(scenario, "claim:near", content={"text": "Somewhere up there"})
-    vectors = {key: bag_of_words("summit") for key in (
-        "claim:spot", "claim:withheld", "aggregate:mixed", "entity:spot", "intention:spot")}
-    async with scenario.engine.begin() as conn:
-        for key, vector in {**vectors, "claim:near": bag_of_words("summit view")}.items():
-            await conn.execute(sa.update(GRAPH_SEARCH).where(
-                GRAPH_SEARCH.c.graph_id == key).values(embedding=vector, embedding_model=MODEL))
-    for one in (door, leaves):
-        _searches(one)
-        for limit in (1, 50):
-            assert ids(await found(one, words="summit", limit=limit)) == ["claim:near"]
-
-
 async def test_an_address_is_found_by_what_is_shown_of_it(door, scenario):
     await row(scenario, "fetched_pages", "item:page", conversation_id=ROOM,
               url="https://site.example/menu?key=s3cr3t", blob_key="blob/page",
               fetched_at=ago(hours=1), expires_at=NOW, provenance="fetched")
     assert ids(await found(door, words="menu")) == ["item:page"]
     assert await told(door, words="s3cr3t") == await told(door, words="unheardof")
+
+
+async def test_what_an_answer_does_not_show_finds_nothing(door, scenario):
+    """When an intention is done, what else a thing is called and the title of a picture."""
+    await intention(scenario, "intention:plain", content="Bring water", done_when={"act": "quokka"})
+    await thing(scenario, "entity:plain", "Lion Rock", aliases=["the quokka"])
+    native = await message(scenario, "item:said", "Look at this")
+    await media(scenario, "item:picture", native)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == "item:picture").values(text="Quokka a picture"))
+        held = (await conn.scalars(sa.select(GRAPH_SEARCH.c.text))).all()
+    assert sum("quokka" in text.lower() for text in held) == 3
+    assert await told(door, words="quokka") == await told(door, words="unheardof")
+    assert {ids(await found(door, words=word))[0] for word in ("water", "rock", "picture")} == {
+        "intention:plain", "entity:plain", "item:picture"}
 
 
 async def test_what_was_said_in_ones_own_direct_room_is_found_by_no_word(door, scenario):
@@ -509,102 +523,6 @@ async def test_what_was_said_in_ones_own_direct_room_is_found_by_no_word(door, s
     await talk(scenario, "aggregate:own", "item:one", "item:two", room=DM_A)
     assert await told(door, words="stored text") == await told(door, words="unheardof")
     assert "aggregate:own" in ids(await found(door, ids=["aggregate:own"]))
-
-
-def _searches(door: Door, *, titles: bool = False, **how: Any) -> FakeQueryEmbedder:
-    embedder = FakeQueryEmbedder(**how)
-    door.graph.engine._search = QuerySearch(embedder, MODEL, titles)
-    return embedder
-
-
-async def test_the_embedder_is_asked_only_for_somebody_who_is_in_the_unit(door, leaves, scenario):
-    """And not for ids alone: what somebody writes goes nowhere before it is known they may ask."""
-    await claim(scenario, "claim:shown", content={"text": "Dinner was good"})
-    for one in (door, leaves):
-        embedder = _searches(one)
-        status, body = await ask(one, unit="signal-group:elsewhere", words="dinner")
-        assert (status, body["outcome"]) == (200, "nothing_found")
-        await found(one, ids=["claim:shown"])
-        assert embedder.calls == []
-        await found(one, words="dinner")
-        assert embedder.calls == ["dinner"]
-
-
-async def test_one_person_has_the_embedder_asked_only_as_often_as_their_reads_go_on(
-    door, scenario,
-):
-    """Forty at once wait their turn for it as they do for the database."""
-    under_way, most = 0, 0
-
-    class _Slow(FakeQueryEmbedder):
-        async def embed_query(self, text: str) -> list[float]:
-            nonlocal under_way, most
-            under_way += 1
-            most = max(most, under_way)
-            await asyncio.sleep(0)
-            under_way -= 1
-            return await super().embed_query(text)
-
-    await claim(scenario, "claim:shown", content={"text": "Dinner was good"})
-    engine = door.graph.engine
-    engine._search, engine._turns = QuerySearch(_Slow(), MODEL), ReadTurns(2)
-    pages = await asyncio.gather(*(found(door, words="dinner") for _ in range(12)))
-    assert [ids(page) for page in pages] == [["claim:shown"]] * 12 and most <= 2
-
-
-async def test_a_slow_second_search_leaves_what_the_first_found(door, scenario, monkeypatch):
-    """Postgres ends it before the time for searching is over, so the connection is never lost;
-    and once that is over, another is not even begun. No limit here is one a test stretches."""
-    await claim(scenario, "claim:shown", content={"text": "Dinner was good"})
-    _searches(door)
-    budget = GraphReadBudget(anchors=8, candidates=8, edges=8, rows=8, seconds=60)
-
-    def everything(held: Any) -> Any:
-        return held
-
-    for slow, left in ((True, 2.0), (False, -1.0)):
-        async with door.graph.engine.open_member(
-            UNIT, A, GraphReadTime(NOW), budget, words="dinner") as read:
-            session, by_meaning = read._session, read.by_meaning
-
-            async def late(*args: Any, session=session, by_meaning=by_meaning, slow=slow,
-                           left=left) -> Any:
-                # A quarter of the budget is for loading, and `left` seconds are for searching.
-                session._deadline = (
-                    asyncio.get_running_loop().time() + session._budget.seconds / 4 + left)
-                with monkeypatch.context() as change:
-                    if slow:
-                        change.setattr(query_engine_walk, "_searchable", lambda _: (
-                            sa.text("(SELECT pg_sleep(8)) IS NOT NULL"),))
-                    return await by_meaning(*args)
-            read.by_meaning = late
-            reached = await find(read, words="dinner", shown=everything, ids=(), places=8)
-            assert (list(reached.ways), set(reached.unread)) == (["claim:shown"], {"meaning"})
-            opened = await read.open_rows(("claim:shown",))
-            assert [one.graph_id for one in opened.values] == ["claim:shown"]
-
-
-async def test_the_meaning_finds_what_no_word_does(door, scenario):
-    await claim(scenario, "claim:noodles", content={"text": "They love wonton"})
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(GRAPH_SEARCH).where(
-            GRAPH_SEARCH.c.graph_id == "claim:noodles").values(
-            embedding=bag_of_words("supper"), embedding_model=MODEL))
-    assert (await ask(door, words="supper"))[1]["outcome"] == "nothing_found"
-    _searches(door)
-    page = await found(door, words="supper")
-    assert (ids(page), page["complete"]) == (["claim:noodles"], True)
-
-
-async def test_an_embedder_that_is_away_is_said_and_never_reads_as_nothing(door, scenario):
-    await hike(scenario)
-    _searches(door, fail=RuntimeError("away"))
-    status, body = await ask(door, words="hike")
-    assert (status, body["from"]) == (200, {
-        "source": "graph.holdings", "complete": False, "failed": ["graph.holdings.meaning"]})
-    assert ids(body["payload"])[0] == "claim:hike" and body["payload"]["complete"] is False
-    status, body = await ask(door, words="zzzz")
-    assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
 
 
 async def test_a_slow_part_ends_in_postgres_and_leaves_the_read_its_connection(door, scenario):

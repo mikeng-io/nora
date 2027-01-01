@@ -401,8 +401,7 @@ services:
     # config.toml's base_urls were switched to match.
     #
     # `embedder` (docs/design/cognition/graph.md V1): the
-    # internal network that holds the embedding server, this service and the public door, which
-    # finds a person's holdings by what their words mean.
+    # internal network that holds the embedding server and this one service.
     #
     # `face-recogniser`: the internal network that holds the face recogniser
     # and this one service.
@@ -788,11 +787,10 @@ services:
   # - Threads capped at 4 and no swap (`stt`'s reason: the weights stay
   #   resident). It has the least claim to the CPU, so a backfill leaves the
   #   turn path its share.
-  # - nora and the public door reach it on the `embedder` network, which is
-  #   internal. The eval suite runs on the host, where neither `embedder` nor
-  #   the container's address on an internal network answers, and docker
-  #   publishes no port for a container whose only network is internal. So it
-  #   also joins
+  # - nora reaches it on the `embedder` network, which is internal. The eval
+  #   suite runs on the host, where neither `embedder` nor the container's
+  #   address on an internal network answers, and docker publishes no port
+  #   for a container whose only network is internal. So it also joins
   #   `embedder_host`, a network of its own whose one job is to carry a
   #   LOOPBACK publish (127.0.0.1:8092, `nora.subject.EMBEDDER_FROM_HOST`):
   #   nothing off the box reaches it, and no other service joins it.
@@ -1323,7 +1321,7 @@ x-nora-portal:
       labels: &portal-label
         io.nora.release.portal: "true"
       restart: unless-stopped
-      networks: [nora, embedder, face-recogniser, portal]
+      networks: [nora, face-recogniser, portal]
       extra_hosts: ["host.docker.internal:host-gateway"]
       entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.public_door_process"]
       command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]

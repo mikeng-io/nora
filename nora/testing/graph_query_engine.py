@@ -131,7 +131,7 @@ class FakeGraphQueryEngine:
     @asynccontextmanager
     async def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = False, words: str | None = None,
+        outside: bool = False,
     ) -> AsyncIterator[FakeMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")

@@ -66,7 +66,7 @@ HOLDINGS_DESCRIPTION = (
     f"their links, the nearest first, up to `limit` and at most {MAX_FOUND}: what Nora worked out "
     "comes before single items, each row with its words and its `way`. Words find a row only by "
     "what is shown of it. It has no cursor. `limits` says where it stopped: at the `rows` it may "
-    "give, at the newest part of a unit too large to `search` whole, at the "
+    "give, at the newest of very many rows that hold its words (`search`), at the "
     "`links` it follows of one row or the `lines` it gives of one; what it could not read is in "
     "`failed`."
 )
@@ -111,8 +111,8 @@ class HoldingQuery(ClaimListParams):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     words: Annotated[str, Field(max_length=WORDS_MAX)] | None = Field(None, description=(
-        "Free text to start from, looked for as it is written, by its words and, where this "
-        "installation can, by its meaning. Needed unless `ids` are given."))
+        "Free text to start from, looked for by its words as they are written. Needed unless "
+        "`ids` are given."))
     ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
                    Field(max_length=MAX_HOLDING_IDS)] | None = Field(None, description=(
         "Rows to start from, by their ids: the answer holds them and what their links lead to, so "

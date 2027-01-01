@@ -382,6 +382,19 @@ def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnEleme
     )
 
 
+def exchange_revoked(unit: Any, members: Any) -> sa.ColumnElement[bool]:
+    """What the function `nora_exchange_revoked` asks of a talk, with each of its messages looked
+    up by key. In a unit of some thousands of talks that reads the whole registry for every one."""
+    row = REGISTRY.alias("talk_member_row")
+    member = sa.func.unnest(members).table_valued(
+        sa.column("id", sa.Text)).render_derived(name="talk_member")
+    state = sa.select(row.c.state).where(
+        row.c.unit == unit, row.c.id == member.c.id).correlate_except(row).scalar_subquery()
+    return sa.exists(sa.select(sa.literal(1)).select_from(member).where(sa.or_(
+        sa.func.nora_graph_revoked(unit, member.c.id), state.is_distinct_from("live"),
+    )).correlate_except(member))
+
+
 def withdrawn_messages(unit: str) -> sa.CompoundSelect[Any]:
     """The messages of a unit that no read may show. `nora_exchange_revoked` asks the same of one
     talk, message by message; this is for whoever has thousands of talks to ask about."""

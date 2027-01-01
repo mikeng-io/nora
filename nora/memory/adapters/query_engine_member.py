@@ -52,12 +52,13 @@ from nora.memory.adapters.query_engine_ranges import (
 from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_shown import by_shown_words
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_situations import cut_words, open_situations
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.query_engine_standing import standing_ids
 from nora.memory.adapters.query_engine_told import told_rows
-from nora.memory.adapters.query_engine_walk import around, current_found, matching
+from nora.memory.adapters.query_engine_walk import around, current_found
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
@@ -85,12 +86,7 @@ from nora.memory.domain.query_engine import (
     ShownWords,
     SkillAccount,
 )
-from nora.memory.domain.retrieval import (
-    Meaning,
-    QuerySearch,
-    RetrievalScope,
-    RetrievalUnavailableError,
-)
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
 
 _T = TypeVar("_T")
@@ -109,14 +105,11 @@ class _MemberSession(SqlGraphRead):
         time: GraphReadTime,
         budget: GraphReadBudget,
         deadline: float,
-        search: QuerySearch,
-        meaning: Meaning,
     ) -> None:
         if time.system_at is not None or time.event_ceiling is not None:
             raise RetrievalUnavailableError("member_history_unavailable")
         super().__init__(conn, scope.unit, "member", time, budget, deadline)
         self.scope = scope
-        self.search, self.meaning = search, meaning
         self._clearance = scope.clearance
         self.snapshot = snapshot
         self._identity = access
@@ -127,24 +120,19 @@ class _MemberSession(SqlGraphRead):
         self.room_sightings = RoomSightings(conn, scope.unit, access)
         self.reuse_retrieval_work()
 
-    @property
-    def search_scope(self) -> RetrievalScope:
-        """What the member may be shown, as a search takes it: it is of no room."""
-        return RetrievalScope(self._unit, "", False, frozenset(), frozenset(), None, {},
-                              clearance=self.scope.clearance)
-
     @asynccontextmanager
-    async def apart(self, *, search: bool = False) -> AsyncIterator[None]:
-        """A part of its own: where it fails or is slow, the rest of the read goes on. A `search`
-        is not begun once the time a read has for those is over."""
+    async def apart(self) -> AsyncIterator[None]:
+        """A part of its own: where it fails or is slow, the rest of the read goes on."""
         async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
             was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
-            await self._end_by(self.scan_deadline if search else self._deadline)
+            await self._end_by(self._deadline)
             yield
             await self._conn.execute(_STATEMENT_LIMIT, {"to": was})
 
     async def begin_scan(self) -> None:
-        await self._end_by(self.scan_deadline)
+        """Before each step of what looks for rows: a quarter of the time is for loading them, so a
+        step that would begin in it is refused."""
+        await self._end_by(self._deadline - self._budget.seconds / 4)
 
     async def _end_by(self, deadline: float) -> None:
         """Let Postgres end a slow statement at half of what is left until `deadline`."""
@@ -697,18 +685,7 @@ class SqlMemberRead:
     async def by_words(
         self, words: str, places: int, shown: ShownWords,
     ) -> GraphReadResult[GraphRow]:
-        return await matching(
-            self._session, words, places, shown, titles=self._session.search.titles)
-
-    async def by_meaning(
-        self, words: str, places: int, shown: ShownWords,
-    ) -> GraphReadResult[GraphRow]:
-        meaning = self._session.meaning
-        if not meaning.asked:
-            return GraphReadResult("partial", cause="meaning_not_asked")
-        return GraphReadResult("ok") if meaning.vector is None else await matching(
-            self._session, words, places, shown, embedding=meaning.vector,
-            model=self._session.search.model)
+        return await by_shown_words(self._session, words, places, shown)
 
     async def around(
         self, rows: tuple[str, ...], seen: Collection[str], places: int,
@@ -728,11 +705,8 @@ class SqlMemberRead:
 def member_read(
     conn: Any, scope: MemberScope, snapshot: MemberScopeSnapshot, access: IdentityAccess,
     time: GraphReadTime, budget: GraphReadBudget, deadline: float,
-    search: QuerySearch = QuerySearch(),  # noqa: B008 — frozen, and it holds nothing
-    meaning: Meaning = Meaning(),  # noqa: B008 — the same
 ) -> SqlMemberRead:
-    return SqlMemberRead(_MemberSession(
-        conn, scope, snapshot, access, time, budget, deadline, search, meaning))
+    return SqlMemberRead(_MemberSession(conn, scope, snapshot, access, time, budget, deadline))
 
 
 def _capped(result: GraphReadResult[_T], over: bool, operation: Any) -> GraphReadResult[_T]:

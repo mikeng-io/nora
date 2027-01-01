@@ -445,10 +445,6 @@ class MemberGraphRead(Protocol):
         self, words: str, places: int, shown: ShownWords,
     ) -> GraphReadResult[GraphRow]: ...
 
-    async def by_meaning(
-        self, words: str, places: int, shown: ShownWords,
-    ) -> GraphReadResult[GraphRow]: ...
-
     async def around(
         self, rows: tuple[str, ...], seen: Collection[str], places: int,
     ) -> GraphReadResult[GraphStep]: ...
@@ -477,5 +473,5 @@ class GraphQueryEngine(Protocol):
 
     def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
-        outside: bool = False, words: str | None = None,
+        outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberGraphRead]: ...

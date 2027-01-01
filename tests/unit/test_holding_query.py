@@ -30,7 +30,7 @@ def _row(key: str) -> GraphRow:
 
 
 class _Read:
-    """A member read whose every answer is given: what words and meaning find, and the links."""
+    """A member read whose every answer is given: what words find, and the links."""
 
     def __init__(self, links: dict[str, list[str]] | None = None, **answers: Any) -> None:
         self.links, self.answers = links or {}, answers
@@ -46,11 +46,6 @@ class _Read:
 
     async def by_words(self, words: str, places: int, shown: Any) -> GraphReadResult[GraphRow]:
         return self._said("words", ())
-
-    async def by_meaning(
-        self, words: str, places: int, shown: Any,
-    ) -> GraphReadResult[GraphRow]:
-        return self._said("meaning", ())
 
     async def around(
         self, rows: tuple[str, ...], seen: Collection[str], places: int,
@@ -84,8 +79,6 @@ async def test_what_is_found_leaves_places_for_what_links_lead_to_and_gets_the_r
 
 
 @pytest.mark.parametrize(("answers", "unread", "limits"), [
-    ({"words": FAILED, "meaning": ["m"]}, {"words"}, set()),
-    ({"words": ["w"], "meaning": FAILED}, {"meaning"}, set()),
     ({"words": ["w"], "walk": FAILED}, {"walk"}, set()),
     ({"words": ["w"], "left_out": LINKS_UNREAD}, {"access"}, set()),
     ({"words": GraphReadResult("ok", (_row("w"),), GraphStop("lexical", "breadth"))},
@@ -107,7 +100,7 @@ def test_a_row_is_not_given_where_one_on_its_way_could_not_be_opened_after_all()
     assert [row.graph_id for row in _whole_ways(opened, reached).values] == ["a", "d"]
 
 
-@pytest.mark.parametrize("where", ["named", "words", "meaning", "walk"])
+@pytest.mark.parametrize("where", ["named", "words", "walk"])
 async def test_where_nobody_can_say_what_may_be_shown_nothing_is_answered(where: str) -> None:
     with pytest.raises(Unsettled):
         await _find(_Read(**{"words": ["w"], where: CLOSED}), words="w", ids=("a",))

@@ -282,12 +282,10 @@ def lexical_ranks(
     scope: sa.CTE | None = None,
     clock: ClockSearch | None = None,
     titles: bool = False,
-    shown: ClockSearch | None = None,
 ) -> WordRanks:
     """Rank text after fetching only the keys in the scope's newest prefix. With `titles`, a
-    claim is also matched on what it is called and the value it states. Each row `shown`
-    otherwise than it is stored is matched, and weighs, by what it is shown with."""
-    s, read = GRAPH_SEARCH.c, clock or shown
+    claim is also matched on what it is called and the value it states."""
+    s = GRAPH_SEARCH.c
     if scope is None:
         scope = _lexical_key_count(unit, time, audience)
     sample = sa.select(scope.c.sample_ids[1:LEXICAL_SCOPE_ROWS])
@@ -297,13 +295,10 @@ def lexical_ranks(
     # the whole scope to find its prefix, or descending the primary key per row.
     ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
     rows = sa.select(s.graph_id).select_from(
-        GRAPH_SEARCH if read is None else read.joined(),
+        GRAPH_SEARCH if clock is None else clock.joined(),
     ).where(s.graph_id == sa.any_(ids), *_search_scope(unit, time, audience))
-    called = called_by(time.event_ceiling) if titles else None
-    if called is not None and shown is not None:
-        called = sa.and_(called, CLAIM.c.id.not_in(sa.select(shown.rows.c.graph_id)))
-    return word_ranks(unit, query, rows, _talks(unit, time, audience, clock), clock=read,
-                      called=called, weighed_as_read=shown is not None)
+    return word_ranks(unit, query, rows, _talks(unit, time, audience, clock), clock=clock,
+                      called=called_by(time.event_ceiling) if titles else None)
 
 
 def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:

@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from nora.memory.app.api_reads import Unsettled
-from nora.memory.app.retrieval import fused
 from nora.memory.domain.query_engine import (
     GraphEdge,
     GraphReadResult,
@@ -17,14 +16,13 @@ from nora.memory.domain.query_engine import (
     MemberGraphRead,
     ShownWords,
 )
-from nora.memory.domain.retrieval import Candidates
 
 Way = tuple[GraphEdge, ...]
-#: Where a query stops though there may be more: the rows it may give, the newest part of a unit
-#: too large to search whole, the links it follows of one row, and the lines it gives of one.
+#: Where a query stops though there may be more: the rows it may give, the newest of very many that
+#: hold its words, the links it follows of one row, and the lines it gives of one.
 Limit = Literal["rows", "search", "links", "lines"]
 #: What a query can fail to read and still answer.
-Unread = Literal["words", "meaning", "walk", "access"]
+Unread = Literal["walk", "access"]
 
 
 @dataclass
@@ -72,11 +70,12 @@ async def find(
     read: MemberGraphRead, *, words: str | None, shown: ShownWords,
     ids: tuple[str, ...], places: int,
 ) -> Reached:
-    """From `ids` and from what `words` and their meaning find in what is `shown`, out along the
-    links."""
+    """From `ids` and from what `words` find in what is `shown`, out along the links."""
     reached = Reached(places)
     named = reached.settled(await read.current_found(ids), "walk", "links").values if ids else ()
-    found = await _searched(read, reached, words, shown) if words else ()
+    # One more than there are places tells that there are others.
+    found = reached.settled(
+        await read.by_words(words, places + 1, shown), "walk", "search").values if words else ()
     # What is found leaves half the free places for what links lead to, and gets those left over.
     half = (max(0, places - len(named)) + 1) // 2
     for seeds in ((*named, *found[:half]), found[half:]):
@@ -84,19 +83,6 @@ async def find(
     if read.left_out is not None:
         reached.unread["access"] = None
     return reached
-
-
-async def _searched(
-    read: MemberGraphRead, reached: Reached, words: str, shown: ShownWords,
-) -> tuple[GraphRow, ...]:
-    # One more than there are places tells that there are others.
-    places = reached.places + 1
-    searches = [
-        reached.settled(await read.by_words(words, places, shown), "words", "search").values,
-        reached.settled(await read.by_meaning(words, places, shown), "meaning", "search").values]
-    rows = {row.graph_id: row for found in searches for row in found}
-    order = fused(*(Candidates(tuple(row.graph_id for row in found)) for found in searches))
-    return tuple(rows[key] for key in order.ids)
 
 
 async def _walk(read: MemberGraphRead, reached: Reached, seeds: Iterable[GraphRow]) -> None:

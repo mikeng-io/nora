@@ -329,8 +329,7 @@ class HoldingReads:
             return await self._found(read, _whole_ways(opened, reached), limit, words=True)
 
         async def _answer() -> Page[ShownHolding]:
-            found, shown = await self._read(
-                viewer, unit, _work, words=True, search=words)
+            found, shown = await self._read(viewer, unit, _work, words=True)
             [reached] = found_so
             if found.cut:
                 reached.limits["lines"] = None
@@ -403,7 +402,7 @@ class HoldingReads:
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead], Awaitable[_Found]],
-        *, words: bool = False, search: str | None = None,
+        *, words: bool = False,
     ) -> tuple[_Found, tuple[ShownHolding, ...]]:
         shown: list[ShownHolding] = []
 
@@ -415,7 +414,7 @@ class HoldingReads:
             self._graph, self._guard, self._viewer_access, self._timeout, HOLDING_BUDGET,
             viewer, unit, work,
             lambda found: (p for row in found.rows for p in _identities(row, found.messages)),
-            _show, search,
+            _show,
         )
         return found, tuple(shown)
 

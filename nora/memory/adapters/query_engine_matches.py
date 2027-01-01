@@ -35,10 +35,9 @@ from nora.memory.adapters.query_engine_search import (
     newest_scope,
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.query_engine_shown import reading_otherwise, shown_as_stored
 from nora.memory.adapters.query_engine_told import lineage_now
 from nora.memory.adapters.sighting_limits import not_about_sighting
-from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow, ShownWords
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
     EPISODE_SOURCES,
     ITEM_SOURCES,
@@ -71,7 +70,8 @@ def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
 def _indexed(
     read: SqlGraphRead, request: RetrievalAnchors, *, outside: bool = False,
 ) -> sa.Select[Any]:
-    s, scope = GRAPH_SEARCH.c, read.search_scope
+    s = GRAPH_SEARCH.c
+    scope = read._audience.scope if read._audience is not None else None
     query = sa.select(s.graph_id).where(
         *_search_scope(read.unit, read._time, scope, outside=outside),
         s.table_name != "messages",
@@ -166,9 +166,8 @@ async def _admitted(
 async def _scan(read: SqlGraphRead, name: str) -> AsyncIterator[None]:
     """The time a search may look for its rows, and the one way it tells that it could not."""
     started = monotonic()
-    await read.begin_scan()
     # Leave a quarter of the session budget for loading the selected rows.
-    scan = asyncio.timeout_at(read.scan_deadline)
+    scan = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
     try:
         async with scan:
             yield
@@ -187,10 +186,10 @@ class _Told:
 
 async def _told(
     read: SqlGraphRead, statement: sa.Select[Any] | sa.CompoundSelect[Any],
-    places: int | None = None, *, by_source: bool = False, shown: ShownWords | None = None,
+    places: int | None = None, *, by_source: bool = False,
 ) -> _Told:
     """The rows of `statement` that may be told, in its order: all, or until `places` are full."""
-    # A row that may not be told, or with `shown` is not shown whole, is left out before anything is
+    # Every search takes its rows here. A row that may not be told is left out before anything is
     # picked, counted or cut, so it neither pushes another out nor shows that it is there.
     # With `by_source` each source has the places for itself, and the second column names it.
     told, taken, scanned = _Told(), Counter[str](), 0
@@ -201,9 +200,6 @@ async def _told(
             sources = {row[0]: row[1] if by_source else "" for row in page[:left]}
             keys = tuple(key for key, source in sources.items()
                          if places is None or taken[source] < places)
-            if shown is not None:
-                whole = await shown_as_stored(read._conn, read.unit, keys, shown)
-                keys = tuple(key for key in keys if key in whole)
             if keys:
                 rows, missing = await _admitted(read, keys)
                 told.unavailable |= missing
@@ -404,20 +400,17 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
 async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
-    besides: tuple[str, ...] = (), where: tuple[sa.ColumnElement[bool], ...] = (),
-    shown: ShownWords | None = None,
+    besides: tuple[str, ...] = (),
 ) -> tuple[tuple[GraphRow, ...], bool]:
     """The rows nearest to the query, by its words or by `embedding`, without `besides`, and whether
-    the words were looked for in all rows, not in the newest alone. With `titles`, what a claim is
-    called and the value it states count too, and before a mere mention."""
-    # With `shown`, a row is found by the words it is shown with alone, and by its meaning only
-    # where those are all it says.
+    the words were looked for in all rows, not in the newest alone. With `titles`, a claim also
+    matches by what it is called and the value it states, and then ranks before a mere mention."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
         return (), True
     s, complete = GRAPH_SEARCH.c, True
-    query = _indexed(read, request).where(*where)
+    query = _indexed(read, request)
     ceiling = read._time.event_ceiling
     clock = None if ceiling is None else clock_search(read.unit, ceiling)
     if model is not None and embedding is not None:
@@ -428,19 +421,11 @@ async def ranked_matches(
             *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
-        scope = read.search_scope
+        scope = read._audience.scope if read._audience is not None else None
         async with _scan(read, "ranked_scan"):
             keys, complete = await newest_scope(read._conn, query, scope)
-        otherwise = None
-        if shown is not None:
-            rooms = (scope.search_rooms if scope is not None else None) or frozenset()
-            async with _scan(read, "shown_scan"):
-                otherwise = await reading_otherwise(
-                    read._conn, read.unit, rooms | {""}, request.query, keys, shown,
-                    titles=titles)
         found = lexical_ranks(
             read.unit, read._time, scope, request.query, scope=keys, clock=clock, titles=titles,
-            shown=otherwise,
         ).rows
         # What was worked out comes before the records it rests on.
         query = sa.select(s.graph_id).join(found, found.c.graph_id == s.graph_id).where(
@@ -448,8 +433,7 @@ async def ranked_matches(
             s.table_name.in_(sorted(ITEM_SOURCES)), found.c.named.desc(), found.c.score.desc(),
             s.graph_id)
     async with _scan(read, "ranked_scan"):
-        told = await _told(read, query, min(limit, read._budget.candidates),
-                           shown=shown if embedding is not None else None)
+        told = await _told(read, query, min(limit, read._budget.candidates))
     return tuple(told.rows[:limit]), complete
 
 

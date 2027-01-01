@@ -35,7 +35,7 @@ SHARED = {
     "db": ("db", ("nora", "public-door", "bridges", "bridge-projection")),
     "db-ory": ("db", _ORY),
     "files": ("rustfs", ("nora", "public-door")),
-    "embedder": ("embedder", ("nora", "public-door")),
+    "embedder": ("embedder", ("nora",)),
     "face-recogniser": ("face-recogniser", ("nora", "public-door")),
     "speech": ("stt", ("nora",)),
     "reader": ("firecrawl-relay", ("nora",)),

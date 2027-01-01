@@ -36,9 +36,10 @@ tool, the caller for a query of the API. All return the same shape.
 for an MCP client is narrowed by [what may leave](../api/clients.md#mcp) before anything is
 searched. Its seeds are the caller's `words`, the holdings it names by id, or both, taken as
 given inside one unit: no model resolves or rewrites the question. Every other step is the
-same. A named row outside the scope reads as one that does not exist. Words are looked for,
-weighed and ranked only in what the answer may show of a row, and a meaning leads only to a row
-that is shown whole, so no question confirms a masked coordinate or a text that is withheld.
+same. A named row outside the scope reads as one that does not exist. Such a query finds by words
+alone, and looks for, weighs and ranks them only in what its answer may show of a row, so it confirms
+no masked coordinate and no text that is withheld. A row and a link count towards its bounds only
+once they are admitted, so a bound tells of nothing kept back.
 
 ## The walk
 
