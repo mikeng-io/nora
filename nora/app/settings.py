@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.agent.bedrock_models import ModelChoiceError
 from nora.app.model_start import check_models, check_sign_in
 from nora.app.startup import StartupError
-from nora.config import ConfigError
+from nora.config import Config, ConfigError
+from nora.config.models import ModelRoute, same_model_ignoring_maker_prefix
 from nora.config.settings import (
     SETTINGS,
     build,
@@ -25,6 +26,7 @@ from nora.config.settings import (
     lacks_model,
     read_file,
     same,
+    still_in_file,
     two_places,
     with_credentials,
 )
@@ -102,7 +104,9 @@ async def change_settings(
         for one in changes:
             if one.value is None:
                 after.pop(one.name, None)
-        await asyncio.to_thread(_check, config_path, stored, after, asked)
+        # What an import brings in is how the host runs already, and no choice made now.
+        await asyncio.to_thread(_check, config_path, stored, after, asked,
+                                chosen=kind != "import_settings")
         for one in changes:
             await put_setting(conn, one.name, one.value, operation_id=operation_id)
 
@@ -111,11 +115,41 @@ def _told(words: str) -> Mapping[Language, str] | None:
     return next((told for mark, told in RULES if mark in words), None)
 
 
-def _check(config_path: Path, before: Stored, after: Stored, asked: dict[str, Change]) -> None:
+def _learning(cfg: Config) -> tuple[tuple[str, str], tuple[str, str]]:
+    """What checks what she learns and what she reflects with, each with its route's provider."""
+    def done_by(job: str, own: str) -> tuple[str, str]:
+        return cfg.model_name(job, own), cfg.model_routes.get(job, ModelRoute()).provider
+
+    return done_by("lesson_check", cfg.judge.model), done_by("dreamer", cfg.dreamer_model())
+
+
+def _chooses_one_model_for_both(
+    data: Mapping[str, Any], base: Path, before: Stored, cfg: Config,
+) -> bool:
+    """Whether a change has the model she reflects with check what she learns, by any name of it."""
+    # A host that runs so already is left to change everything else.
+    checks, reflects = _learning(cfg)
+    if not checks[0] or not same_model_ignoring_maker_prefix(checks[0], reflects[0]):
+        return False
+    try:
+        was = build(data, base, before, may_lack_model=True).config
+    except ConfigError:
+        return True
+    return _learning(was) != (checks, reflects)
+
+
+def _check(
+    config_path: Path, before: Stored, after: Stored, asked: dict[str, Change], *, chosen: bool,
+) -> None:
     """Refuse what Nora's next start would refuse, as far as that is known without a provider."""
     data = read_file(config_path)
-    if held_in_database(data) and (names := in_two_places(data, after)):
-        raise SettingRefusedError("in_file", names, two_places(names))
+    if held_in_database(data):
+        # One set back would go on as the file has it, though it was said to be gone.
+        filed = still_in_file(data)
+        names = tuple(dict.fromkeys((*in_two_places(data, after), *(
+            one.name for one in asked.values() if one.value is None and one.name in filed))))
+        if names:
+            raise SettingRefusedError("in_file", names, two_places(names))
     try:
         built = build(data, config_path.parent, after, may_lack_model=lacks_model(data, before))
     except ConfigError as exc:
@@ -123,6 +157,9 @@ def _check(config_path: Path, before: Stored, after: Stored, asked: dict[str, Ch
             "clash", list(asked), str(exc), rule=_told(str(exc))) from None
     if wrong := sorted(built.refused & {name for name in asked if name in after}):
         raise SettingRefusedError("not_allowed", wrong)
+    if chosen and _chooses_one_model_for_both(data, config_path.parent, before, built.config):
+        why = "the lesson check requires an independent model from the wake, whoever provides it"
+        raise SettingRefusedError("clash", list(asked), why, rule=_told(why))
     try:
         cfg = with_credentials(built.config, config_path.parent, starting=True)
     except ConfigError:  # its words name the variable

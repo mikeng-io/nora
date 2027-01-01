@@ -8,7 +8,6 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
-import ipaddress
 import queue
 import re
 import secrets
@@ -24,11 +23,11 @@ from typing import Any, TextIO
 from .contract import MCP_CALLER, Contract
 from .engine import INVALID_ADDRESS, CallError, Engine
 from .exits import EXIT_OK, EXIT_UNAVAILABLE, read_exit
-from .issuer import RENEWAL_SCOPE, discover, origin_of, register, unregister
+from .issuer import RENEWAL_SCOPE, discover, is_removable, origin_of, register, unregister
 from .mcp_tools import granted_contract
 from .output import printable
 from .sign_ins import SignIns, name_of, token_fields
-from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, is_this_device, may_be_called
+from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, may_be_called
 
 CLIENT_NAME = "nora mcp"
 #: How long the browser may take to come back with the person's answer.
@@ -197,8 +196,7 @@ def _sign_in(
             "response_types": ["code"]}, timeout)
         if client is None:
             raise CallError("unavailable", f"{origin} did not register this client ({why})")
-        removable = bool(client["registration_access_token"]) and _may_be_asked(origin)(
-            str(client["registration_client_uri"]))
+        removable = is_removable(origin, client)
         kept = False
         try:
             if not removable:
@@ -223,43 +221,10 @@ def _sign_in(
         err.write(f"not granted: {', '.join(missing)}\n")
 
 
-def _may_be_asked(origin: str) -> Callable[[str], bool]:
-    """Whether an address `origin` names is over TLS, and on this device only if `origin` is too."""
-    # So no server elsewhere leads a login to what runs here.
-    def may(url: str) -> bool:
-        if any(char.isspace() or not char.isprintable() for char in url) or "#" in url:
-            return False
-        if not url.isascii():  # a letter that is looked up as another one
-            return False
-        try:
-            parts = urllib.parse.urlsplit(url)
-        except ValueError:
-            return False
-        return may_be_called(f"{parts.scheme}://{parts.netloc}") and (
-            is_this_device(origin) or not _leads_here(parts.netloc))
-
-    return may
-
-
-def _leads_here(netloc: str) -> bool:
-    """Whether a host is this device in any way of writing it, or cannot be told from one."""
-    host = (urllib.parse.urlsplit(f"//{netloc}").hostname or "").rstrip(".")
-    if "%" in netloc or not host or host == "localhost" or host.endswith(".localhost"):
-        return True  # an escape is undone before the host is called
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        last = host.rsplit(".", 1)[-1]  # a number, as in `127.1`, is read in more than one way
-        return last.isdigit() or last.startswith("0x")
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_loopback or address.is_unspecified
-
-
 def _issuer_of(origin: str, timeout: float) -> dict[str, Any]:
     meta, why = discover(origin, (
         "registration_endpoint", "authorization_endpoint", "token_endpoint"),
-        timeout, _may_be_asked(origin))
+        timeout)
     if meta is None:
         raise CallError("unavailable", f"cannot find how to sign in to {origin} ({why})")
     methods = meta.get("code_challenge_methods_supported")

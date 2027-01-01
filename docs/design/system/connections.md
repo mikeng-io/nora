@@ -133,7 +133,8 @@ answer without a shell.
 1. **The install** makes the inside secrets and the master key, starts every process and prints the **set-up link**.
 2. **The first person** opens it, says what they are called and makes a passkey. That registers them and gives them
    every management action on the instance, and nothing else yet.
-3. **A model.** They give a provider's key and it is tried.
+3. **A model.** They give the key of a provider in the [catalogue](settings.md#the-models-she-uses), it is tried, and they
+   choose what she thinks with.
 4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). The same
    operation allows them private messages and to talk and look in that group, and from here Nora answers them in the web app.
 5. **A chat account** for Nora, if they want one.
@@ -155,8 +156,9 @@ answer without a shell.
   address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model
   she says in the web app that she cannot answer yet.
-- **A second model checks what she learns**, and never the one she thinks with. It is named at the host. It stands among
-  the steps until it has answered a check, for until then nothing that has to be checked is kept.
+- **A second model checks what she learns**, and never [the one she reflects with](settings.md#the-models-she-uses). It is
+  chosen as the first is, and counts from her next start. It stands among the steps until it has answered a check, for
+  until then nothing that has to be checked is kept.
 - **At the host, the operator's command line does the same steps** on the private door, each the same operation;
   the first person is then registered with a set-up link as here, because a passkey is made in a browser.
 - **Nothing is allowed before.** Until a statement allows it nobody is answered, wherever she is added.
