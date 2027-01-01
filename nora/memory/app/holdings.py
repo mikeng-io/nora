@@ -27,6 +27,7 @@ from nora.memory.app.api_reads import (
     NotVisible,
     ReleaseGuard,
     RoomLabel,
+    T,
     TextScreen,
     Unsettled,
     in_turns,
@@ -280,12 +281,15 @@ class HoldingReads:
                 raise Unsettled if opened.rows_withheld else NotVisible
             return await self._found(read, opened, len(ids), words=True)
 
+        read_so: list[_Found] = []
+
         async def _answer() -> Page[ShownHolding]:
             found, shown = await self._read(viewer, unit, _work, words=True)
+            read_so.append(found)
             return Page(items=shown, order="ids",
                         complete=found.complete and not found.stopped)
 
-        return await self._guard.answer(_answer)
+        return _naming_lines(await self._guard.answer(_answer), read_so)
 
     async def current_words(
         self, viewer: str, *, unit: str, ids: tuple[str, ...],
@@ -391,14 +395,18 @@ class HoldingReads:
                 return replace(rows[0], unit=unit)
             raise Unsettled if unread else NotVisible
 
-        return await self._guard.answer(_answer, complete=lambda: all(f.complete for f in shown))
+        return _naming_lines(await self._guard.answer(
+            _answer, complete=lambda: all(f.complete for f in shown)), shown)
 
     async def _list(
         self, viewer: str, unit: str, work: Callable[[MemberRead], Awaitable[_Found]], order: str,
         place: Callable[[GraphRow], HoldingCursor],
     ) -> Read[Page[ShownHolding]]:
+        read_so: list[_Found] = []
+
         async def _answer() -> Page[ShownHolding]:
             found, shown = await self._read(viewer, unit, work)
+            read_so.append(found)
             last = found.rows[-1] if found.rows else None
             follows = last is not None and (
                 found.more or found.stopped or not found.complete)
@@ -407,7 +415,7 @@ class HoldingReads:
                         complete=found.complete and not (found.stopped and last is None),
                         next_cursor=place(last).token() if follows and last else None)
 
-        return await self._guard.answer(_answer)
+        return _naming_lines(await self._guard.answer(_answer), read_so)
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead], Awaitable[_Found]],
@@ -750,6 +758,13 @@ def _people(
         return row_people(row, people)
     found = (people[p] for p in _identities(row, messages) if p in people)
     return tuple({person.id: person for person in found}.values())
+
+
+def _naming_lines(read: Read[T], found_so: Iterable[_Found]) -> Read[T]:
+    """`read`, which says so where the lines of the rows it gives were not all read."""
+    if read.outcome is not ReadOutcome.OK or not any("lines" in one.unread for one in found_so):
+        return read
+    return replace(read, complete=False, failed_sources=(f"{_SOURCE}.lines",))
 
 
 def _sendable(opened: GraphReadResult[GraphRow]) -> GraphReadResult[GraphRow]:

@@ -282,7 +282,8 @@ async def test_no_way_passes_what_this_read_does_not_give(
         await claim(scenario, shown, content={"text": f"Dinner was good: {shown[6:]}"})
     # An older link, which those to what is kept back would push out if they were examined.
     await claim(scenario, "claim:near", content={"text": "A walk by the sea"})
-    await edge(scenario, "claim:shown", "claim:near", "cites", at=ago(hours=9))
+    # Its id comes after theirs too, which is the order that lines are read in.
+    await edge(scenario, "claim:shown", "claim:near", "cites", at=ago(hours=9), id="edge:z-near")
     # As if what there is to see were all that one search ranks, is followed of a row, or is given
     # of its lines.
     monkeypatch.setattr(query_engine_shown, "RANKED_ROWS", 2)

@@ -26,6 +26,7 @@ from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadResult
 from nora.memory.domain.situations import SituationPlace, SituationsAsked
 from nora.web.v1 import build_door
 from tests.infra.test_graph_holdings import NOW, ago, claim, edge, forget, intention
+from tests.infra.test_graph_holdings_lines import _bulk
 from tests.infra.test_graph_threads import (
     CANARY,
     DM_A,
@@ -644,6 +645,22 @@ async def test_a_failed_read_is_unavailable_and_one_row_unread_is_partial_with_i
     if operation == "open_rows":  # Whether the one that is asked for exists is not known.
         assert (await unread.ask("/v1/graph/situations/claim:dinner"))[1][
             "outcome"] == "unavailable"
+
+
+async def test_a_page_whose_rows_have_very_many_hidden_links_is_answered(
+    doors: Doors, scenario: Any,
+) -> None:
+    """20 situations of 300 links each to what A may not see: more ends than one step admits."""
+    shown = [f"claim:shown-{n:02}" for n in range(20)]
+    hidden = [f"claim:hidden-{n:04}" for n in range(300 * len(shown))]
+    await _bulk(scenario, [
+        *({"id": key, "sort": "plan", "asserted_at": ago(hours=1)} for key in shown),
+        *({"id": key, "sort": "plan", "asserted_at": ago(days=200),
+           "origin_room": said_in(OTHER_ROOM)} for key in hidden),
+    ], [(shown[n % len(shown)], key) for n, key in enumerate(hidden)], "cites")
+    page = await doors.page()
+    assert {item["id"] for item in page["items"]} == set(shown)
+    assert page["complete"] is True
 
 
 async def test_words_that_could_not_be_cut_are_unavailable(

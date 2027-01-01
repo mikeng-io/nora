@@ -38,8 +38,9 @@ from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 OTHER_UNIT, AWAY = "zz-holdings-unit", "holdings-away"
 
 
-async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[str, str]]) -> None:
-    """Situations in the group room and `draws_on` edges between them, in a few statements."""
+async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[str, str]],
+                type_: str = "draws_on") -> None:
+    """Situations in the group room and edges between them, in a few statements."""
     rows = [{
         "unit": UNIT, "kind": "claim", "basis": "inferred", "reasoning": "told",
         "confidence": "high", "part": "situation", "state": "live", "writer": "fixture",
@@ -48,7 +49,7 @@ async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[s
     } for row in claims]
     links = [{
         "id": f"edge:{source}:{target}", "unit": UNIT, "kind": "edge", "basis": "computed",
-        "state": "live", "exposure": "external", "writer": "fixture", "type": "draws_on",
+        "state": "live", "exposure": "external", "writer": "fixture", "type": type_,
         "src_id": source, "dst_id": target, "asserted_at": NOW,
     } for source, target in edges]
     async with scenario.engine.begin() as conn:
@@ -112,6 +113,27 @@ async def test_very_many_hidden_ends_never_make_a_row_partial(door, scenario, mo
     assert (await door.bytes_of(until=_iso(NOW)), await found(door, ids=[plan])) == before
     assert [line["to"] for line in before[1]["items"][0]["lines"]] == targets
     assert (before[1]["complete"], before[1]["limits"]) == (True, [])
+
+
+async def test_lines_that_were_not_read_are_named_by_every_list_and_by_id(
+    door, scenario, monkeypatch,
+):
+    """An answer that lacks them never passes for a whole one, nor for one that says not why."""
+    plan = await intention(scenario, "intention:unread", at=ago(hours=1))
+    window = {"until": _iso(NOW)}
+    asks: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("", window), ("", {"open": "true"}), ("", {"ids": plan}), (f"/{plan}", {}))
+
+    async def said() -> list[Any]:
+        answers = [await door.get(path, **query) for path, query in asks]
+        return [(status, body["outcome"], body["from"]["complete"], body["from"]["failed"])
+                for status, body in answers]
+    assert await said() == [(200, "ok", True, [])] * 4
+
+    async def late(*_: Any) -> Any:
+        raise TimeoutError
+    monkeypatch.setattr(holdings_engine, "outbound_edge_ids", late)
+    assert await said() == [(200, "ok", False, ["graph.holdings.lines"])] * 4
 
 
 async def test_a_page_of_many_rows_with_40_lines_each_answers_and_stops_at_its_lines(

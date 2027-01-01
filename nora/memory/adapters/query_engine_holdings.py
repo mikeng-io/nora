@@ -431,9 +431,14 @@ async def holding_lines(
                     # At most a page's lines and a row's edges: one statement takes them.
                     piece = _piece(queue, by_source, LINES_PER_PAGE + 1 - shown)
                     ids = tuple(key for source in piece for key in by_source.get(source, ()))
-                    await session.begin_scan(_LINES_LEAVE)
-                    admitted, cause = await _admitted_lines(session, ids)
-                    withheld = withheld or cause
+                    admitted: dict[str, GraphEdge] = {}
+                    # An edge has two ends, and no more of them are admitted together than that.
+                    most = max(1, session._budget.edges // 2)
+                    for at in range(0, len(ids), most):
+                        await session.begin_scan(_LINES_LEAVE)
+                        lines, cause = await _admitted_lines(session, ids[at:at + most])
+                        admitted |= lines
+                        withheld = withheld or cause
                     for source in piece:
                         keys = by_source.get(source, [])
                         carried = min(len(kept[source]), LINES_PER_ROW)
@@ -458,13 +463,13 @@ async def holding_lines(
         unread = True
     if any(len(kept[source]) > LINES_PER_ROW for source in sources[:cut]):
         stop = GraphStop("edges", "rows")
-    lines = [edge for source in sources for edge in sorted(
-        kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target))]
-    if len(lines) > LINES_PER_PAGE:
+    given = tuple(edge for source in sources for edge in sorted(
+        kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target)))
+    if len(given) > LINES_PER_PAGE:
         stop = GraphStop("edges", "edges")
-    lines = lines[:LINES_PER_PAGE]
-    return (GraphReadResult("partial", tuple(lines), stop, "statement_failed") if unread else
-            but_withheld(tuple(lines), withheld, stop))
+    given = given[:LINES_PER_PAGE]
+    return (GraphReadResult("partial", given, stop, "statement_failed") if unread else
+            but_withheld(given, withheld, stop))
 
 
 def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list[str]:
