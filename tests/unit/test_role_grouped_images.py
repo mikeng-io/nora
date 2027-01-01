@@ -12,9 +12,10 @@ from typing import Any
 import pytest
 
 from scripts import release_bundle
+from tests.unit.release_manifests import as_before_the_groups, legacy_manifest
 from tests.unit.test_installed_ory import DOCKER_CLI
 from tests.unit.test_portal_in_release import INSTALLED, WITH_ISSUER, Host
-from tests.unit.test_release_deployment import images, load, source
+from tests.unit.test_release_deployment import load
 
 #: The package each group's services move to. The web app and the recogniser keep their own.
 GROUPS = {
@@ -41,8 +42,7 @@ def grouped(services: dict[str, str]) -> dict[str, str]:
 
 
 def legacy() -> dict[str, Any]:
-    bundle = load('release_bundle')
-    return bundle.render(source(), images(bundle), 'v8.1.0', 'b' * 40)[1]
+    return legacy_manifest(artifacts=False)
 
 
 def test_both_namings_of_a_whole_release_are_accepted() -> None:
@@ -101,12 +101,9 @@ def test_a_release_applies_in_either_naming(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, naming: str) -> None:
     """The web app, Ory, the issuer and both social parts on, read back by the real verifier."""
     host = Host(tmp_path, monkeypatch)
-    if naming == 'role-groups':
-        moved = grouped(host.manifest['services'])
-        tree = json.dumps(host.tree)
-        for service, image in moved.items():
-            tree = tree.replace(host.manifest['services'][service], image)
-        host.tree, host.manifest['services'] = json.loads(tree), moved
+    if naming == 'per-service':  # as a release before the groups, which a rollback applies
+        host.tree, host.manifest['services'] = as_before_the_groups(
+            host.tree, host.manifest['services']['nora'])
     host.answers = INSTALLED
     host.configure(WITH_ISSUER + '[social.actions]\nenabled = true\n'
                    '[social.accounts]\nenabled = true\n')

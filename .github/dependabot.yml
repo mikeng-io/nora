@@ -38,22 +38,16 @@ updates:
   - /
   - /deploy/accounts-sandbox
   - /deploy/aws
-  - /deploy/bridge-projection
+  - /deploy/bridge
   - /deploy/computer
-  - /deploy/discord-bridge
   - /deploy/face-recogniser
-  - /deploy/instagram-bridge
   - /deploy/http-egress
   - /deploy/komodo
   - /deploy/otel-queue-fixture/langfuse-sink
   - /deploy/portal
   - /deploy/signal-bridge
   - /deploy/signal-cli
-  - /deploy/stt
-  - /deploy/telegram-bridge
-  - /deploy/voice-sidecar
-  - /deploy/voice-wake
-  - /deploy/whatsapp-bridge
+  - /deploy/voice
   - /site
   schedule:
     interval: monthly

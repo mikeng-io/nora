@@ -362,9 +362,11 @@ already exist, unpaired or not, because its image is the one used.
 umask 077
 IMG=$(docker inspect --format '{{.Config.Image}}' whatsapp-bridge)
 mkdir state/whatsapp-new          # fresh and private: never reuse a directory
-docker run --rm -it --log-driver none --user "$(id -u):$(id -g)" \
+docker run --rm -it --log-driver none --user "$(id -u):$(id -g)" -w /opt/whatsapp-bridge \
   -v "$PWD/state/whatsapp-new:/app/session" "$IMG" node bridge.js --pair
 ```
+
+On v8.0.135 or earlier leave `-w /opt/whatsapp-bridge` out: there the bridge has an image of its own.
 
 It draws a QR, a fresh one about every 20 s. On the bot number's phone:
 Settings → Linked Devices → Link a device, then scan it. The phone-number
@@ -456,8 +458,8 @@ answers text; media arrives as sent and unavailable.
    `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
    Nora is recreated with it, as she needs the credential and reads the new platform.
 
-**Not on a Komodo-managed host yet.** A release builds and publishes this image,
-but its Compose model has no Telegram, so the next release would recreate
+**Not on a Komodo-managed host yet.** A release publishes the image that has this
+bridge, but its Compose model has no Telegram, so the next release would recreate
 `bridge-projection` without the Telegram leg and every Telegram message would
 then be refused. Away from such a host, [deploy/public](../../deploy/public/README.md)
 runs it from the published image.
@@ -606,7 +608,8 @@ writing `/bridge-projection/{platform}.json` into the named volume all four
 bridges mount read-only. It has no `depends_on` on `nora` — it keeps
 publishing while the app is stopped, by design.
 
-App-only releases reuse the bridge and publisher image digests. Their build
+App-only releases reuse the digest of the one image of the publisher and every bridge but
+Signal's, and of Signal's own. A change to one of those bridges recreates all that share its image. The
 fingerprints exclude generated application version stamps in `nora/__init__.py`,
 `pyproject.toml` and the editable Nora package in `uv.lock`; code, dependencies
 and build recipes still invalidate them. Reused images retain their original

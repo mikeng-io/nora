@@ -55,7 +55,7 @@ file says `connected`. There is no env fallback channel: a process serving sever
 
 ## Layout
 
-- `src/service.mjs` — **production entry** (the container's ENTRYPOINT).
+- `src/service.mjs` — **production entry** (the container's `entrypoint` in Compose).
   Thin: env reading, real seams (discord.js join, AudioPlayer, ffmpeg
   spawn, fetch, timers), boot decision, wiring.
 - `src/door.mjs` — the listener: callers, sizes, addresses, answers.
@@ -111,7 +111,7 @@ written, and there is no default that would "work".
 `GET /live`, `/ready` and `/metrics` take no credential and name nobody.
 `/live` answers whenever the process is up. `/ready` is 503 and names what is
 missing while it has no recogniser of its owner or no credential for it; no
-voice connection is no fault. The Dockerfile and compose ask `/ready`.
+voice connection is no fault. Compose asks `/ready`.
 `GET /v1/system/health` says whether Discord, the owner and the wake gate are
 reached.
 
@@ -155,10 +155,12 @@ dependency upgrades.
 
 ## Container
 
-`Dockerfile` uses `node:24-trixie-slim`, curl for the HEALTHCHECK, ffmpeg
-for playback, and python3/make/g++ for native audio source fallback when a
-compatible prebuild is unavailable. It uses a non-root user uid/gid 1000,
-`npm ci` from the lockfile, and no build-time secret. The compose service
+It shares the image of the three voice services, [`../voice/Dockerfile`](../voice/Dockerfile),
+in a container of its own, from `/opt/voice-sidecar`. A stage on `node:24-trixie-slim`
+runs `npm ci` from the lockfile, with python3/make/g++ for the native audio source where
+no compatible prebuild is available; the image that runs has Node, curl for the
+healthcheck and ffmpeg for playback, and no compiler. It uses a non-root user uid/gid 1000
+and no build-time secret. The compose service
 (`voice-sidecar` in the repo-root `docker-compose.yml`) publishes NO ports —
 it is reachable only on the private `nora` network, and the wake gate will
 reach it there in stage 3.

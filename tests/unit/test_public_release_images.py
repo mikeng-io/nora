@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.unit.release_manifests import legacy_manifest
 from tests.unit.test_installed_ory import DOCKER_CLI
 from tests.unit.test_release_deployment import (
     ROOT,
@@ -82,7 +83,8 @@ def test_telegram_is_published_and_pinned_and_a_hosts_model_does_not_have_it():
     bundle = load("release_bundle")
     model = source()
     compose, manifest = bundle.render(model, images(bundle), "v8.1.0", "b" * 40)
-    assert "telegram-bridge" in bundle.BUILDS and "telegram-bridge" in bundle.MULTI_ARCH
+    assert bundle.SERVICE_ARTIFACT["telegram-bridge"] == "bridge" in bundle.MULTI_ARCH
+    assert "telegram-bridge" not in manifest["services"]
     assert "telegram" not in json.dumps(compose["services"]).lower()
     assert "telegram-bridge" not in load("komodo_deploy").expected_images(manifest)
     assert set(compose) == set(model) and set(compose["services"]) == set(model["services"])
@@ -109,25 +111,19 @@ def test_komodo_finds_no_service_that_the_host_neither_runs_nor_ignores(tmp_path
 
 def test_a_release_from_before_telegram_was_built_can_still_be_followed():
     bundle = load("release_bundle")
-    _, previous = bundle.render(source(), images(bundle), "v8.0.0", "b" * 40)
-    previous["artifacts"] = {
-        name: {"name": name, "image": image, "version": "v8.0.0", "commit": "b" * 40,
-               "channel": "release", "inputs": {"external": {} if name != "signal-bridge" else {
-                   f"deploy/signal-cli/signal-cli-0.14.7.tar.gz{end}": "d" * 64
-                   for end in ("", ".asc")}}}
-        for name, image in images(bundle).items() if name != "telegram-bridge"}
+    previous = legacy_manifest("v8.0.0")
+    del previous["artifacts"]["telegram-bridge"]
     bundle.validate_manifest(previous, previous=True)
+    del previous["artifacts"]["stt"]  # which every release had
     with pytest.raises(ValueError, match="incomplete artifact"):
-        bundle.validate_manifest(previous)
+        bundle.validate_manifest(previous, previous=True)
 
 
 def test_only_a_release_selects_arm64_and_never_what_cannot_run_on_it(released):
     bundle, *_ = released
     selected = bundle.select("mikeng-io/nora", "release", TAG, "")
     assert selected["matrix"] == list(bundle.BUILDS)
-    assert set(selected["arm64"]) == {
-        "nora", "portal", "http-egress", "bridge-projection", "discord-bridge", "telegram-bridge",
-        "whatsapp-bridge", "instagram-bridge"}
+    assert set(selected["arm64"]) == {"core", "bridge", "portal", "egress"}
 
 
 @pytest.mark.parametrize("kind", ["amd64", "arm64"])
@@ -140,13 +136,13 @@ def test_no_build_writes_a_public_tag(released, kind):
 
 def test_an_arm64_image_has_a_tag_and_a_cache_of_its_own(released):
     bundle, _, asked, main = released
-    main("build", "--image", "telegram-bridge", "--platform", "linux/arm64")
+    main("build", "--image", "bridge", "--platform", "linux/arm64")
     command = asked[-1]
     assert command[command.index("--platform") + 1] == "linux/arm64"
-    assert command[command.index("-t") + 1] == f"{bundle.REGISTRY}telegram-bridge:{TAG}-arm64"
+    assert command[command.index("-t") + 1] == f"{bundle.REGISTRY}bridge:{TAG}-arm64"
     assert command[command.index("--cache-from") + 1].endswith(":buildcache-linux-arm64")
     with pytest.raises(ValueError, match="not published for linux/arm64"):
-        main("build", "--image", "signal-bridge", "--platform", "linux/arm64")
+        main("build", "--image", "signal", "--platform", "linux/arm64")
 
 
 @pytest.mark.parametrize("newest", [True, False])
@@ -188,7 +184,7 @@ def test_a_fork_publishes_under_its_own_name_and_never_under_ours(monkeypatch):
     pins = {name: image.replace("mikeng-io", "example") for name, image in images(bundle).items()}
     compose, manifest = bundle.render(source(), pins, "v8.1.0", "b" * 40)
     bundle.validate_manifest(manifest)
-    assert compose["services"]["nora"]["image"].startswith("ghcr.io/example/nora-nora@sha256:")
+    assert compose["services"]["nora"]["image"].startswith("ghcr.io/example/nora-core@sha256:")
     with pytest.raises(ValueError, match="invalid image digest"):  # ours are foreign to it
         bundle.render(source(), images(bundle), "v8.1.0", "b" * 40)
     monkeypatch.setenv("NORA_IMAGE_REGISTRY", "not a registry")

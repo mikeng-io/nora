@@ -7,7 +7,7 @@
 # normalizes, journals and dedupe-enqueues, and owns the /v1 actions API.
 #
 # The Python side follows the repo's own image approach (../../Dockerfile,
-# deploy/bridge-projection/Dockerfile): the pinned uv binary installs the
+# deploy/bridge/Dockerfile): the pinned uv binary installs the
 # project from the FROZEN uv.lock into a .venv built inside THIS image — no
 # cross-distro package copies, no unpinned installs.
 #

@@ -110,8 +110,9 @@ def test_uv_bootstraps_copy_patched_binaries_before_using_them():
     images = set()
     for name in (
         "Dockerfile",
-        "deploy/stt/Dockerfile",
-        "deploy/voice-wake/Dockerfile",
+        "deploy/bridge/Dockerfile",
+        "deploy/voice/Dockerfile",
+        "deploy/signal-bridge/Dockerfile",
         "deploy/face-recogniser/Dockerfile",
         "deploy/computer/Dockerfile",
     ):

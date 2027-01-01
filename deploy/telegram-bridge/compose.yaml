@@ -18,11 +18,14 @@ services:
   telegram-bridge:
     build:
       context: .
-      dockerfile: deploy/telegram-bridge/Dockerfile
+      dockerfile: deploy/bridge/Dockerfile
       network: host  # operational constraint 1, as for every build in docker-compose.yml
-    image: telegram-bridge:1
+    image: nora-bridge:latest
     container_name: telegram-bridge
     restart: unless-stopped
+    entrypoint: ["/app/.venv/bin/python", "/app/telegram-bridge/entry.py"]
+    command: []
+    working_dir: /app
     networks: [nora]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:

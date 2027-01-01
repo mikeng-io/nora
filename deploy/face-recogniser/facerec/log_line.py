@@ -1,5 +1,5 @@
 """One log line, as docs/design/obs/README.md describes it under "What a log line is". The same
-file is in stt, voice-wake and face-recogniser, whose images share no package."""
+file is in stt, voice-wake and face-recogniser, which share no package."""
 
 from __future__ import annotations
 

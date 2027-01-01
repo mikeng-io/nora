@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from scripts.komodo_deploy import Issuer
-from scripts.release_bundle import BUILDS, MULTI_ARCH, released_services
+from scripts.release_bundle import BUILDS, MULTI_ARCH, SERVICE_ARTIFACT, released_services
 from tests.unit.test_installed_ory import DOCKER_CLI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,10 +120,22 @@ def test_only_firecrawl_asks_for_more_than_docker_engine_24():
 
 def test_an_image_of_one_kind_alone_says_so():
     services = written()["services"]
-    of_nora = {name: one for name, one in services.items() if name in BUILDS}
-    assert set(of_nora) == set(BUILDS)
-    assert {name for name, one in of_nora.items() if one.get("platform") == "linux/amd64"
-            } == set(BUILDS) - set(MULTI_ARCH)
+    kinds = {name: one.get("platform") for name, one in services.items()
+             if name in SERVICE_ARTIFACT}
+    assert {SERVICE_ARTIFACT[name] for name in kinds} == set(BUILDS)
+    assert kinds == {name: None if SERVICE_ARTIFACT[name] in MULTI_ARCH else "linux/amd64"
+                     for name in kinds}
+
+
+def test_each_service_is_started_as_on_a_release_host():
+    """Several share an image, which starts none of them by itself."""
+    ours, theirs = written()["services"], released_services(root())
+    words = ("entrypoint", "command", "working_dir")
+    shared = {name for name, image in SERVICE_ARTIFACT.items() if image in ("bridge", "voice")}
+    assert shared <= set(ours) & set(theirs)
+    for name in shared:
+        assert all(word in ours[name] for word in words), name
+        assert [ours[name][word] for word in words] == [theirs[name][word] for word in words], name
 
 
 def test_what_the_root_model_runs_and_tells_its_services_is_here_too():

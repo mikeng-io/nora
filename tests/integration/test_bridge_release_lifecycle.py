@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.unit.test_role_grouped_images import grouped
+from tests.unit.release_manifests import legacy_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEPENDENT = {
@@ -134,8 +134,8 @@ def test_app_only_release_preserves_bridge_and_publisher_containers(
         yaml.safe_load((ROOT / 'docker-compose.yml').read_text()),
         images(bundle), 'v9.9.9', 'a' * 40)
     assert set(manifest_v1['services']) >= INDEPENDENT
-    if package == 'core':  # the same release with each service on its role group's image
-        manifest_v1['services'] = grouped(manifest_v1['services'])
+    if package == 'nora':  # the same release with an image for each service, as before the groups
+        manifest_v1['services'] = legacy_manifest()['services']
 
     runtime = tmp_path / 'runtime'
     runtime.mkdir()

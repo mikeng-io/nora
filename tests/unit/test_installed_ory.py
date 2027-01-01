@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 import shutil
@@ -18,6 +17,7 @@ from pydantic import ValidationError
 from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
 from scripts.instance.postgres import _READABLE
+from tests.unit.base_release import allow_role_grouped_images, base_bundler, base_wrapper
 from tests.unit.earlier_release import KETO_SECRETS, give_keto
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -233,16 +233,6 @@ def _policy_mounts(model: dict) -> list[dict]:
     return [mount for mount in model["services"]["presence"]["volumes"]
             if mount.get("target") == "/app/policy.toml"]
 
-@DOCKER_CLI
-def base_script(name: str, revision: str, directory: Path) -> ModuleType:
-    path = directory / f"{name}.py"
-    path.write_text(git("show", f"{revision}:scripts/{name}.py"))
-    spec = importlib.util.spec_from_file_location(f"base_{name}", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 SOCIAL_BRIDGE = "SOCIAL_BRIDGE_CREDENTIAL"
 _GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY", "NORA_OTP_API_TOKEN")
@@ -319,13 +309,13 @@ def _allow_the_page_scraper(new_model):
             service["networks"].pop(name)
 
 
+@DOCKER_CLI
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
-    old_path, old_manifest = rendered(
-        tmp_path / "old", git("show", f"{revision}:docker-compose.yml"), revision,
-        base_script("release_bundle", revision, tmp_path))
-    old_wrapper = base_script("komodo_deploy", revision, tmp_path)
+    with base_bundler(revision, tmp_path) as (bundler, source):
+        old_path, old_manifest = rendered(tmp_path / "old", source, revision, bundler)
+    old_wrapper = base_wrapper(revision, manifest, tmp_path)
     env = write_env(tmp_path / "base-only.env", variables)
     project = "ory-key-off"
 
@@ -384,6 +374,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         if name not in old_bridge:
             assert new_bridge.pop(name) == ""
     _allow_servers_settings(old_model["services"], new_model["services"])
+    allow_role_grouped_images(old_model["services"], new_model["services"], old_manifest, manifest)
     _allow_redis_removal(old_model, new_model, old_services)
     for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})

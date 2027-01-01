@@ -73,11 +73,13 @@ services:
   # discord-bridge — owns the Gateway client and the shared action API so an
   # app-only release leaves Discord continuity running.
   discord-bridge:
+    # One image for every bridge but Signal's and for the publisher below; each runs in its own
+    # container, by the entrypoint it names. Built once, whichever of them asks for it.
     build:
       context: .
-      dockerfile: deploy/discord-bridge/Dockerfile
-      network: host
-    image: discord-bridge:1
+      dockerfile: deploy/bridge/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-bridge:latest
     container_name: discord-bridge
     restart: unless-stopped
     networks: [nora]
@@ -111,7 +113,9 @@ services:
       - DATABASE_URL=${NORA_DISCORD_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18093
+    entrypoint: ["/app/.venv/bin/python", "/app/discord-bridge/entry.py"]
     command: ["--config", "/app/config.toml"]
+    working_dir: /app
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18093/ready"]
       interval: 15s
@@ -142,15 +146,10 @@ services:
   # See docs/design/platform/whatsapp.md
   whatsapp-bridge:
     build:
-      context: ./deploy/whatsapp-bridge
-      # network: host is REQUIRED, not a preference — same standing
-      # operational constraint 1 as signal-cli above: BuildKit's default
-      # bridge cannot resolve deb.debian.org on this host (systemd-resolved
-      # stub 127.0.0.53), and this Dockerfile's `apt-get install curl` (the
-      # healthcheck below needs it; node:24-trixie-slim ships none) would
-      # otherwise stall/fail the build.
-      network: host
-    image: whatsapp-bridge:0.1.0
+      context: .
+      dockerfile: deploy/bridge/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-bridge:latest
     container_name: whatsapp-bridge
     restart: unless-stopped
     networks: [nora]
@@ -186,7 +185,9 @@ services:
       # initTracing returns the null surface and capture never notices.
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       - OTEL_SERVICE_NAME=whatsapp-bridge
-    command: ["node", "bridge.js", "--port", "18081", "--session", "/app/session"]
+    entrypoint: ["node", "bridge.js"]
+    command: ["--port", "18081", "--session", "/app/session"]
+    working_dir: /opt/whatsapp-bridge
     healthcheck:
       # 503 while nobody could tell Nora from anybody else. It says nothing of WhatsApp's own
       # connection: that is `system/health`, which Nora reads and reports for the platform.
@@ -203,15 +204,10 @@ services:
   # signal-bridge, whatsapp-bridge and discord-bridge.
   instagram-bridge:
     build:
-      context: ./deploy/instagram-bridge
-      # network: host is REQUIRED, not a preference — standing operational
-      # constraint 1, the same one signal-cli and whatsapp-bridge record:
-      # BuildKit's default bridge cannot resolve deb.debian.org on this host
-      # (systemd-resolved stub 127.0.0.53), and this Dockerfile's
-      # `apt-get install ca-certificates curl` would stall. It also covers the
-      # `go mod download` in the build stage.
-      network: host
-    image: instagram-bridge:0.1.0
+      context: .
+      dockerfile: deploy/bridge/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-bridge:latest
     container_name: instagram-bridge
     restart: unless-stopped
     # Private `nora` network, publishing NOTHING — the third instance of the
@@ -270,7 +266,9 @@ services:
       - INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}
       - INSTAGRAM_LIKE_DOC_ID=${INSTAGRAM_LIKE_DOC_ID:-}
       - INSTAGRAM_UNLIKE_DOC_ID=${INSTAGRAM_UNLIKE_DOC_ID:-}
+    entrypoint: ["instagram-bridge"]
     command: ["--port", "18082", "--session", "/session"]
+    working_dir: /app
     healthcheck:
       # Whether Nora can ask. It says nothing of Instagram: a checkpoint is a normal state that no
       # restart ends, and is told by the bridge's health.
@@ -296,12 +294,14 @@ services:
   bridge-projection:
     build:
       context: .
-      dockerfile: deploy/bridge-projection/Dockerfile
-      network: host  # operational constraint 1, same as every build here
-    image: bridge-projection:1
+      dockerfile: deploy/bridge/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-bridge:latest
     container_name: bridge-projection
     restart: unless-stopped
     networks: [nora]
+    entrypoint: ["/app/.venv/bin/python", "/app/bridge-projection/entry.py"]
+    working_dir: /app
     command:
       - "--config"
       - "/app/config.toml"
@@ -1037,8 +1037,8 @@ services:
       retries: 5
 
   # stt — Nora's local Cantonese STT. Own image, own dependency set
-  # (deploy/stt/), NOT built from nora:latest — the same "separate app that
-  # lives in this repo" shape.
+  # (deploy/stt/), NOT built from nora:latest: the image of the three voice
+  # services (deploy/voice/Dockerfile), where it has packages of its own.
   #
   # Two engines behind one OpenAI-compatible /v1/audio/transcriptions
   # (decision: docs/design/voice/README.md, 2026-09-15):
@@ -1063,15 +1063,15 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
     build:
-      context: ./deploy/stt
-      # network: host is REQUIRED, same reason as every other build in this
-      # file (operational constraint 1): BuildKit's bridge can't resolve
-      # deb.debian.org on this host, so apt-get stalls/fails. This Dockerfile
-      # does apt-get install curl.
-      network: host
-    image: stt:latest
+      context: ./deploy
+      dockerfile: voice/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-voice:latest
     container_name: stt
     restart: unless-stopped
+    entrypoint: ["/app/stt/.venv/bin/python", "server.py"]
+    command: ["--device", "cpu", "--host", "0.0.0.0", "--port", "8000"]
+    working_dir: /app/stt
     networks: [nora]
     # NEVER SWAPPED (2026-10-01). Every slow first wake of a voice session
     # (3 of 14 recorded turns, 8.6-9.1s before the turn even began; on
@@ -1115,7 +1115,7 @@ services:
   # (stage 3, separately gated — nothing consumes the stream yet). Dumb pipe:
   # no wake, no STT, no AI; audio is forwarded, never stored.
   #
-  # Posture mirrors stt: own image from deploy/voice-sidecar/, NO `ports:`
+  # Posture mirrors stt, whose image it shares: NO `ports:`
   # publish — reachable only on the private `nora` network. With no server in
   # [speech.tts].sidecars there is nothing to do and it is ready; with one, it
   # is ready once it has its credentials and the bot token, and /ready says
@@ -1125,15 +1125,15 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
     build:
-      context: ./deploy/voice-sidecar
-      # network: host is REQUIRED, same reason as every other build in this
-      # file (operational constraint 1): BuildKit's bridge can't resolve
-      # deb.debian.org on this host, so apt-get stalls/fails. This Dockerfile
-      # does apt-get install curl.
-      network: host
-    image: voice-sidecar:latest
+      context: ./deploy
+      dockerfile: voice/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-voice:latest
     container_name: voice-sidecar
     restart: unless-stopped
+    entrypoint: ["node", "src/service.mjs"]
+    command: []
+    working_dir: /opt/voice-sidecar
     networks: [nora]
     environment:
       # The same bot token the nora service uses (Discord adapter, DEC-102) —
@@ -1182,7 +1182,7 @@ services:
       # Desired-state durability (§12.1): /discord exit writes idle, a join
       # writes connected, and the boot decision reads this file — it must
       # survive container restarts/recreates. Named volume (not a bind
-      # mount) so it inherits the Dockerfile's `chown node:node` (B-1).
+      # mount) so it inherits the folder's owner in the image (B-1).
       - audio-controller-state:/var/lib/audio-controller
       - ./config.toml:/app/config.toml:ro
     healthcheck:
@@ -1204,7 +1204,7 @@ services:
   # end to end, never stored. Failure posture: no wake → no cost (one STT
   # retry with language unset, then a silent drop).
   #
-  # Posture mirrors stt/voice-sidecar: own image from deploy/voice-wake/, NO
+  # Posture mirrors stt/voice-sidecar, whose image it shares: NO
   # `ports:` publish — the seam (4599) is reachable only on the private `nora`
   # network, and the probes (4601) only inside the container. With no server in
   # [speech.tts].sidecars there is nothing to hear and it is ready; with one,
@@ -1214,15 +1214,15 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
     build:
-      context: ./deploy/voice-wake
-      # network: host is REQUIRED, same reason as every other build in this
-      # file (operational constraint 1): BuildKit's bridge can't resolve
-      # deb.debian.org on this host, so apt-get stalls/fails. This Dockerfile
-      # does apt-get install curl.
-      network: host
-    image: voice-wake:latest
+      context: ./deploy
+      dockerfile: voice/Dockerfile
+      network: host  # operational constraint 1, as for every build here
+    image: nora-voice:latest
     container_name: voice-wake
     restart: unless-stopped
+    entrypoint: ["/app/voice-wake/.venv/bin/python", "-m", "wakegate"]
+    command: []
+    working_dir: /app/voice-wake
     networks: [nora]
     # NEVER SWAPPED, same reason as `stt` above: the wake model and its
     # onnxruntime state are resident memory the first utterance after an idle
@@ -1306,8 +1306,8 @@ volumes:
   # (the DEFAULT model since 2026-09-15) the same way.
   stt-huggingface-cache:
   # audio-controller's desired-state file (docs/design/voice/README.md).
-  # Named (not a bind mount) so the volume inherits the image's
-  # `chown node:node /var/lib/audio-controller` on first use (B-1).
+  # Named (not a bind mount) so the volume inherits the owner that
+  # /var/lib/audio-controller has in the image, on first use (B-1).
   audio-controller-state:
 
 # The public API door and the web app's file server (deploy/portal/README.md). The release wrapper

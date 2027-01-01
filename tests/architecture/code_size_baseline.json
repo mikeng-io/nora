@@ -150,8 +150,7 @@
   "comment_blocks": 2
  },
  "scripts/release_bundle.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "scripts/snapshot_block_equivalence.py": {
   "functions": {

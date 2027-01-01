@@ -35,8 +35,8 @@ def test_a_push_the_registry_refuses_gets_one_more_try_without_the_cache(
     monkeypatch.setattr(subprocess, 'run', execute)
     monkeypatch.setattr(sys, 'argv', ['release_bundle.py', 'build', '--channel', 'master',
                                       '--version', git('describe', '--tags'),
-                                      '--source', state['current'], '--image', 'voice-sidecar'])
-    receipt = Path('release-output/voice-sidecar.json')
+                                      '--source', state['current'], '--image', 'voice'])
+    receipt = Path('release-output/voice.json')
     if refused == 2:
         with pytest.raises(subprocess.CalledProcessError):
             bundle.main()

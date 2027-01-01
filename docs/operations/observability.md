@@ -677,7 +677,7 @@ this repository, so changing one breaks its reader:
 | `alert` | the `SessionProbeAlert` rule, on the session probe's lines |
 
 What writes it, by language: `nora/obs/logging.py`; `log_line.py`, the same file in
-`deploy/stt`, `deploy/voice-wake` and `deploy/face-recogniser`, whose images share no
+`deploy/stt`, `deploy/voice-wake` and `deploy/face-recogniser`, which share no
 package; `internal/observability` in `deploy/instagram-bridge`; `obs.js` in
 `deploy/whatsapp-bridge`; `service.mjs` in `deploy/voice-sidecar`.
 

@@ -1,0 +1,7 @@
+# For this recipe alone, whose context is deploy/. A release builds from a clean Git export.
+**/.venv
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/tests
+**/.env

@@ -20,7 +20,7 @@ edits it here. The bridge holds what a caller sends to its shapes, so they stand
 ## Settings
 
 `node bridge.js --port 18081 --session /app/session` runs it, and with `--pair` in place of the port
-it pairs. Compose sets all of these. Without one that is required the bridge does not start.
+it pairs. In [the bridges' image](../bridge/Dockerfile) it is at `/opt/whatsapp-bridge`. Compose sets all of these. Without one that is required the bridge does not start.
 
 | variable | is |
 |---|---|

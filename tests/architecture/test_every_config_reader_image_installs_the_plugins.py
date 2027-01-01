@@ -23,23 +23,28 @@ def _extras(dockerfile: str) -> set[str]:
     return set(re.findall(r"--extra (\S+)", (ROOT / dockerfile).read_text(encoding="utf-8")))
 
 
-READERS = [
-    name
-    for name, entry in PYTHON_ENTRIES.items()
+READERS = {
+    entry: name
+    for name, entries in PYTHON_ENTRIES.items()
+    for entry in entries
     if re.search(r"\bconfig\.load\b", (ROOT / entry).read_text(encoding="utf-8"))
-]
+}
 
 
 def test_the_two_readers_are_found():
-    assert READERS == ["discord-bridge", "bridge-projection"]
+    assert READERS == {
+        "deploy/bridge-projection/entry.py": "bridge",
+        "deploy/discord-bridge/entry.py": "bridge",
+    }
 
 
-@pytest.mark.parametrize("name", READERS)
+@pytest.mark.parametrize("name", sorted(set(READERS.values())))
 def test_a_config_reader_installs_every_plugin_that_nora_installs(name):
     plugins = {p.parent.name for p in (ROOT / "plugins").glob("*/pyproject.toml")}
     dockerfile = BUILDS[name][1]
     assert plugins & _extras("Dockerfile") == plugins & _extras(dockerfile) != set()
-    assert "\nCOPY plugins/ ./plugins/\n" in (ROOT / dockerfile).read_text(encoding="utf-8")
+    recipe = (ROOT / dockerfile).read_text(encoding="utf-8")
+    assert "\nCOPY --chown=nora:nora plugins/ ./plugins/\n" in recipe
 
 
 def test_a_changed_plugin_rebuilds_only_the_images_that_install_it(tmp_path, monkeypatch):
@@ -66,4 +71,4 @@ def test_a_changed_plugin_rebuilds_only_the_images_that_install_it(tmp_path, mon
     first = inputs_after("plugins/hk/nora_hk/settings.py")
     assert inputs_after("plugins/hk/tests/test_settings.py") == first
     second = inputs_after("plugins/hk/nora_hk/settings.py")
-    assert [name for name in first if first[name] != second[name]] == READERS
+    assert [name for name in first if first[name] != second[name]] == ["bridge"]
