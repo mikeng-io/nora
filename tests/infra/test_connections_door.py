@@ -17,7 +17,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door, public_operations, public_routes
-from nora.app.connecting import Connecting, kept_at_host, linked_by_phone
+from nora.app.connecting import Connecting, connecting, kept_at_host, linked_by_phone
 from nora.app.connections_api import (
     Connections,
     _standing,
@@ -26,15 +26,18 @@ from nora.app.connections_api import (
     manages_credentials,
     manages_everything,
 )
+from nora.app.given_keys import outside_custody
 from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.config.custody import CustodyConfig
 from nora.config.models import ModelRoute, ProviderConfig
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action, Effect
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import PlatformIdentity
 from nora.domain.resource_registry import INSTANCE
 from nora.domain.source_health import STATUS_SCOPE, PartNow
+from nora.infra.credentials import make_master_key
 from nora.infra.sql.connections import ConnectionDesk, ConnectionFacts, Given, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
@@ -391,6 +394,33 @@ async def test_a_whatsapp_that_never_was_linked_is_offered_to_who_may_choose_its
     assert (await told())[1:] == (True, "… 0001", [])
     registry.states["whatsapp"] = "not_set_up"  # its session is gone from the disk
     assert await told() == ("not_set_up", True, "… 0001", [])
+
+
+@pytest.mark.parametrize("custody", [False, True])
+async def test_the_loop_as_it_is_built_keeps_which_account_a_phone_linked(
+    door: Door, example_config: Any, tmp_path: Path, custody: bool,
+) -> None:
+    changes: dict[str, Any] = {"platforms.whatsapp.enabled": True}
+    if custody:
+        key = tmp_path / "master-key"
+        changes["custody"] = CustodyConfig(
+            instance="nora", public_key=make_master_key(key).text, master_key_file=key)
+    cfg = override_config(example_config, changes)
+    registry = SimpleNamespace(adapters={}, states={"whatsapp": "live"}, identities={
+        "whatsapp": PlatformIdentity(
+            "whatsapp", "+85290000001", aliases=frozenset({"+85290000001"}))})
+    keys = await outside_custody(cfg, door.engine)
+    assert (keys is not None) is custody
+    main = connecting(cfg, door.engine, registry, keys)
+
+    async def told() -> tuple[Any, ...]:
+        await main.once()
+        fact = (await SqlConnections(door.engine).connection_facts())["whatsapp"]
+        return fact.account_key, fact.at_host, fact.had_account
+
+    assert await told() == ("+85290000001", True, True)
+    registry.states["whatsapp"] = "not_set_up"  # its session is gone from the disk
+    assert await told() == ("+85290000001", False, True)
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(

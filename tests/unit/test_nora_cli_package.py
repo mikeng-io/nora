@@ -318,6 +318,21 @@ def test_an_archive_that_its_own_trial_changed_is_refused(tmp_path):
         builder.same(built)
 
 
+def test_a_file_that_a_trial_put_beside_the_archives_or_took_away_is_refused(tmp_path):
+    sdist, wheel, planted = (tmp_path / name for name in ("a.tar.gz", "a.whl", "b.whl"))
+    for path in (sdist, wheel):
+        path.write_bytes(b"1")
+    built = {path: builder.digest(path) for path in (sdist, wheel)}
+    builder.same(built)
+    planted.write_bytes(b"1")
+    with pytest.raises(builder.BuildError, match=re.escape("['b.whl']")):
+        builder.same(built)
+    planted.unlink()
+    wheel.unlink()
+    with pytest.raises(builder.BuildError, match=re.escape("['a.whl']")):
+        builder.same(built)
+
+
 def test_one_version_of_the_build_backend_makes_it():
     (backend,) = PROJECT["build-system"]["requires"]
     assert re.fullmatch(r"setuptools==\d+(\.\d+)+", backend)
