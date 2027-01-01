@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.135](https://github.com/mikeng-io/nora/compare/v8.0.134...v8.0.135) (2027-01-01)
+
+
+### Bug Fixes
+
+* **clients:** name Nora as the sender of every client request ([9ee8d64](https://github.com/mikeng-io/nora/commit/9ee8d647fc9790fba08be77ef99a012bed9065a8))
+
 ## [8.0.134](https://github.com/mikeng-io/nora/compare/v8.0.133...v8.0.134) (2027-01-01)
 
 
