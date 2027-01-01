@@ -9,29 +9,32 @@ from contextvars import ContextVar
 from math import ceil
 from random import Random
 from time import perf_counter
+from typing import Any
 
 import sqlalchemy as sa
 
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
-from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES
 
 _request = ContextVar[object | None]("graph_cost_request", default=None)
 _Run = Callable[[], Awaitable[object]]
 _WARMUPS = 5
-_SAMPLES = 30
+#: Ten of them are slower than the 95th of a hundred, so a few hiccups of a machine decide nothing.
+WALL_STABILITY_SAMPLES = 200
+REQUEST_CEILINGS_MS = {
+    "anchors": 100, "exact": 75, "lexical": 200, "walk": 250, "later": 150, "load": 200,
+    "retrieval": 1000, "called": 1500, "wake": 1500, "review": 1500,
+    "system_as_of": 1000, "sparse_visibility": 500, "common_term": 500,
+}
 
 
-async def _p95(
-    cases: Mapping[str, _Run], *, more_samples: frozenset[str] = frozenset(),
-) -> dict[str, float]:
-    counts = {name: WALL_STABILITY_SAMPLES if name in more_samples else _SAMPLES for name in cases}
-    samples = await _request_samples(cases, counts)
+async def _p95(cases: Mapping[Any, _Run]) -> dict[Any, float]:
+    samples = await _request_samples(cases, WALL_STABILITY_SAMPLES)
     return {name: _percentile(values, 0.95) for name, values in samples.items()}
 
 
 async def _request_timing_receipt(cases: Mapping[str, _Run], count: int):
     """Keep each untrimmed wall sample so the tail can be checked independently."""
-    samples = await _request_samples(cases, dict.fromkeys(cases, count))
+    samples = await _request_samples(cases, count)
     receipt = {}
     for name, values in samples.items():
         p50 = _percentile(values, 0.50)
@@ -50,15 +53,13 @@ def _percentile(samples, fraction):
     return sorted(samples)[ceil(fraction * len(samples)) - 1]
 
 
-async def _request_samples(cases: Mapping[str, _Run], counts: Mapping[str, int]):
+async def _request_samples(cases: Mapping[Any, _Run], count: int):
     randomizer = Random(71223)
-    samples: dict[str, list[float]] = {name: [] for name in cases}
+    samples: dict[Any, list[float]] = {name: [] for name in cases}
     order = list(cases)
-    for attempt in range(_WARMUPS + max(counts.values())):
+    for attempt in range(_WARMUPS + count):
         randomizer.shuffle(order)
         for name in order:
-            if attempt >= _WARMUPS + counts[name]:
-                continue
             start = perf_counter()
             await cases[name]()
             elapsed = 1000 * (perf_counter() - start)

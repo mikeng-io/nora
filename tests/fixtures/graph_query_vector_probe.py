@@ -180,6 +180,26 @@ async def request_database(engine, template):
             await cloned.dispose()
 
 
+@asynccontextmanager
+async def copied_database(engine):
+    """The database as it stands, beside the one that goes on growing."""
+    copy = f"{engine.url.database}_copy"
+    await engine.dispose()
+    admin = create_sql_engine(engine.url.set(database="postgres").render_as_string(
+        hide_password=False)).execution_options(isolation_level="AUTOCOMMIT")
+    async with admin.connect() as conn:
+        await conn.exec_driver_sql(
+            f'CREATE DATABASE "{copy}" TEMPLATE "{engine.url.database}" STRATEGY file_copy')
+    copied = create_sql_engine(engine.url.set(database=copy).render_as_string(hide_password=False))
+    try:
+        yield copied
+    finally:
+        await copied.dispose()
+        async with admin.connect() as conn:
+            await conn.exec_driver_sql(f'DROP DATABASE "{copy}" WITH (FORCE)')
+        await admin.dispose()
+
+
 async def vector_growth(
     scenario, size, *, builds, record_property, measure_requests=None, templates=None,
 ):
@@ -350,8 +370,7 @@ async def _build_and_measure(engine, store, create_index, prior_builds, *, measu
                 store, READ, vector=query, model=RECALL_MODEL,
                 candidates=_LEGACY_RE_RANK_CANDIDATES,
             )
-        consumers = frozenset(timings.keys() - {"extended_exact_reference_50"})
-        p95s = await _p95(timings, more_samples=consumers)
+        p95s = await _p95(timings)
     readings = {
         label: {**await measure_vector(engine, store, room), "p95_ms": p95s[label],
                 "build_seconds": build_seconds, "analyze_seconds": analyze_seconds}

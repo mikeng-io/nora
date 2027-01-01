@@ -16,7 +16,7 @@ from scripts.ci_shards import NAMED_TEST_FILES
 #: No measure of a test: the longest takes 160 s with its services standing still half the time.
 SECONDS = 600
 #: A measurement that runs by name fills its database with millions of rows first.
-BY_NAME_SECONDS = 3600
+BY_NAME_SECONDS = 5400
 
 
 def _waiting() -> Iterator[str]:

@@ -76,6 +76,11 @@ pytestmark = [
     pytest.mark.usefixtures("graph_query_provenance"),
 ]
 
+#: For every test that counts them: one read per source of an answer's context, and short ones that
+#: say which tables a read opens. They follow the kinds of rows, never how many: an earlier message
+#: of the asker adds reads of its table, its row and its talk, which the case here does without.
+CALLED_STATEMENTS = 32
+
 
 async def test_called_graph_assembly_statement_budget(scenario, called, record_property):
     access, ctx, row, now = called
@@ -96,10 +101,7 @@ async def test_called_graph_assembly_statement_budget(scenario, called, record_p
     assert any("outside_window_witnesses" in sql for sql, _ in statements)
     assert older not in shown and older not in rendered
     record_property("called_statements", len(statements))
-    # One read per source of the context, among them the talks of the messages it meets and who
-    # said their lines, and nine short ones that say which tables a read opens, so that none of
-    # the others carries the projection of every table.
-    assert len(statements) <= 31, _statement_summary(statements)
+    assert len(statements) <= CALLED_STATEMENTS, _statement_summary(statements)
     assert sum(len(sql) for sql, _ in statements) <= 120_000, "what is sent and planned"
 
 

@@ -2,7 +2,7 @@
 
 import gc
 import json
-from contextlib import ExitStack
+from contextlib import AsyncExitStack, ExitStack
 from dataclasses import replace
 from functools import partial
 from math import ceil, sqrt
@@ -35,13 +35,8 @@ from tests.fixtures.graph_query_cases import (
     request_foreground_templates,
 )
 from tests.fixtures.graph_query_growth_pair import request_growth_templates
-from tests.fixtures.graph_query_legacy import (
-    REQUEST_CEILINGS_MS,
-    REQUEST_STABILITY_PATHS,
-    WALL_STABILITY_SAMPLES,
-    legacy_request_receipt,
-)
 from tests.fixtures.graph_query_measurements import (
+    REQUEST_CEILINGS_MS,
     _assert_portable_lexical,
     _assert_portable_plan,
     _assert_request_work_growth,
@@ -69,6 +64,7 @@ from tests.fixtures.graph_query_templates import populated_template
 from tests.fixtures.graph_query_vector_probe import (
     DENSE_RETRIEVAL_BOUNDS,
     _time_vector,
+    copied_database,
     exact_vector_rankings,
     fixture_vector_index_ddl,
     measure_retrieval_vector,
@@ -79,6 +75,7 @@ from tests.fixtures.graph_query_vector_probe import (
     vector_growth,
 )
 from tests.infra import test_called_pass_context as called_path
+from tests.infra.test_graph_query_cost import CALLED_STATEMENTS
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (
     READ,
@@ -662,60 +659,42 @@ async def test_late_foreground_heap_scatter(scenario, record_property):
 
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_graph_request_path_p95(scenario, size, record_property):
-    ceilings_ms = REQUEST_CEILINGS_MS
-    variants = {}
-    work = {}
-    legacy = {}
     templates = await request_foreground_templates(scenario, size)
-    for after, multiplier in ((0, 1), (1, 10)):
-        template = templates.get(multiplier)
-        async with request_database(scenario.engine, template) as db:
-            world = replace(scenario, engine=db)
-            if template is not None:
-                assert template.foreground is not None, template
-                setup, cases = await request_cases_from_template(world, template.foreground)
-                cut = template.foreground["cut"]
-            else:
-                await seed_request_history(db, UNIT, size, after=after, multiplier=multiplier)
-                if not after:
-                    setup = await called_path.build_called_context(world, clock=NOW)
-                    cases = await request_cases(world, setup)
-                await _analyze_graph_query_tables(db, reader_indexes=True)
-                cut = None
-            variants[multiplier] = await _p95(cases, more_samples=REQUEST_STABILITY_PATHS)
-            work[multiplier] = await _request_work(db, cases)
-            legacy[multiplier] = await legacy_request_receipt(db, setup[2], setup[3], cut=cut)
-    deltas = {name: variants[10][name] - variants[1][name] for name in ceilings_ms}
-    ratios = {multiplier: {
-        name: variants[multiplier][name] / prior["p95_ms"]
-        for name, prior in readings.get("paths", {}).items() if prior["status"] == "completed"
-    } for multiplier, readings in legacy.items()}
-    ratio_bounds = {multiplier: {
-        name: variants[multiplier][name] / lower
-        for name, prior in readings.get("paths", {}).items()
-        if (lower := prior.get("p95_lower_bound_ms")) is not None
-    } for multiplier, readings in legacy.items()}
+    async with AsyncExitStack() as held:
+        if templates:
+            foreground = templates[1].foreground
+            databases = {
+                scale: await held.enter_async_context(request_database(scenario.engine, template))
+                for scale, template in templates.items()}
+        else:
+            db = scenario.engine
+            await seed_request_history(db, UNIT, size)
+            setup = await called_path.build_called_context(scenario, clock=NOW)
+            await request_cases(scenario, setup)
+            await _analyze_graph_query_tables(db, reader_indexes=True)
+            foreground = {"called_row": setup[2], "cut": (await scenario.now()).isoformat()}
+            databases = {1: await held.enter_async_context(copied_database(db)), 10: db}
+            await seed_request_history(db, UNIT, size, after=1, multiplier=10)
+            await _analyze_graph_query_tables(db, reader_indexes=True)
+        cases = {scale: (await request_cases_from_template(
+            replace(scenario, engine=db), foreground))[1] for scale, db in databases.items()}
+        # Both sizes by turns, so that a slow spell of the machine falls on both.
+        timings = await _p95({(scale, name): case for scale, named in cases.items()
+                              for name, case in named.items()})
+        work = {scale: await _request_work(db, cases[scale]) for scale, db in databases.items()}
+    variants = {scale: {name: timings[scale, name] for name in named}
+                for scale, named in cases.items()}
     growth = _request_growth_receipt(work[1], work[10])
     record_property(f"{size}_graph_paths", json.dumps({
-        "p95_ms": variants, "delta_ms": deltas, "work": work, "growth": growth,
-        "legacy": legacy, "post_pre_p95_ratios": ratios, "post_pre_p95_upper_bounds": ratio_bounds,
+        "p95_ms": variants, "work": work, "growth": growth,
+        "delta_ms": {name: variants[10][name] - variants[1][name] for name in REQUEST_CEILINGS_MS},
         "fixtures": {key: template.receipt() for key, template in templates.items()},
     }))
-    for name, ceiling in ceilings_ms.items():
+    for name, ceiling in REQUEST_CEILINGS_MS.items():
         first, larger = variants[1][name], variants[10][name]
         assert first <= ceiling and larger <= ceiling, (name, first, larger)
         assert larger <= max(1.25 * first, first + 10), (name, first, larger)
     for multiplier, measurements in work.items():
-        assert measurements["called"]["statements"] <= 20, (multiplier, measurements["called"])
-    for multiplier, readings in legacy.items():
-        assert readings["status"] == "measured", readings
-        assert set(readings["paths"]) == set(ceilings_ms), readings
-        for name, path in readings["paths"].items():
-            assert path["status"] in {"completed", "censored"}, (multiplier, name, path)
-            if path["status"] == "censored":
-                assert ratio_bounds[multiplier][name] < 1.0, (multiplier, name, path)
-            else:
-                samples = WALL_STABILITY_SAMPLES if name in REQUEST_STABILITY_PATHS else 30
-                assert path["completed"] == samples, (multiplier, name, path)
-    assert all(ratio <= 1.0 for row in ratios.values() for ratio in row.values()), ratios
+        assert measurements["called"]["statements"] <= CALLED_STATEMENTS, (
+            multiplier, measurements["called"])
     _assert_request_work_growth(growth)

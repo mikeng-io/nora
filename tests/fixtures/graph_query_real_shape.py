@@ -18,8 +18,7 @@ from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_growth_pair import shift_search_messages
-from tests.fixtures.graph_query_legacy import REQUEST_CEILINGS_MS
-from tests.fixtures.graph_query_measurements import _p95, _request_work
+from tests.fixtures.graph_query_measurements import REQUEST_CEILINGS_MS, _p95, _request_work
 from tests.fixtures.graph_query_seed_census import seed_census
 from tests.fixtures.graph_query_vector_probe import (
     _remove_vector_index,
@@ -168,7 +167,7 @@ async def measure_real_shape(
         assert not {name: row["failed"] for name, row in census.items() if row["failed"]}, census
         if preflight:
             return
-        p95 = await _p95(cases, more_samples=frozenset(cases))
+        p95 = await _p95(cases)
         full = await _request_work(db, cases)
         ceilings = {**REQUEST_CEILINGS_MS, "vector_seed": 200}
         receipt = {}

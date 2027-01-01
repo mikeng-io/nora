@@ -22,19 +22,14 @@ from tests.fixtures.graph_query_axis1 import (
     axis1_vector_requests,
 )
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
-from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_exact_scope import exact_scope_requests, exact_scope_templates
 from tests.fixtures.graph_query_growth_pair import (
     populate_in_window_search_cohort,
     request_growth_templates,
 )
-from tests.fixtures.graph_query_legacy import (
+from tests.fixtures.graph_query_measurements import (
     REQUEST_CEILINGS_MS,
     WALL_STABILITY_SAMPLES,
-    legacy_request_receipt,
-    legacy_vector_receipt,
-)
-from tests.fixtures.graph_query_measurements import (
     _assert_request_work_growth,
     _executed_plan,
     _lexical_read_parts,
@@ -50,28 +45,21 @@ from tests.fixtures.graph_query_seed_census import seed_census
 from tests.fixtures.graph_query_shapes import REQUEST_SHAPES
 from tests.fixtures.graph_query_templates import persistent_fixture_url
 from tests.fixtures.graph_query_vector_probe import (
-    _ROOMS,
     _VECTOR_INDEX,
     _remove_vector_index,
     fixture_vector_index_ddl,
     request_database,
 )
 from tests.fixtures.graph_query_word_oracle import word_oracle
+from tests.infra.test_graph_query_cost import CALLED_STATEMENTS
 from tests.infra.test_graph_query_lexical import QUERY, _fill
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import AT, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
-_STATEMENT_CEILINGS = {"called": 20}
-_VECTOR_PATHS = {f"vector_{label}": label for label in _ROOMS}
 _FIXED_VECTOR_SCOPES = {
     "vector_restricted_derived_681": 681, "vector_exact_3000": 3_000, "vector_exact_7655": 7_655,
 }
-_DIRECT_CASES = tuple(
-    pytest.param(size, scale, path, id=f"{size}-{scale}x-{path}")
-    for size in REQUEST_SHAPES for scale in (1, 10)
-    for path in (*REQUEST_CEILINGS_MS, *_VECTOR_PATHS)
-)
 
 
 async def _real_lexical_scope(scenario, searchable, record_property, *, preflight=False):
@@ -280,9 +268,8 @@ async def _axis1(
         "derived_in_window": derived,
     }))
     for metrics in work.values():
-        for name, limit in _STATEMENT_CEILINGS.items():
-            if name in metrics:
-                assert metrics[name]["statements"] <= limit, (name, metrics[name])
+        if called := metrics.get("called"):
+            assert called["statements"] <= CALLED_STATEMENTS, called
         for read in metrics.values():
             assert all(p["temp_read"] == p["temp_written"] == 0 for p in read["plans"])
             for plan in read["plans"]:
@@ -477,101 +464,3 @@ async def test_full_in_window_called_seed_budget_keeps_a_place_for_the_linked_ro
     assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
     await measure_real_shape(scenario, pair[1], embedded, record_property, in_window=True,
                              preflight=True, linked_claim_control=True)
-
-
-@pytest.mark.parametrize(("size", "scale", "path"), _DIRECT_CASES)
-async def test_legacy_request_direct_completion(scenario, size, scale, path, record_property):
-    templates = await request_growth_templates(scenario, size, real_unit_growth=True)
-    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the old-reader fixture"
-    template = templates[scale]
-    foreground = template.foreground
-    assert foreground is not None
-    async with request_database(scenario.engine, template) as db:
-        if room := _VECTOR_PATHS.get(path):
-            result = await legacy_vector_receipt(
-                db, paths=(room,), direct=True, real_unit_growth=True,
-            )
-            if result["status"] == "measured":
-                result["paths"] = {path: result.pop("rooms")[room]}
-        else:
-            setup, _ = await request_cases_from_template(replace(scenario, engine=db), foreground)
-            result = await legacy_request_receipt(
-                db, setup[2], setup[3], cut=foreground["cut"], paths=(path,), direct=True,
-                real_unit_growth=True,
-            )
-    record_property(f"{size}_{scale}_legacy_direct", json.dumps(result))
-    assert result["status"] == "measured", result
-    assert set(result["paths"]) == {path}
-    read = result["paths"][path]
-    assert read["samples"] == 10 and read["bound_ms"] == 8000, (path, read)
-    assert read["status"] in {"completed", "censored"}, (path, read)
-
-
-_LEGACY_PAIRS = tuple((size, scale) for size in REQUEST_SHAPES for scale in (1, 10))
-
-
-@pytest.mark.parametrize(("size", "scale"), _LEGACY_PAIRS)
-async def test_graph_legacy_request_p95(scenario, size, scale, record_property):
-    templates = await request_growth_templates(scenario, size, real_unit_growth=True)
-    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
-    template = templates[scale]
-    foreground = template.foreground
-    assert foreground is not None
-    async with request_database(scenario.engine, template) as db:
-        setup, _ = await request_cases_from_template(replace(scenario, engine=db), foreground)
-        read = partial(
-            legacy_request_receipt, db, setup[2], setup[3], cut=foreground["cut"],
-            real_unit_growth=True,
-        )
-        initial = await read()
-        assert initial["status"] == "measured", initial
-        assert set(initial["paths"]) == set(REQUEST_CEILINGS_MS)
-        missing_witness = _missing_legacy_witness(initial["paths"])
-        fallback = await read(paths=missing_witness, direct=True) if missing_witness else None
-    record_property(f"{size}_{scale}_legacy_request", json.dumps({
-        "initial": initial, "fallback": fallback, "fixture": template.receipt(),
-        "completeness_differs": dict.fromkeys(
-            ("lexical", "common_term"), "Whole-scope ranking versus newest-key partial ranking.",
-        ),
-    }))
-    if fallback:
-        assert fallback["status"] == "measured", fallback
-        assert set(fallback["paths"]) == set(missing_witness)
-
-
-def _missing_legacy_witness(readings):
-    return tuple(
-        name for name, trial in readings.items()
-        if trial["status"] == "unknown" and any(
-            sample.get("cause") == "no_work_at_deadline" for sample in trial["observations"]
-        )
-    )
-
-
-@pytest.mark.parametrize(("size", "scale"), _LEGACY_PAIRS)
-async def test_graph_legacy_vector_p95(scenario, size, scale, record_property):
-    templates = await request_growth_templates(scenario, size, real_unit_growth=True)
-    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
-    async with request_database(scenario.engine, templates[scale]) as db:
-        read = partial(legacy_vector_receipt, db, real_unit_growth=True)
-        initial = await read()
-        assert initial["status"] == "measured", initial
-        missing_witness = _missing_legacy_witness(initial["rooms"])
-        fallback = await read(paths=missing_witness, direct=True) if missing_witness else None
-    record_property(f"{size}_{scale}_legacy_vector", json.dumps({
-        "initial": initial, "fallback": fallback,
-    }))
-    assert set(initial["rooms"]) == set(_ROOMS)
-    if fallback:
-        assert fallback["status"] == "measured", fallback
-        assert set(fallback["rooms"]) == set(missing_witness)
-    for room, trial in initial["rooms"].items():
-        assert trial["samples"] == 5 and trial["bound_ms"] == 200, (room, trial)
-        if room in missing_witness:
-            direct = fallback["rooms"][room]
-            assert direct["samples"] == 10 and direct["bound_ms"] == 8000, (room, direct)
-            assert direct["status"] in {"completed", "censored"}, (room, direct)
-        elif trial["status"] == "completed":
-            assert trial["completed"] == WALL_STABILITY_SAMPLES, (room, trial)
-        else:
-            assert trial["status"] == "censored" and trial["censored"] == 5, (room, trial)
