@@ -93,6 +93,28 @@ class ModelRoute(BaseModel):
     model: str = ""
 
 
+#: The jobs whose route is a declared setting. `judge` is the judge she keeps beside her main
+#: model, which `lesson_check` is unless that has a route of its own.
+SETTABLE_ROUTES = ("judge", "lesson_check", "dreamer", "vision")
+
+
+def with_judge(routes: dict[str, ModelRoute]) -> dict[str, ModelRoute]:
+    """The routes with what `lesson_check` leaves open taken from `judge`: its provider, and its
+    model where that is the same provider's."""
+    judge, own = routes.get("judge"), routes.get("lesson_check", ModelRoute())
+    if judge is None:
+        return routes
+    provider = own.provider or judge.provider
+    model = own.model or (judge.model if provider == judge.provider else "")
+    return {**routes, "lesson_check": ModelRoute(provider=provider, model=model)}
+
+
+def same_model_ignoring_maker_prefix(one: str, other: str) -> bool:
+    """Whether two names are of one model: a provider of many puts the maker's before it. Only a
+    new choice is held to it: a start compares whole names, or hosts that run would stop."""
+    return one.rpartition("/")[2] == other.rpartition("/")[2]
+
+
 def provider_for(cfg: Any, purpose: str) -> ProviderConfig | None:
     """Return the declared ProviderConfig for `purpose`, or None when using legacy [llm]."""
     route = cfg.model_routes.get(purpose, ModelRoute())

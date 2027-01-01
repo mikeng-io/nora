@@ -67,6 +67,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1319,6 +1320,8 @@ AND NOT nora_graph_revoked(s.unit, place.graph_id)
 AND NOT nora_media_revoked(p_unit, image->>'sha256');
 AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
 AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(current_user, (
 AND NOT pg_catalog.pg_has_role(current_user, (
 AND NOT pg_catalog.pg_has_role(current_user, (
 AND NOT pg_catalog.pg_has_role(session_user, 'nora_credential_opener', 'MEMBER')
@@ -1446,6 +1449,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1455,6 +1459,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2307,6 +2312,7 @@ CREATE FUNCTION public.nora_refuse_act_mutation() RETURNS trigger
 CREATE FUNCTION public.nora_rollup_input_revoked() RETURNS trigger
 CREATE FUNCTION public.nora_row_history() RETURNS trigger
 CREATE FUNCTION public.nora_row_history_refuse_truncate() RETURNS trigger
+CREATE FUNCTION public.nora_settings_operation_is_mains() RETURNS trigger
 CREATE FUNCTION public.nora_source_health_fold() RETURNS void
 CREATE FUNCTION public.nora_source_health_stretch() RETURNS trigger
 CREATE FUNCTION public.nora_source_health_told(p_source text, p_scope text, p_outcome text, p_at bigint) RETURNS void
@@ -2940,6 +2946,7 @@ CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_p
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_places FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_stays FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_trips FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
+CREATE TRIGGER settings_operation_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.managed_operation FOR EACH ROW EXECUTE FUNCTION public.nora_settings_operation_is_mains();
 CREATE UNIQUE INDEX address_one_main ON public.platform_address USING btree (room_id) WHERE is_main;
 CREATE UNIQUE INDEX address_one_music ON public.platform_address USING btree (space_id) WHERE (use = 'music'::text);
 CREATE UNIQUE INDEX address_one_space ON public.platform_address USING btree (space_id) WHERE (use = 'space'::text);
@@ -3075,10 +3082,12 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3248,6 +3257,7 @@ FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FROM unnest(words) word)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
+IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('change_settings', 'import_settings'))
 IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
 IF ((TG_OP <> 'DELETE' AND pg_catalog.to_jsonb(NEW) ->> TG_ARGV[0] = 'operator:host')
 IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
@@ -3464,6 +3474,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql SECURITY DEFINER
@@ -3624,6 +3635,7 @@ ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 OR (NEW.status, NEW.status_code, NEW.error_type, NEW.ended_at, NEW.duration_ms)
+OR (TG_OP <> 'INSERT' AND OLD.kind IN ('change_settings', 'import_settings')))
 OR (TG_OP <> 'INSERT' AND OLD.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect')))
 OR (TG_OP <> 'INSERT' AND pg_catalog.to_jsonb(OLD) ->> TG_ARGV[0] = 'operator:host'))
 OR (p_state = 'retired' AND p_part = 'situation'))
@@ -3698,6 +3710,7 @@ RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'the main process alone asks for the operator'
 RAISE EXCEPTION 'the main process alone ends what the operator asked'
 RAISE EXCEPTION 'the main process alone records what became of a connection'
+RAISE EXCEPTION 'the main process alone records who changed a setting'
 RAISE EXCEPTION 'the main process alone writes what the operator did'
 RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
 RAISE EXCEPTION 'this kind is not asked of a connection'
@@ -3708,6 +3721,7 @@ RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN FOUND;
@@ -3879,6 +3893,7 @@ SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT place.label FROM presence_derived_places place
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
+SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
 SELECT run[2] WHERE run[1] IS NULL
 SELECT s.outcome, s.until_ms FROM source_health_stretch s
@@ -4043,6 +4058,7 @@ UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE setting_request SET state = 'undone'
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';

@@ -121,7 +121,9 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
     assert signal["last_written_at"] == "2026-05-06T07:10:00Z"
     assert (signal["account"], signal["bound"], signal["at_host"]) == ("… 4567", True, True)
     assert signal["credential"] == {"since": None, "by": None}
-    [models] = [item for item in items.values() if item["kind"] == "models"]
+    models, *others = [item for item in items.values() if item["kind"] == "models"]
+    # Those of the release's catalogue stand there to be chosen, and lack nothing until then.
+    assert {(one["state"], one["used"]) for one in others} == {("not_set_up", False)}
     assert (models["id"], models["name"]) == ("models", "models")
     assert str(urlsplit(example_config.llm.base_url).hostname) not in json.dumps(items)
     # The example names no health reading of the model, and nobody tried the key at the host.

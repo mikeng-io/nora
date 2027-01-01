@@ -112,6 +112,7 @@ RULE_TESTS = {
     "R-218": "test_every_list_of_the_graph_leaves_out_what_may_not_leave",
     "R-219": "test_what_an_mcp_client_did_names_the_sign_in_it_came_through",
     "R-220": "test_the_command_lines_sign_in_is_never_used_for_an_outside_model",
+    "R-221": "test_an_address_a_server_elsewhere_may_not_name_is_sent_nothing_by_a_login",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

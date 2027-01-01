@@ -27,11 +27,11 @@ import pytest
 
 from nora.__main__ import build_parser
 from nora.clients import CallError, Engine, mcp_command, run_mcp
+from nora.clients.issuer import may_be_asked
 from nora.clients.login import COMMAND_LINE_SIGN_INS
 from nora.clients.mcp_login import (
     MCP_SIGN_INS,
     SavedGrant,
-    _may_be_asked,
     challenge_of,
     run_mcp_login,
 )
@@ -355,14 +355,15 @@ def test_an_issuer_that_cannot_be_trusted_with_a_login_is_sent_nothing(
     *(("https://nora.example", f"https://{alias}/token", False) for alias in (
         "localhost.", "LOCALHOST", "a.localhost", "127.0.0.2", "127.0.0.1.", "127.1", "2130706433",
         "0127.0.0.1", "000127.0.0.1", "127.0.0.0x1", "0x7f.1", "0.0.0.0",
-        "[::]", "[::1]", "[::ffff:127.0.0.1]", "%6cocalhost", "\uff11\uff12\uff17.0.0.1")),
+        "[::]", "[::1]", "[::ffff:127.0.0.1]", "[::ffff:0.0.0.0]", "%6cocalhost",
+        "\uff11\uff12\uff17.0.0.1", "\uff4cocalhost")),
     # Without TLS only the plain names of this device are taken.
     *(("http://127.0.0.1:1", f"http://{alias}/token", False) for alias in (
         "localhost.", "127.0.0.2", "127.1", "0.0.0.0"))])
 def test_an_issuers_address_is_over_tls_and_leads_nobody_to_their_own_device(
     origin: str, url: str, may: bool,
 ) -> None:
-    assert _may_be_asked(origin)(url) is may
+    assert may_be_asked(origin)(url) is may
 
 
 @pytest.mark.parametrize("named", [
