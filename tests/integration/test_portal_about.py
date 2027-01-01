@@ -75,6 +75,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario, write_edge
 from tests.integration.portal_world import (
@@ -496,7 +497,7 @@ async def _revised(about: About, key: str, times: int) -> None:
 
 
 async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about, monkeypatch):
-    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 2)
+    follow_at_most(monkeypatch, 2)
     deep, plain = await _belief(about, "claim:about-deep"), await _belief(about)
     await _revised(about, deep, 3)
     await about.send({"kind": "row", "id": plain})

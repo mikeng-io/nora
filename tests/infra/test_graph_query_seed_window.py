@@ -20,6 +20,7 @@ from nora.memory.domain.query_engine import (
 )
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.fixtures.graph_query_measurements import _statement_count
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, claim_values
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -242,7 +243,7 @@ async def test_a_search_of_the_newest_alone_still_tells_of_the_row_it_could_not_
     scenario, monkeypatch,
 ):
     monkeypatch.setattr("nora.memory.adapters.query_engine_search.LEXICAL_SCOPE_ROWS", 3)
-    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 1)
+    follow_at_most(monkeypatch, 1)
     await _items(scenario, ("inside", "beside"), RECENT)
     await scenario.claim("first", asserted_at=RECENT, content={"text": QUERY})
     for before, after in (("first", "second"), ("second", "third")):

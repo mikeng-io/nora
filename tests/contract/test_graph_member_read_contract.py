@@ -8,13 +8,14 @@ import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION, NORA_PASS_OUTPUT, REGISTRY
-from nora.memory import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory import REVISIONS_UNREAD, GraphReadBudget, GraphReadTime, GraphRow
 from nora.memory.domain.query_engine import GraphEdge
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.policy import Conversation, Policy
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -73,8 +74,7 @@ async def _member_backend(kind, scenario, viewer_access=_viewer, also=frozenset(
 
 
 async def _member_row(scenario, backend, graph_id, *, kind="claim", room=f"signal:{ROOM}",
-                      ended=None,
-                      **image):
+                      ended=None, replaces=None, replaced=False, **image):
     # Claims and intentions are external, deeds internal; an intention given `ended` ended.
     exposure = "internal" if kind == "graph_deed" else "external"
     if isinstance(backend, FakeGraphQueryEngine):
@@ -83,7 +83,8 @@ async def _member_row(scenario, backend, graph_id, *, kind="claim", room=f"signa
             "graph_deed": ("graph_deed", "aggregate", "live"),
         }[kind]
         backend.versions.append(FakeGraphVersion(GraphRow(
-            UNIT, graph_id, row_kind, source, "ended" if ended else state, AT, asserted_at=AT,
+            UNIT, graph_id, row_kind, source,
+            "superseded" if replaced else "ended" if ended else state, AT, replaces, asserted_at=AT,
             origin_room=room, exposure=image.pop("exposure", exposure),
             part="fact" if kind == "claim" else None, ended_at=ended,
             image={"content": {"text": graph_id}, "identities": [], **image},
@@ -92,7 +93,8 @@ async def _member_row(scenario, backend, graph_id, *, kind="claim", room=f"signa
     if kind == "claim":
         await scenario.claim(graph_id, exposure=image.pop("exposure", exposure), origin_room=room)
     elif kind == "intention":
-        closed = {"state": "ended", "ended_at": ended, "ending": "achieved"} if ended else {}
+        closed = {"state": "ended", "ended_at": ended, "ending": "achieved"} if ended else {
+            "state": "superseded" if replaced else "open", "replaces": replaces}
         await intention(scenario, graph_id, exposure=exposure, origin_room=room, **closed)
     else:
         async with scenario.engine.begin() as conn:
@@ -271,3 +273,19 @@ async def _change(scenario, backend, base, *, occasion="called", called_by=None,
         GraphRow(UNIT, f"edge:{now}", "edge", "edge", "live", AT, asserted_at=AT,
                  origin_room=f"signal:{ROOM}", exposure="external",
                  edge=GraphEdge(now, request, "cites"), image={}))]
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_row_changed_too_often_to_follow_is_not_told_as_if_it_were_none(
+    kind, scenario, monkeypatch,
+):
+    backend = await _member_backend(kind, scenario)
+    for turn in range(4):
+        await _member_row(scenario, backend, f"plan-{turn}", kind="intention", replaced=turn < 3,
+                          replaces=f"plan-{turn - 1}" if turn else None)
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
+        assert [row.graph_id for _, row in (await read.current(("plan-0",))).values] == ["plan-3"]
+        follow_at_most(monkeypatch, 2)
+        cut = await read.current(("plan-0", "plan-3"))
+    assert (cut.status, cut.cause) == ("partial", REVISIONS_UNREAD)
+    assert [key for key, _ in cut.values] == ["plan-3"]

@@ -356,3 +356,16 @@ async def test_a_pass_that_could_not_look_who_somebody_is_says_so_at_once(world)
     engine._access.access.acquaintance_links = _down
     unsure = await seeds()
     assert unsure.cause is None and unsure.partial == (LINKS_UNREAD,)
+
+
+async def test_what_lies_behind_a_version_kept_back_is_not_looked_up(world) -> None:
+    kept_back = Lineage.of({ROW: [said_in("signal:elsewhere")]}).to_json()
+    await claim(world, "claim:v0", state="superseded")
+    await claim(world, "claim:v1", state="superseded", replaces="claim:v0", lineage=kept_back)
+    await claim(world, "claim:v2", replaces="claim:v1", lineage=TELLS)
+    engine = _engine(world)
+    engine._access.access.acquaintance_links = _down
+    async with engine.open_audience(
+            THE_ROOM, frozenset(), GraphReadTime(datetime.now(UTC)), BUDGET) as read:
+        assert (await read.resolve_rows(("claim:v0",))).values == ()
+        assert read.left_out is None

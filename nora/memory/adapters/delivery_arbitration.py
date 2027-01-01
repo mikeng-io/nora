@@ -19,7 +19,6 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.ended_parents import held_intentions, stopped_by_person
 from nora.memory.adapters.query_engine import open_mechanical_graph
-from nora.memory.adapters.query_engine_edges import version_links
 from nora.memory.domain.delivery_arbitration import DeliveryEvidence, PriorDelivery
 from nora.memory.domain.delivery_identity import (
     DuplicateDeliveryError,
@@ -166,23 +165,25 @@ class SqlDeliveryHistory:
     async def owes_words(self, unit: str, intention: str, now: datetime) -> bool:
         """Opened while answering somebody or by no pass of hers, as an imported reminder; citing
         what a person wrote; or done by an answer: here or in what it revises."""
+        own: list[str] = []
+        head: str | None = intention
         async with open_mechanical_graph(
             self._engine, unit, GraphReadTime(now), _OWED_BUDGET,
         ) as graph:
-            own = (intention, *(older for _, older, *_ in await version_links(
-                graph._conn, unit, (intention,), back=True)))
-            read = await graph.open_rows(own)
-            if read.stop:
-                raise DeliveryReadError("revisions_cut")
-            rows = {row.graph_id: row for row in read.values if not row.revoked}
-            for key in own:
-                if key not in rows:
+            while head is not None and len(own) < REVISIONS_FOLLOWED:
+                own.append(head)
+                read = await graph.open_rows((head,))
+                if not read.whole or not read.values:
                     raise DeliveryReadError(read.cause or "missing delivery authority")
-                image = rows[key].image or {}
+                [row] = read.values
+                image = row.image or {}
                 if (image.get("occasion") in (None, "called")
                         or image.get("done_when_form") == "identity_event"):
                     return True
-            links = await graph.edges(own, ("cites",))
+                head = row.replaces
+            if head is not None:
+                raise DeliveryReadError("revisions_cut")
+            links = await graph.edges(tuple(own), ("cites",))
             cited = await graph.open_rows(tuple(
                 link.edge.target for link in links.values
                 if link.edge is not None and link.edge.source in own

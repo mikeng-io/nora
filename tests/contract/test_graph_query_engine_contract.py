@@ -28,6 +28,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.subject import sandbox_as_of
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -247,7 +248,7 @@ async def test_exact_revision(query_backend, scenario, monkeypatch):
         assert held.status == "ok"
         assert [(row.graph_id, row.state) for row in held.values] == [("predecessor", "live")]
     await _put(scenario, query_backend, "beside")
-    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 1)
+    follow_at_most(monkeypatch, 1)
     async with query_backend.open_audience(READ, frozenset(), GraphReadTime(cut), _BUDGET) as read:
         incomplete = await read.resolve_rows(("predecessor", "beside"))
         assert (incomplete.status, incomplete.cause) == ("partial", REVISIONS_UNREAD)

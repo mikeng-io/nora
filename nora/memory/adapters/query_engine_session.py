@@ -26,7 +26,7 @@ from nora.memory.adapters.query_engine_clock import (
     withheld_content,
 )
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, version_links
+from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence, newer_items
 from nora.memory.adapters.query_engine_ranges import standing_candidates
 from nora.memory.adapters.query_engine_refusals import hides_somebody
@@ -305,18 +305,15 @@ class SqlGraphRead:
         return tuple(picked.values()), incomplete
 
     async def _successors(self, ids: tuple[str, ...]) -> dict[str, str]:
-        """By version the one that follows it, on the whole way from `ids` to what they are now."""
-        links = await version_links(self._conn, self._unit, ids) if ids else []
-        if self._reuse is not None:
-            self._reuse.tables.update((key, source) for _, key, _, source, _ in links)
-        following = {prior: key for prior, key, merge, *_ in links if merge is None}
-        merges = tuple(dict.fromkeys(merge for _, _, merge, *_ in links if merge is not None))
+        by_prior, merges = await successor_keys(
+            self._conn, self._unit, ids, self._budget.edges,
+        )
         if len(merges) > self._budget.edges:
             raise GraphReadError("merge_evidence_unavailable")
-        for row, _ in await self._open(merges, "structure") if merges else ():
+        for row, _ in await self._open(merges, "structure"):
             if row.edge is not None and row.state == "live":
-                following[row.edge.source] = row.edge.target
-        return following
+                by_prior[row.edge.source] = row.edge.target
+        return by_prior
 
     async def edges(
         self,

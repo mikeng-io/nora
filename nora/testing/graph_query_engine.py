@@ -16,6 +16,7 @@ from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
     LEXICAL_SCOPE_ROWS,
     NEWER_ITEMS,
+    REVISIONS_FOLLOWED,
     REVISIONS_UNREAD,
     EdgeType,
     EntityGraphKey,
@@ -33,7 +34,6 @@ from nora.memory import (
     ReadOperation,
     ReadProjection,
     RetrievalUnavailableError,
-    versions_after,
 )
 from nora.testing.graph_member_read import FakeMemberRead
 
@@ -352,11 +352,13 @@ class _FakeGraphRead:
             if root is None:
                 continue
             row = root.row
-            if (after := versions_after(reaches, key)) is None:
-                cut = True
-                continue
-            for successor in map(self._eligible, after):
+            for hop in range(REVISIONS_FOLLOWED + 1):
+                successor_id = reaches.get(row.graph_id)
+                successor = self._eligible(successor_id) if successor_id else None
                 if successor is None:
+                    break
+                if hop == REVISIONS_FOLLOWED:
+                    cut = True
                     break
                 row = successor.row
             if row.state not in {"retired", "ended", "superseded", "merged", "tombstoned"} or (

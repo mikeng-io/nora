@@ -6,7 +6,6 @@ from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import graph_visible
-from nora.memory.adapters.query_engine_edges import version_links
 from nora.memory.adapters.query_engine_matches import _indexed, _told
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -46,17 +45,27 @@ async def versions_of(
 ) -> tuple[dict[str, list[str]], bool]:
     """Under each entity its own id and those of what it replaced or took in, as far as the readers
     may know of it; and whether these are all."""
-    links = await version_links(read._conn, read.unit, heads, back=True)
-    known = {None} | {row.graph_id for row, _ in await read._open(tuple(dict.fromkeys(
-        key for _, older, merge, *_ in links for key in (older, merge) if key)), "structure")}
-    head_of = {head: head for head in heads}
-    for newer, older, merge, *_ in links:
-        if newer in head_of and {older, merge} <= known:
-            head_of.setdefault(older, head_of[newer])
+    head_of, newer = {head: head for head in heads}, heads
+    e, m = ENTITY.c, EDGE.c
+    for hop in range(REVISIONS_FOLLOWED + 1):
+        found = (await read._conn.execute(sa.select(
+            e.id, e.replaces, e.replaces,
+        ).where(e.unit == read.unit, e.id.in_(newer), e.replaces.is_not(None)).union_all(sa.select(
+            m.dst_id, m.src_id, m.id,
+        ).where(m.unit == read.unit, m.dst_id.in_(newer), m.type == "merged_into",
+                m.state == "live")))).all()
+        known = {row.graph_id for row, _ in await read._open(
+            tuple({key for _, *keys in found for key in keys}), "structure")}
+        before = {older: head_of[head] for head, older, link in found
+                  if {older, link} <= known and older not in head_of}
+        if not before or hop == REVISIONS_FOLLOWED:
+            break
+        head_of |= before
+        newer = tuple(before)
     versions: dict[str, list[str]] = {head: [] for head in heads}
     for key, head in head_of.items():
         versions[head].append(key)
-    return versions, not links or links[-1][-1] <= REVISIONS_FOLLOWED
+    return versions, not before
 
 
 async def notes_about(read: SqlGraphRead, versions: list[str], places: int) -> list[str]:

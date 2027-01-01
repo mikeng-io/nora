@@ -9,7 +9,7 @@ from datetime import datetime
 
 from nora.memory.app.member_reads import Walk
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.query_engine import GraphEdge, GraphRow
+from nora.memory.domain.query_engine import REVISIONS_FOLLOWED, GraphEdge, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 from nora.memory.domain.threads import (
     is_anchor,
@@ -23,9 +23,6 @@ from nora.memory.domain.threads import (
 _SHAPE: tuple[EdgeType, ...] = ("serves", "rests_on", "draws_on")
 #: So many rows' links are read at once, so that one cap holds for a few rows and not for all.
 _LINKED = 50
-#: How many revisions of a row are walked back from it to find its links: far more than a matter
-#: has that goes on for months, since one past it leaves the list incomplete.
-HOPS = 64
 
 Rows = tuple[GraphRow, ...]
 
@@ -187,7 +184,7 @@ async def chains_of(
     # own edges, so the walk reaches back over every revision the viewer may see.
     chains = {anchor.graph_id: [anchor.graph_id] for anchor in anchors}
     frontier = {anchor.replaces: anchor.graph_id for anchor in anchors if anchor.replaces}
-    for _ in range(HOPS):
+    for _ in range(REVISIONS_FOLLOWED):
         if not frontier:
             break
         opened = walk.take(await read.open_rows(tuple(frontier), projection="structure"))

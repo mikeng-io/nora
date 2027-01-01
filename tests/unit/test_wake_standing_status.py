@@ -9,7 +9,7 @@ from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.pass_anchors import AnchorRead
 from nora.memory.adapters.pass_assembly import _presentation_order
 from nora.memory.domain.pass_declarations import declaration
-from nora.memory.domain.query_engine import LINKS_UNREAD
+from nora.memory.domain.query_engine import LINKS_UNREAD, REVISIONS_UNREAD
 from nora.memory.domain.retrieval import (
     DEEDS_UNREAD,
     OCCURRENCES_UNREAD,
@@ -50,8 +50,8 @@ def test_a_cut_commitment_read_says_so():
 
 
 def test_a_commitment_that_did_not_come_back_was_not_read_however_full_the_walk():
-    walk = WALK_CUT.ended_by("revisions_revision_hops")
-    lost = "standing_unread, revisions_revision_hops"
+    walk = WALK_CUT.ended_by(REVISIONS_UNREAD)
+    lost = f"standing_unread, {REVISIONS_UNREAD}"
     assert _standing(cut=False, walk=walk, standing=("plan",)) == {
         "status": "partial", "cause": lost}
     assert _standing(cut=True, walk=walk, standing=("plan",)) == {

@@ -159,6 +159,7 @@ from nora.memory.domain.proactive import Unfinished as Unfinished
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
 from nora.memory.domain.query_engine import NEWER_ITEMS as NEWER_ITEMS
+from nora.memory.domain.query_engine import REVISIONS_FOLLOWED as REVISIONS_FOLLOWED
 from nora.memory.domain.query_engine import REVISIONS_UNREAD as REVISIONS_UNREAD
 from nora.memory.domain.query_engine import DeedAccount as DeedAccount
 from nora.memory.domain.query_engine import (
@@ -191,7 +192,6 @@ from nora.memory.domain.query_engine import (
     ReadProjection as ReadProjection,
 )
 from nora.memory.domain.query_engine import ending_note as ending_note
-from nora.memory.domain.query_engine import versions_after as versions_after
 from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
 from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
 from nora.memory.domain.registration import (

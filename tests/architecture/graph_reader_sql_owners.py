@@ -138,7 +138,7 @@ ENGINE_SQL_OWNERS = (
     }
     | {("nora.memory.adapters.query_engine_edges", name)
        for name in ("_newest_links", "adjacent_ids", "adjacent_structure", "read_edges",
-                    "version_links")}
+                    "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (

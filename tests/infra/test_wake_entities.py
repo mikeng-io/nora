@@ -17,6 +17,7 @@ from nora.memory.adapters.wake_questions import MAX_ENTITIES, NOTES_OF_EACH, WIT
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.testing.query_embedder import DIMENSIONS
+from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (  # noqa: F401
     AT,
@@ -189,7 +190,7 @@ async def test_a_merge_its_readers_may_not_know_joins_no_notes(home, told):
 
 
 async def test_an_entity_replaced_too_often_to_follow_is_told(home, monkeypatch):
-    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 8)
+    follow_at_most(monkeypatch, 8)
     await home.entity("v-0", name="an oven")
     for turn in range(10):
         await home.entity(f"v-{turn + 1}", name="an oven", replaces=f"v-{turn}")
@@ -204,14 +205,13 @@ async def test_an_entity_replaced_too_often_to_follow_is_told(home, monkeypatch)
 async def test_as_many_versions_as_are_followed_are_all_of_them(
     home, before, whole, monkeypatch,
 ):
-    monkeypatch.setattr("nora.memory.adapters.query_engine_edges.REVISIONS_FOLLOWED", 8)
-    monkeypatch.setattr("nora.memory.adapters.query_engine_entities.REVISIONS_FOLLOWED", 8)
+    follow_at_most(monkeypatch, 8)
     await home.entity("v-0")
     for turn in range(before):
         await home.entity(f"v-{turn + 1}", replaces=f"v-{turn}")
     async with _reading(home, GraphReadTime(NOW)) as read:
         versions, told_whole = await versions_of(read, (f"v-{before}",))
-    assert len(versions[f"v-{before}"]) == before + 1 and told_whole is whole
+    assert len(versions[f"v-{before}"]) == 9 and told_whole is whole
 
 
 async def test_notes_that_are_over_take_no_place_of_one_that_holds(home):

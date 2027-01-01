@@ -1,4 +1,4 @@
-"""Indexed edge candidates, and the way from one version of a row to another."""
+"""Indexed edge candidates and their direct revision keys."""
 
 import asyncio
 from collections.abc import Mapping
@@ -24,7 +24,6 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     GraphRow,
     GraphStop,
-    versions_after,
 )
 
 if TYPE_CHECKING:
@@ -127,60 +126,56 @@ async def adjacent_structure(
     return tuple(sorted(key for key in edges if key in routes)), routes, versions
 
 
-async def version_links(
-    conn: AsyncConnection, unit: str, ids: tuple[str, ...], *, back: bool = False,
-) -> list[tuple[str, str, str | None, str, int]]:
-    """Each step of the whole way from `ids` to what they are now, or `back` to all they were, the
-    nearest first: a version, the next, the merge between them if it was one, the next one's table
-    and how far it is. One statement, however long the way."""
-    way = sa.select(
-        sa.func.unnest(sa.cast(list(ids), ARRAY(sa.Text))).label("key"),
-        *(sa.cast(sa.null(), sa.Text).label(name) for name in ("prior", "merge", "source")),
-        sa.literal(0).label("hop"),
-    ).cte("versions", recursive=True)
-    merged, here = EDGE.c, way.c.key
-    src, dst = (merged.dst_id, merged.src_id) if back else (merged.src_id, merged.dst_id)
-    steps = sa.union_all(*(
-        sa.select((c.replaces if back else c.id).label("key"), sa.null().label("merge"),
-                  sa.literal(table.name).label("source")).where(
-            c.unit == unit, (c.id if back else c.replaces) == here, c.replaces.is_not(None))
-        for table in (CLAIM, ENTITY, INTENTION, EDGE) for c in (table.c,)
-    ), sa.select(dst, merged.id, sa.literal("entity")).where(
-        merged.unit == unit, src == here, merged.type == "merged_into",
-        *((merged.state == "live",) if back else ()),
-    )).lateral("step")
-    way = way.union(sa.select(
-        steps.c.key, here, steps.c.merge, steps.c.source, way.c.hop + 1,
-    ).join_from(way, steps, sa.true()).where(way.c.hop <= REVISIONS_FOLLOWED))
-    c = way.c
-    return [tuple(step) for step in await conn.execute(sa.select(
-        c.prior, c.key, c.merge, c.source, c.hop).where(c.hop > 0).order_by(c.hop))]
-
-
-def _moves_on(row: GraphRow) -> bool:
-    return row.state == "superseded" or (
-        row.kind == "entity" and row.possible_successor is not False)
+async def successor_keys(
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...], cap: int,
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    sources = (CLAIM.c, ENTITY.c, INTENTION.c, EDGE.c)
+    merged = sa.select(sa.null().label("prior"), EDGE.c.id.label("successor")).where(
+        EDGE.c.unit == unit, EDGE.c.src_id.in_(ids), EDGE.c.type == "merged_into",
+    ).limit(cap + 1)
+    links = sa.union_all(
+        *(
+            sa.select(c.replaces.label("prior"), c.id.label("successor")).where(
+                c.unit == unit, c.replaces.in_(ids),
+            ) for c in sources
+        ),
+        merged,
+    )
+    by_prior: dict[str, str] = {}
+    merges = []
+    for prior, successor in await conn.execute(links):
+        if prior is None:
+            merges.append(successor)
+        else:
+            by_prior[prior] = successor
+    return by_prior, tuple(merges)
 
 
 async def advance_revisions(
     read: "SqlGraphRead", roots: Mapping[str, GraphRow],
 ) -> tuple[dict[str, GraphRow], bool]:
-    """Follow superseded revisions and entity successors to each root's current row, as far as the
-    readers may know of each version on the way; True when the way of a root was too long, and only
-    such roots are left out."""
-    following = await read._successors(tuple(dict.fromkeys(
-        row.graph_id for row in roots.values() if _moves_on(row))))
-    rows = {row.graph_id: row for row, _ in await read._open(
-        tuple(dict.fromkeys(following.values())), "structure")}
-    current = {}
-    for root, row in roots.items():
-        if (after := versions_after(following, row.graph_id)) is None:
-            continue
-        for key in after:
-            if not _moves_on(row) or key not in rows:
-                break
-            row = rows[key]
-        current[root] = row
+    """Follow superseded revisions and entity successors to each root's current row. Each version is
+    admitted before what follows it is looked for: behind one that is not, nothing exists. True when
+    a root had more than are followed, or they go round, and only such roots are left out."""
+    current, moving = dict(roots), dict(roots)
+    ways = {root: {row.graph_id} for root, row in roots.items()}
+    while ids := tuple(dict.fromkeys(
+        row.graph_id for row in moving.values() if row.state == "superseded"
+        or (row.kind == "entity" and row.possible_successor is not False)
+    )):
+        following = await read._successors(ids)
+        rows = {row.graph_id: row for row, _ in await read._open(
+            tuple(dict.fromkeys(following.values())), "structure")} if following else {}
+        latest = {root: rows[following[row.graph_id]] for root, row in moving.items()
+                  if following.get(row.graph_id) in rows}
+        moving = {root: row for root, row in latest.items() if row.graph_id not in ways[root]
+                  and len(ways[root]) <= REVISIONS_FOLLOWED}
+        for root, row in latest.items():
+            if root in moving:
+                current[root] = row
+                ways[root].add(row.graph_id)
+            else:
+                del current[root]
     return current, len(current) < len(roots)
 
 

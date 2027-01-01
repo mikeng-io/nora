@@ -100,8 +100,8 @@ chooses or widens its authority.
   uniqueness check or a lineage proof still holds; where they need more, the
   answer is unavailable, never false.
 - A read that seeks the current state resolves each row forward to its
-  current revision, in one look however often it was revised, and as far as its
-  readers may know of each revision on the way. A read may instead open an exact revision or trace a
+  current revision, however often it was revised. What lies behind a revision that
+  may not be told is not there for it. A read may instead open an exact revision or trace a
   row's lineage.
 
 ## Cost
