@@ -121,6 +121,8 @@ class FakeHost(Host):
             self.running -= set(words[5:])
         elif words[0] == "exec" and "pg_dumpall" in words:
             into.write(b"-- everything she knows\n")
+        elif words[:3] == ["exec", "-T", "signal-bridge"]:
+            return Ended(0 if "signal-cli" in self.running else 7)
         elif words[0] == "exec":
             return Ended(*self.link)
         elif words[0] == "logs":
@@ -531,6 +533,31 @@ def test_an_instance_whose_discord_bridge_cannot_ask_her_yet_still_runs(tmp_path
     assert code == 1 and "waits for DISCORD_BOT_TOKEN" in said
     edit(instance.env_file, r"^DISCORD_BOT_TOKEN=.*", "DISCORD_BOT_TOKEN=generated")
     assert examined(instance, capsys)[0] == 0
+
+
+def test_signal_is_linked_by_a_container_that_keeps_no_log(tmp_path, capsys):
+    instance = made(tmp_path / "nora", "--platforms", "signal")
+    step = capsys.readouterr().out.partition("- signal: ")[2].partition("\n- ")[0]
+    command = step[step.index("docker run"):step.index("--link") + 6]
+    assert "--log-driver none" in command
+    volume = f"{instance.env().get('COMPOSE_PROJECT_NAME')}_signal-account:/data/signal-cli"
+    assert f"-v {volume} " in command
+    assert step.index("compose stop signal-bridge") < step.index("docker run") < step.index(
+        f"nora up{instance.named}") < step.index("SIGNAL_ACCOUNT")
+
+
+def test_doctor_asks_for_no_number_where_an_account_is_linked(tmp_path, capsys):
+    instance = made(tmp_path / "nora", "--platforms", "signal")
+    code, said = examined(instance, capsys)
+    assert code == 1 and "for SIGNAL_ACCOUNT in .env" in said
+    up = {"db", "nora", "bridge-projection", "signal-bridge"}
+    code, said = examined(instance, capsys, FakeHost(running=up))
+    assert code == 1 and "for SIGNAL_ACCOUNT in .env" in said
+    code, said = examined(instance, capsys, FakeHost(running={*up, "signal-cli"}))
+    assert code == 0 and "signal runs with the account that is linked" in said
+    edit(instance.env_file, r"^SIGNAL_ACCOUNT=.*", "SIGNAL_ACCOUNT=+85290000123")
+    code, said = examined(instance, capsys)
+    assert code == 0 and "signal" not in said
 
 
 @pytest.mark.parametrize("name", ["config.toml", "identity.toml", "policy.toml", "compose.yaml"])

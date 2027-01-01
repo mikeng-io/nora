@@ -6,15 +6,19 @@ after a restart retains uncertainty.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import hashlib
 import json
 import logging
 import os
+import pty
+import re
+import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -91,6 +95,26 @@ PLATFORM = "signal"
 OFFERS = frozenset({"send", "react", "poll", "vote"})
 #: How long signal-cli may take to end before it is killed.
 _CHILD_SECONDS = 2.5
+SIGNAL_CLI = "/usr/local/bin/signal-cli"
+_NUMBER = re.compile(r"\+[1-9][0-9]{6,14}")  # E.164
+
+
+def _signal_cli_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME", "/data")) / "signal-cli"
+
+
+def linked_accounts() -> list[str]:
+    """The numbers signal-cli keeps an account of; none where its list cannot be read."""
+    try:
+        kept = json.loads((_signal_cli_home() / "data" / "accounts.json").read_bytes())["accounts"]
+        # An account that was replaced keeps its entry without a number.
+        return sorted({one["number"] for one in kept if one.get("environment") in (None, "LIVE")
+                       and _NUMBER.fullmatch(one.get("number") or "")})
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as exc:
+        log.warning("signal-cli's list of accounts cannot be read: %s", type(exc).__name__)
+        return []
 
 
 @dataclass(frozen=True)
@@ -113,20 +137,20 @@ class BridgeConfig:
     download_dir: Path = Path("/data/signal-cli/attachments")
 
     @classmethod
-    def from_env(cls) -> BridgeConfig:
+    def from_env(cls, signal_account: str | None = None) -> BridgeConfig:
         account_key = require_account_key(os.environ)
         return cls(
             account_key=account_key,
             services=services_from_env(os.environ),
             signal_http=os.environ.get("SIGNAL_CLI_HTTP", "http://127.0.0.1:18080"),
-            signal_account=os.environ["SIGNAL_ACCOUNT"],
+            signal_account=(os.environ["SIGNAL_ACCOUNT"] if signal_account is None
+                            else signal_account),
             port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")),
             intake=IntakeSettings.from_env(os.environ),
             database_url=os.environ["DATABASE_URL"],
             journal_path=Path(os.environ["NORA_BRIDGE_JOURNAL"]),
             attach_dir=Path(os.environ.get("NORA_BRIDGE_ATTACH_DIR", "/data/attachments")),
-            download_dir=Path(
-                os.environ.get("XDG_DATA_HOME", "/data")) / "signal-cli" / "attachments",
+            download_dir=_signal_cli_home() / "attachments",
             projection_dir=Path(os.environ.get(
                 "NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection")),
             correlation_key=bytes.fromhex(os.environ["NORA_BRIDGE_CORRELATION_KEY"]),
@@ -637,20 +661,27 @@ def _bootstrap_secrets() -> list[str]:
     """What the log redactor must catch: the collector's credential and the key."""
     collector = os.environ.get(os.environ.get("NORA_TRACING_HEADERS_ENV", ""), "")
     try:
-        cfg = BridgeConfig.from_env()
+        cfg = BridgeConfig.from_env(os.environ.get("SIGNAL_ACCOUNT", ""))
     except (Exception, SystemExit):  # noqa: BLE001 — logging still comes up on a bad env
         return [collector] if collector else []
     return [s for s in (cfg.correlation_key.hex(), collector) if s]
 
 
 async def supervise() -> None:
-    if not os.environ.get("SIGNAL_ACCOUNT"):
+    account = os.environ.get("SIGNAL_ACCOUNT")
+    if not account:
+        linked = linked_accounts()
+        if len(linked) > 1:
+            log.warning("%d Signal accounts are linked: SIGNAL_ACCOUNT has to say which is hers",
+                        len(linked))
+        account = linked[0] if len(linked) == 1 else None
+    if not account:
         # No account: it waits, and signal-cli is not started.
         await serve_not_set_up(
             PLATFORM, services=services_from_env(os.environ),
             port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")))
         return
-    await run(BridgeConfig.from_env())
+    await run(BridgeConfig.from_env(account))
     sys.exit(1)  # it ended by itself
 
 
@@ -698,7 +729,7 @@ async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
     child = await asyncio.create_subprocess_exec(
         # The daemon asks for no token, so it listens on loopback only. Without the two log
         # options it writes each message it receives, and numbers, into the container's log.
-        "/usr/local/bin/signal-cli", "--scrub-log", "--account", cfg.signal_account,
+        SIGNAL_CLI, "--scrub-log", "--account", cfg.signal_account,
         "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start",
         "--no-receive-stdout")
     capturing = asyncio.ensure_future(bridge.capture(child.terminate))
@@ -720,7 +751,43 @@ async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
         await asyncio.wait({capturing})
 
 
-def main() -> None:
+def link(device_name: str) -> int:
+    """Link her to the Signal app of a phone. Whoever reads the address that signal-cli gives can
+    take part in it, so it goes to stdout and never through `logging`."""
+    # signal-cli draws the address as a QR code too, but only for a terminal.
+    ours, its = pty.openpty() if sys.stdout.isatty() else os.pipe()
+    with subprocess.Popen([SIGNAL_CLI, "--scrub-log", "link", "-n", device_name],  # noqa: S603
+                          stdout=its) as child:
+        os.close(its)
+        # A terminal whose other end has closed is an OSError on Linux, not an end of file.
+        with open(ours, encoding="utf-8", errors="replace") as said, \
+                contextlib.suppress(OSError, KeyboardInterrupt):
+            for line in said:
+                if not line.startswith("Associated with"):  # the whole number follows
+                    print(line.rstrip("\r\n"), flush=True)
+    linked = linked_accounts() if child.returncode == 0 else []
+    if not linked:
+        print("No Signal account is ready.", file=sys.stderr)
+        return 1
+    print("Saved: the Signal account that ends in", ", ".join(one[-4:] for one in linked))
+    print("Now run: nora up" if len(linked) == 1 else
+          "Put the number of the one that is hers in .env as SIGNAL_ACCOUNT, then run: nora up")
+    return 0
+
+
+def _device_name(text: str) -> str:
+    if not text.strip() or len(text) > 64 or not text.isprintable() or text.startswith("-"):
+        raise argparse.ArgumentTypeError("1 to 64 printable characters, and no dash first")
+    return text
+
+
+def main(argv: Sequence[str] = ()) -> None:
+    parser = argparse.ArgumentParser(prog="signal-bridge")
+    parser.add_argument("--link", action="store_true", help="link her to a phone, and end")
+    parser.add_argument("--device-name", type=_device_name, default="Nora")
+    args = parser.parse_args(argv)
+    if args.link:
+        sys.exit(link(args.device_name))
     setup_logging(service="signal-bridge", level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=_bootstrap_secrets())
     start_tracing_from_environment(os.environ, service_name="signal-bridge")
@@ -729,4 +796,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
