@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 import pytest
 
 from nora.__main__ import build_parser
-from nora.clients import CallError, Engine, mcp_command, run_mcp
+from nora.clients import CallError, Engine, get_command, mcp_command, run_mcp
 from nora.clients.issuer import may_be_asked
 from nora.clients.login import COMMAND_LINE_SIGN_INS
 from nora.clients.mcp_login import (
@@ -36,7 +36,7 @@ from nora.clients.mcp_login import (
     run_mcp_login,
 )
 from tests.integration.tls import server_and_trust
-from tests.unit.test_mcp_server import _document, _request
+from tests.unit.test_mcp_server import MARKS, _document, _request
 
 OPERATOR = "synthetic-operator-token-001"
 LIST = _request("tools/call", {"name": "list_widgets"})
@@ -605,7 +605,8 @@ def test_the_command_takes_its_steps_and_no_token() -> None:
 
 
 @pytest.mark.parametrize("misplaced", [
-    ["--instance", "home"], ["--url", "https://nora.example"], ["--token-env", "GRANT"]])
+    ["--instance", "home"], ["--url", "https://nora.example"], ["--token-env", "GRANT"],
+    ["--contract", "graph"], ["--unit", "unit-work"], ["--unit", ""]])
 @pytest.mark.parametrize("step", ["login", "logout"])
 @pytest.mark.usefixtures("issuer")
 def test_an_option_before_the_step_is_refused_and_not_dropped(
@@ -627,3 +628,143 @@ def test_a_server_must_be_named_and_a_login_keeps_its_own_instance(
     assert mcp_command(build_parser().parse_args(
         ["mcp", "login", "https://nora.example", "--instance", "home", "--no-browser"])) == 2
     assert "'home' is the sign-in at" in capsys.readouterr().err
+
+
+# ── one read with the grant, for a hook of an outside coding agent ──────────────────────────────
+
+Get = Callable[..., tuple[int, str, str]]
+
+
+@pytest.fixture
+def get(issuer: Issuer, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> Get:
+    """Run `nora get --mcp` at the issuer; its exit code, standard output and standard error."""
+    for name in ("NORA_MCP_TOKEN", "NORA_OPERATOR_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+    def never() -> str:
+        raise AssertionError("the operator credential was looked for")
+
+    def run(*words: str, url: bool = True, mcp: bool = True) -> tuple[int, str, str]:
+        where = ["--url", issuer.url] if url else []
+        args = build_parser().parse_args(["get", *(["--mcp"] if mcp else []), *where, *words])
+        code = get_command(args, private_url=issuer.url, operator_token=never)
+        said = capsys.readouterr()
+        assert not any(word in said.out + said.err for word in ("access-", "refresh-", OPERATOR))
+        return code, said.out, said.err
+
+    return run
+
+
+@pytest.mark.parametrize(("words", "asked"), [
+    (["widgets", "--filter", "room=r"], "GET /v1/files/widgets?room=r"),
+    (["widgets", "w-1"], "GET /v1/files/widgets/w-1"),
+    (["widgets", "--filter", "words=x"], "POST /v1/files/queries")])
+def test_a_hook_reads_once_with_the_kept_grant(
+    issuer: Issuer, get: Get, words: list[str], asked: str,
+) -> None:
+    assert _login(issuer, instance="home")[0] == 0
+    _command_line_sign_in(issuer)
+    issuer.live.add("access-1")
+    for where in ({}, {"url": False}):
+        issuer.asked.clear()
+        issuer.bearers.clear()
+        code, out, err = get(*words, "--json", *(["--instance", "home"] if where else []), **where)
+        assert (code, json.loads(out)) == (0, {"outcome": "ok"}), err
+        assert issuer.asked[-1] == asked and set(issuer.bearers) == {"access-1"}
+        assert "with this device's MCP sign-in" in err
+
+
+def test_a_hook_names_its_unit_in_one_word(issuer: Issuer, get: Get) -> None:
+    parameters = issuer.document["paths"]["/v1/files/widgets"]["get"]["parameters"]
+    parameters.append({"name": "unit", "in": "query", "schema": {"type": "string"}})
+    assert _login(issuer)[0] == 0
+    assert get("widgets", "--unit", "unit-work")[0] == 0
+    assert issuer.asked[-1] == "GET /v1/files/widgets?unit=unit-work"
+    assert get("widgets", "--unit", "a", "--filter", "unit=b")[0] == 2
+
+
+def test_a_hooks_read_never_falls_back_to_another_credential(
+    issuer: Issuer, get: Get, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _command_line_sign_in(issuer)
+    monkeypatch.setenv("NORA_OPERATOR_TOKEN", OPERATOR)
+    issuer.live.add(OPERATOR)
+    code, out, err = get("widgets")
+    assert (code, out) == (4, "") and "nora mcp login" in err
+    assert get("widgets", "--instance", "home", url=False)[0] == 2
+    assert get("widgets", url=False)[0] == 2  # neither the private door nor the default sign-in
+    assert get("widgets", "--token-env", "NORA_OPERATOR_TOKEN")[0] == 2
+    monkeypatch.setenv("NORA_MCP_TOKEN", OPERATOR)
+    assert get("widgets")[0] == 2
+    assert issuer.asked == []
+
+
+@pytest.mark.parametrize("callers", [["person"], ["operator"]])
+def test_a_token_that_is_no_mcp_grant_reads_nothing_for_a_hook(
+    issuer: Issuer, get: Get, monkeypatch: pytest.MonkeyPatch, callers: list[str],
+) -> None:
+    issuer.live, issuer.document = {"access-person"}, _opening_more()
+    for route in issuer.document["paths"]["/v1/management/people"].values():
+        route["x-nora-callers"] = callers
+    monkeypatch.setenv("GRANT", "access-person")
+    code, out, err = get("widgets", "--token-env", "GRANT")
+    assert (code, out) == (5, "") and "no MCP grant" in err
+    assert issuer.asked == ["GET /v1/contract"]
+
+
+def test_a_person_sign_in_kept_in_the_grants_place_reads_nothing_for_a_hook(
+    issuer: Issuer, get: Get,
+) -> None:
+    assert _login(issuer)[0] == 0
+    issuer.document = _opening_more()
+    issuer.asked.clear()
+    assert get("widgets")[0] == 5 and set(issuer.asked) == {"GET /v1/contract"}
+
+
+def test_a_hook_is_told_what_to_do_about_a_grant_that_ended(
+    issuer: Issuer, get: Get, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _login(issuer)[0] == 0
+    issuer.live, issuer.refresh = set(), ""
+    code, _, err = get("widgets")
+    assert code == 4 and "nora mcp login" in err and "run 'nora login" not in err
+    monkeypatch.setenv("NORA_MCP_TOKEN", "ended")
+    code, _, err = get("widgets")
+    assert code == 4 and "credential was refused" in err and "operator" not in err
+
+
+def test_the_name_of_a_grants_variable_is_taken_with_mcp_alone(issuer: Issuer, get: Get) -> None:
+    _command_line_sign_in(issuer)
+    code, _, err = get("widgets", "--token-env", "hidden-word", mcp=False)
+    assert code == 2 and "pass --mcp too" in err and "hidden-word" not in err
+    assert issuer.asked == []
+    assert get("widgets", mcp=False)[0] == 0  # the same command without it is the person's own
+
+
+def test_a_focused_server_and_a_hooks_read_stay_with_the_mcp_grant(
+    issuer: Issuer, get: Get, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rooms = {**MARKS, "x-nora-contract": "graph", "x-nora-name": "reader_rooms"}
+    parameters = [{"name": name, "in": "query", "schema": {"type": "string"}}
+                  for name in ("unit", "room")]
+    issuer.document["paths"] |= {
+        "/v1/graph/rooms": {"get": {**rooms, "x-nora-kind": "list"}},
+        "/v1/graph/threads": {"get": {**rooms, "x-nora-kind": "list", "x-nora-name": "threads",
+                                      "parameters": parameters}}}
+    _command_line_sign_in(issuer)
+    monkeypatch.setenv("NORA_OPERATOR_TOKEN", OPERATOR)
+    focus = {"contracts": ["graph"], "unit": "unit-work"}
+    assert (get("threads")[0], _serve(issuer, **focus)[0], issuer.asked) == (4, 4, [])
+
+    COMMAND_LINE_SIGN_INS.file_for(issuer.url).unlink()
+    assert _login(issuer)[0] == 0
+    _, [listed], _ = _serve(issuer, _request("tools/list"), **focus)
+    [threads] = listed["result"]["tools"]
+    assert (threads["name"], set(threads["inputSchema"]["properties"])) == (
+        "list_threads", {"room"})
+    _, called, _ = _serve(issuer, _request("tools/call", {"name": "list_threads"}), **focus)
+    assert _outcome(called) == (False, "ok")
+    assert get("threads", "--unit", "unit-work")[0] == 0
+    assert [one for one in issuer.asked if "threads" in one] == [
+        "GET /v1/graph/threads?unit=unit-work"] * 2

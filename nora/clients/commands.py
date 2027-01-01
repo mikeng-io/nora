@@ -13,17 +13,20 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, TextIO
 
-from .contract import Contract, Schema
+from .contract import MCP_CALLER, Contract, Schema
 from .engine import (
     DEFAULT_WAIT_SECONDS,
     INVALID_ADDRESS,
     Answer,
     CallError,
     Engine,
+    TokenSource,
     new_operation_id,
 )
 from .exits import EXIT_NOT_SIGNED_IN, operation_exit, read_exit
 from .login import kept_sign_ins, signed_in_token
+from .mcp_login import TOKEN_ENV, chosen_grant
+from .mcp_tools import granted_contract
 from .output import format_fields, format_table, printable
 from .strict_json import parse_json
 from .transport import DEFAULT_TIMEOUT_SECONDS, validated_origin
@@ -51,12 +54,16 @@ class Door:
     """The address a command calls and the credential it calls with."""
 
     base_url: str
-    token: str
+    token: str | TokenSource
     signed_in: bool
+    #: Where the MCP grant it calls with is from; None for any other credential.
+    grant: str | None = None
 
     @property
     def notice(self) -> str:
         """Which door is called and as whom, for the person who runs the command."""
+        if self.grant is not None:
+            return f"calling the public door at {self.base_url} with {self.grant}\n"
         if self.signed_in:
             return f"calling the public door at {self.base_url} with this device's sign-in\n"
         return f"calling the private door at {self.base_url} with the operator credential\n"
@@ -134,9 +141,12 @@ def _tell(err: TextIO, outcome: str, why: str) -> None:
 def _opened(door: Door, err: TextIO, timeout_seconds: float) -> Engine:
     if not door.token:
         raise CallError("not_signed_in", _NO_CREDENTIAL)
+    caller = "person" if door.signed_in else "operator"
     engine = Engine(base_url=door.base_url, token=door.token, timeout_seconds=timeout_seconds,
-                    caller="person" if door.signed_in else "operator")
+                    caller=caller if door.grant is None else MCP_CALLER)
     err.write(door.notice)
+    if door.grant is not None:
+        granted_contract(engine)  # or what a person alone may read would reach an outside model
     return engine
 
 
@@ -144,7 +154,8 @@ def _failed(door: Door, exc: CallError, *, as_json: bool, out: TextIO, err: Text
     """Tell a call that ended without an answer of the contract, and what to do about it."""
     if as_json and exc.body is not None:
         out.write(json.dumps(exc.body, indent=2) + "\n")
-    why = door.refused if exc.outcome == "not_signed_in" and door.token else exc.why
+    refused = exc.outcome == "not_signed_in" and door.token and door.grant is None
+    why = door.refused if refused else exc.why
     if exc.outcome == "fresh_proof_required":
         why += "; do it in Nora's web app, where you can show it"
         if isinstance(exc.body, dict) and exc.body.get("reason") == "set_up_at_host":
@@ -185,16 +196,18 @@ def _filters(engine: Engine, collection: str, given: Sequence[str]) -> dict[str,
 
 
 def run_get(
-    *, base_url: str, token: str, collection: str, item_id: str | None = None,
+    *, base_url: str, token: str | TokenSource, collection: str, item_id: str | None = None,
     filters: Sequence[str] = (), as_json: bool = False,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     stdout: TextIO | None = None, stderr: TextIO | None = None, signed_in: bool = False,
+    grant: str | None = None,
 ) -> int:
     """Read `collection`, or one item of it, and print the answer. `signed_in` says the token is
-    this device's sign-in rather than the operator credential."""
+    this device's sign-in rather than the operator credential. `grant` says where an MCP grant is
+    from: the token is then read with only once Nora has shown that it is one."""
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
-    door = Door(base_url, token, signed_in)
+    door = Door(base_url, token, signed_in, grant)
     try:
         engine = _opened(door, err, timeout_seconds)
         answer = engine.read(collection, item_id, _filters(engine, collection, filters))
@@ -372,9 +385,22 @@ def _with_door(
 def get_command(
     args: argparse.Namespace, *, private_url: str, operator_token: Callable[[], str],
 ) -> int:
-    """`nora get`, from its parsed arguments."""
-    return _with_door(args, run_get, private_url=private_url, operator_token=operator_token,
-                      collection=args.collection, item_id=args.item_id, filters=args.filters)
+    """`nora get`, from its parsed arguments. With `--mcp` it knows no other credential than an MCP
+    grant, and never looks for one."""
+    filters = [*args.filters, *([] if args.unit is None else [f"unit={args.unit}"])]
+    asked = {"collection": args.collection, "item_id": args.item_id, "filters": filters}
+    if not args.mcp and args.token_env is None:
+        return _with_door(args, run_get, private_url=private_url, operator_token=operator_token,
+                          **asked)
+    try:
+        if not args.mcp:
+            raise CallError("wrong_use", "--token-env names an MCP grant's token; pass --mcp too")
+        found = chosen_grant(url=args.url, instance=args.instance, token_env=args.token_env)
+    except CallError as exc:
+        _tell(sys.stderr, exc.outcome, exc.why)
+        return read_exit(exc.outcome)
+    return run_get(base_url=found.url, token=found.token, grant=found.held, as_json=args.as_json,
+                   **asked)
 
 
 def do_command(
@@ -401,6 +427,15 @@ def add_call_subcommands(
     get_cmd.add_argument(
         "--filter", action="append", default=[], dest="filters", metavar="NAME=VALUE",
         help="a filter of the collection, `cursor` and `limit` among them; may be repeated")
+    get_cmd.add_argument("--unit", default=None, help="short for --filter unit=UNIT")
+    get_cmd.add_argument(
+        "--mcp", action="store_true",
+        help="read with the MCP grant of `nora mcp login` and nothing else, as a script or hook "
+             "must whose output an outside model reads; --url or --instance names the Nora")
+    get_cmd.add_argument(
+        "--token-env", default=None, metavar="NAME",
+        help="with --mcp, the environment variable that holds the grant's token (default "
+             f"{TOKEN_ENV}, and without it the kept MCP sign-in)")
     do_cmd = subparsers.add_parser(
         "do", parents=[parent], epilog=_EXIT_CODES,
         help="change something through Nora's API, and wait for the outcome")
@@ -423,7 +458,7 @@ def add_call_subcommands(
                              help="print the API's own answer as JSON")
         where = command.add_mutually_exclusive_group()
         where.add_argument("--instance", default=None,
-                           help="the sign-in to use, by the name `nora login` kept it under")
+                           help="the sign-in to use, by the name its login kept it under")
         where.add_argument("--url", default=None, help="Nora API base address "
                            f"(default {private_url}, the private door, else the default sign-in)")
         command.set_defaults(func=run)

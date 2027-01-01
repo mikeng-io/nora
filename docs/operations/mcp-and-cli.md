@@ -116,6 +116,31 @@ Nothing secret stands in the client's configuration.
   yourself](../design/api/clients.md#mcp).
 - **What it does is in the audit log** as yours, with the grant it came through.
 
+### Only the part it needs
+
+A model chooses better among few tools, so start the server for what it is there for:
+
+```bash
+nora mcp --url https://nora.example --contract graph --unit <unit>
+```
+
+- **`--contract`** offers the tools of that contract alone; repeat it for more. A name the grant opens nothing of is refused.
+- **`--unit`** asks every tool that takes a unit about that one, and the model is not asked for it. The list of rooms goes
+  away, unless a tool still needs a room; then it tells that unit's.
+- **It is a focus and no lock.** The grant still reaches all it was given. To allow less, give a smaller grant.
+
+### One read for a hook
+
+What a hook prints into an outside model, such as a coding agent's at the start of a session, leaves Nora like any other
+answer. So let it read with the grant:
+
+```bash
+nora get --mcp --url https://nora.example threads --unit <unit> --json
+```
+
+It uses the grant of `nora mcp login`, or the token in `NORA_MCP_TOKEN` or the variable that `--token-env` names. Your own
+sign-in and the operator credential are never used in its place: without a grant it reads nothing and exits with 4.
+
 ### Where no browser can open
 
 `nora mcp login --no-browser` only writes the address, but the answer has to come back to the same computer. Elsewhere, put a
@@ -130,7 +155,8 @@ web app, under You.
 
 | it says | do |
 |---|---|
-| `not signed in` | `nora login` for `get` and `do`, `nora mcp login` for `nora mcp`; neither counts for the other |
+| `not signed in` | `nora login` for `get` and `do`, `nora mcp login` for `nora mcp` and `nora get --mcp`; neither counts for the other |
+| `the grant opens nothing of contract …` | name one of those it lists after `--contract`, or give a grant that opens it |
 | a sign-in was ended or refused | log out and in again with the same command |
 | `cannot find how to sign in` | see that the address is the web app's own, over https or on this computer |
 | the client shows no tools | run the same `nora mcp --url …` in a terminal: it says at once whether it has a sign-in, and Ctrl-C ends it |
