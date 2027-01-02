@@ -14,6 +14,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, visible_to_r
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.wire import claim_support, memory_intake
+from tests.builders import HONG_KONG
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.infra.test_disputes import _claim
 from tests.infra.test_item_registration import _AT, engine  # noqa: F401
@@ -39,7 +40,8 @@ async def _evidence(engine, items):
 
 
 async def _tally(engine, unit):
-    count = await claim_support(engine).rebuild(unit=unit, claim_id="generated-claim", at=_AT)
+    count = await claim_support(engine,
+        zone=HONG_KONG).rebuild(unit=unit, claim_id="generated-claim", at=_AT)
     async with engine.connect() as conn:
         row = (await conn.execute(sa.select(CLAIM_SUPPORT).where(
             CLAIM_SUPPORT.c.unit == unit, visible_to_reads(CLAIM_SUPPORT),
@@ -63,7 +65,7 @@ async def test_rebuild_drops_cited_items_that_stop_being_visible(engine, method)
     else:
         async with engine.connect() as conn:
             target = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(condition))
-        await memory_intake(engine, record.registration).forget(
+        await memory_intake(engine, record.registration, zone=HONG_KONG).forget(
             unit=record.unit, author=record.people[0], targets=[target], at=_AT,
         )
     assert await _tally(engine, record.unit) == (1, _AT)
@@ -77,7 +79,7 @@ async def test_rebuild_selects_claim_metadata_without_claim_content(engine):
         statements.append(" ".join(statement.split()).lower())
 
     with _listen(engine, capture):
-        assert await claim_support(engine).rebuild(
+        assert await claim_support(engine, zone=HONG_KONG).rebuild(
             unit=record.unit, claim_id="generated-claim", at=_AT,
         ) == 1
     claim_selects = [

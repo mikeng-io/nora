@@ -173,7 +173,7 @@ def poller(
             blobs=blobs,
             media_objects=media_objects,
             event_today=memory_area.wire.EventsToday(
-                engine, cfg.cognition.timezone),
+                engine, ZoneInfo(cfg.cognition.timezone)),
         )
         recognised = recognition(cfg, engine, access, persons, blobs, metrics, admission)
         # Perception needs `[media] comprehension` (`comprehension` is None

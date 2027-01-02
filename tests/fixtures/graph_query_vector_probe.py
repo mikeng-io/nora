@@ -33,6 +33,7 @@ from nora.memory.adapters.query_engine_session import _INACTIVE
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalBounds
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import (
     _examined_rows,
     _executed_plan,
@@ -215,8 +216,8 @@ async def vector_growth(
     for after, multiplier in ((0, 1), (1, 10)):
         template = templates.get(multiplier)
         async with request_database(scenario.engine, template) as db:
-            store = wire.graph_query_engine(db, access, lineage)
-            retrieval = SqlRetrieval(db, access, lineage, RECALL_MODEL)
+            store = wire.graph_query_engine(db, access, lineage, zone=HONG_KONG)
+            retrieval = SqlRetrieval(db, access, lineage, RECALL_MODEL, zone=HONG_KONG)
             create_index = await _remove_vector_index(db)
             if template is None:
                 start = monotonic()

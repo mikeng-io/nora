@@ -42,6 +42,7 @@ from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
 from nora.testing import FakeBlobStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.fixtures.receipt import received_when_sent
 from tests.infra.test_item_registration import _FixedRevisions
@@ -145,7 +146,8 @@ async def test_transcript_erases_only_revoked_custody_markers(
         if write == "hide":
             await record_store.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
         else:
-            await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+            await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                                  zone=HONG_KONG).forget(
                 unit="friends", author="miles", targets=(target_graph,), at=cut,
             )
         if mode == "restored":
@@ -197,7 +199,8 @@ async def test_transcript_erases_only_revoked_custody_markers(
 
         if mode == "live" and write == "hide":
             # Lifting one source cannot clear a digest that a second source still revokes.
-            await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+            await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                                  zone=HONG_KONG).forget(
                 unit="friends", author="miles", targets=(target_graph,), at=cut,
             )
             async with engine.begin() as conn:

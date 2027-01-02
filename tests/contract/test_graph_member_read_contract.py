@@ -15,6 +15,7 @@ from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.policy import Conversation, Policy
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.builders import HONG_KONG
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_retrieval_scope import (
@@ -65,11 +66,12 @@ async def _member_backend(kind, scenario, viewer_access=_viewer, also=frozenset(
         policy = _policy(also)
         _, access = managed_member_access(scenario.persons, policy=policy)
         lineage = LineagePolicy.from_policy(policy, access=access)
-        return graph_query_engine(scenario.engine, access, lineage, viewer_access=viewer_access)
+        return graph_query_engine(scenario.engine, access, lineage, viewer_access=viewer_access,
+                                  zone=HONG_KONG)
     return FakeGraphQueryEngine(
         {("signal", ROOM): UNIT, ("signal", OTHER_ROOM): UNIT, ("portal", OTHER): UNIT},
         direct_rooms=frozenset({("portal", OTHER)}), viewer_access=viewer_access,
-        holders={("portal", OTHER): OTHER}, also_ids={("signal", ROOM): also},
+        holders={("portal", OTHER): OTHER}, also_ids={("signal", ROOM): also}, zone=HONG_KONG,
     )
 
 

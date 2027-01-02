@@ -2,6 +2,7 @@ from collections import Counter
 from itertools import accumulate, pairwise
 
 from nora.memory.domain.exchanges import exchanges
+from tests.builders import HONG_KONG
 
 
 def test_exchange_boundaries_on_a_measured_fixture():
@@ -23,19 +24,21 @@ def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
     identity = "a" * 64
     with act_event("fixture", ActAuthority("fixture"), shown=frozenset({identity})):
         operation = {"about": ["a"], "citations": ["a"]}
-        assert resolve_operation_handles(operation) == operation
+        assert resolve_operation_handles(operation, zone=HONG_KONG) == operation
         assert graph_handles({identity}) == {identity: "a"}
-        resolved = resolve_operation_handles(operation)
+        resolved = resolve_operation_handles(operation, zone=HONG_KONG)
         assert resolved == {"about": [identity], "citations": [identity]}
         linked = {"about": [{"target": "[a]"}], "rests_on": ["[a]"]}
-        assert resolve_operation_handles(linked) == {
+        assert resolve_operation_handles(linked, zone=HONG_KONG) == {
             "about": [{"target": identity}], "rests_on": [identity],
         }
-        assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}
-        assert resolve_operation_handles({"citations": ["[aa]", "[[a]]", "[a", "m21"]}) == {
+        assert resolve_operation_handles({"about": ["aa"]}, zone=HONG_KONG) == {"about": ["aa"]}
+        assert resolve_operation_handles({"citations": ["[aa]", "[[a]]", "[a", "m21"]},
+                                         zone=HONG_KONG) == {
             "citations": ["aa", "[a]", "[a", "m21"],
         }
-        assert resolve_operation_handles({"op": "close", "closing_evidence": "a"}) == {
+        assert resolve_operation_handles({"op": "close", "closing_evidence": "a"},
+                                         zone=HONG_KONG) == {
             "op": "close", "closing_evidence": identity,
         }
 
@@ -55,10 +58,12 @@ def test_a_trigger_resolves_the_place_or_watched_entity_it_was_shown():
         handle = graph_handles({home})[home]
         assert resolve_operation_handles(trigger(
             "person", "presence", {"field": "place", "op": "equals", "value": f"[{handle}]"},
-        )) == trigger("person", "presence", {"field": "place", "op": "equals", "value": home})
-        assert resolve_operation_handles(trigger(handle, "watch")) == trigger(home, "watch")
+        ), HONG_KONG) == trigger(
+            "person", "presence", {"field": "place", "op": "equals", "value": home})
+        assert resolve_operation_handles(trigger(handle, "watch"), HONG_KONG) == trigger(
+            home, "watch")
         network = trigger(handle, "social", {"field": "network", "op": "equals", "value": handle})
-        assert resolve_operation_handles(network) == network
+        assert resolve_operation_handles(network, zone=HONG_KONG) == network
 
 
 def test_a_graph_handle_is_never_digits_only():

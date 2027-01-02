@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal, TypeVar
+from zoneinfo import ZoneInfo
 
 from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed_ports import BindingStore
@@ -255,6 +256,8 @@ class _Draft:
     counts: Mapping[str, int | None]
     sent: Sent
     now: datetime
+    #: Where the days of the read begin and end.
+    zone: ZoneInfo
     key: ThreadKey
     names: tuple[str, ...]
     event: Event | None
@@ -271,7 +274,8 @@ class _Draft:
     @property
     def over(self) -> bool:
         """Whether it is a matter that no longer goes on, by what the viewer may see alone."""
-        return is_situation(self.anchor) and is_past(self.anchor, self.kids, self.now, *self.parts)
+        return is_situation(self.anchor) and is_past(
+            self.anchor, self.kids, self.now, self.zone, *self.parts)
 
     def event_key(self) -> EventKey:
         """Its place among the threads whose event has a time."""
@@ -332,7 +336,8 @@ class ThreadReads:
                 raise NotVisible
             held = walk.take(await read.anchor_candidates(key, with_event=coming))
             candidates = tuple(row for row in held if is_open(row) and (
-                not coming or lies_in(row, held_event(row, walk), walk, since, until)))
+                not coming or lies_in(
+                    row, held_event(row, walk, read.zone), walk, since, until)))
             now = self._guard.read_clock()
             if coming:  # A matter is told by its own name, though only a part says the day.
                 candidates, shape = await with_matters(read, walk, candidates, now, key)
@@ -442,7 +447,8 @@ class ThreadReads:
             since=event.since, until=event.until, day=event.day, part_of_day=event.part_of_day,
             places=shown_places(event.places, places, self._guard.safe_text),
             created_by=people.get(event.created_by) if event.created_by else None, due=event.due,
-            overdue=event.due and is_open(draft.anchor) and overdue(event.day, draft.now),
+            overdue=event.due and is_open(draft.anchor) and overdue(
+                event.day, draft.now, draft.zone),
         )
 
     def _render(
@@ -455,7 +461,7 @@ class ThreadReads:
         text = self._text(anchor)
         names = claim_names(anchor, text, self._guard.safe_text)
         since, until = span(anchor)
-        earlier = earlier_parts(draft.parts, now)
+        earlier = earlier_parts(draft.parts, now, draft.zone)
         return ShownThread(
             id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
             room=self._guard.room(anchor.origin_room, draft.rooms, self._room_label,
@@ -490,7 +496,8 @@ class ThreadReads:
             event=self._event(draft, people, places), owed=shown_owed(anchor, people),
             title=names.title, summary=names.summary,
             since=since, until=until,
-            whose="people" if anchor.kind == "claim" or held_event(anchor, Walk()) else "nora",
+            whose="people" if anchor.kind == "claim" or held_event(
+                anchor, Walk(), draft.zone) else "nora",
             sort=stated_sort((anchor.image or {}).get("sort")) if text else None,
             pictures=draft.pictures,
             parts=tuple(self._part(row, draft.unit, people, row.graph_id in earlier)
@@ -613,7 +620,7 @@ async def _assemble(
             changed = end
         address = thread_address(read.scope.unit, key)
         event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), parts[key],
-                         walk, now)
+                         walk, now, read.zone)
         named = (anchor, *parts[key], *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*evidence[key], *own_closers.values())
@@ -621,9 +628,10 @@ async def _assemble(
             unit=read.scope.unit, anchor=anchor, kids=tuple(kids[key]), parts=parts[key],
             alone=alone.intersection(k.graph_id for k in kids[key]),
             rests=evidence.get(key, ()), closers=own_closers, deeds=own_deeds, counts=counts,
-            sent=sent, now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
-                                   waits_on((anchor, *kids[key]), read.scope.viewer_ids),
-                                   changed, address),
+            sent=sent, now=now, zone=read.zone,
+            key=ThreadKey(owed_at((anchor, *kids[key]), now),
+                          waits_on((anchor, *kids[key]), read.scope.viewer_ids),
+                          changed, address),
             names=(*(person for row in named for person in row_identities(row)),
                    *named_people(anchor),
                    *((event.created_by,) if event and event.created_by else ()),
@@ -664,7 +672,7 @@ async def _parts(
     """The matters that hang under each anchor, the newest first."""
     ids = tuple(dict.fromkeys(key for keys in hung.values() for key in keys))
     rows = {row.graph_id: row for row in walk.take(await read.open_rows(ids))
-            if is_part(row, now)} if ids else {}
+            if is_part(row, now, read.zone)} if ids else {}
     newest = sorted(rows.values(), key=lambda row: (said_at(row) or now, row.graph_id),
                     reverse=True)
     return {anchor: tuple(row for row in newest if row.graph_id in keys and row.graph_id != anchor)

@@ -46,6 +46,7 @@ from nora.subject import window_hide
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.trial_foreign_keys import require_no_orphans
 from nora.subject.window_mark import mark_unit_window
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import (
     _AT,
     _AUTHOR,
@@ -149,7 +150,7 @@ async def _assert_graph_and_artifacts_clean(
         policy = Policy(conversations=(room,))
         access = IdentityAccess(file_persons=persons, file_policy=policy)
         lineage = LineagePolicy.from_policy(policy, access=access)
-        qe = SqlGraphQueryEngine(engine, access, lineage)
+        qe = SqlGraphQueryEngine(engine, access, lineage, zone=HONG_KONG)
         read_room = ReadingRoom("signal", _ROOM, LiveRoom(frozenset({_PERSON})))
         budget = GraphReadBudget(16, 16, 32, 16, 12)
         async with qe.open_audience(

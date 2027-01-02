@@ -38,6 +38,7 @@ from nora.memory import MemberPosts, wire
 from nora.people import ViewerScopes
 from nora.testing.faces import FakeFaceFinder
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import ScopeViews, managed_member_access
 from tests.infra.recognition_world import FAMILY, FRIENDS, MEMBERS, World
 from tests.unit.face_fixtures import axis
@@ -141,7 +142,7 @@ class GalleryWorld:
         lineage = LineagePolicy.from_policy(  # Private chats with Nora are held in this unit.
             replace(self.world.policy, _primary=FRIENDS), access=self.access)
         self.graph = wire.graph_query_engine(
-            self.engine, self.access, lineage, viewer_access=self.ask)
+            self.engine, self.access, lineage, viewer_access=self.ask, zone=HONG_KONG)
         self.gallery = gallery = media_wire.gallery(
             self.engine, blobs=self.blobs, social_off=self.access.social_off_ids,
             screen=lambda text: "refused" if "unsayable" in text else None,
@@ -149,7 +150,7 @@ class GalleryWorld:
             references=_References(self) if self.recognition else None,
             told=wire.told_sightings(
                 self.engine, self.engine.get_execution_options()["item_registration"],
-                self.world.policy, self.access),
+                self.world.policy, self.access, zone=HONG_KONG),
             writes=self.writes, rooms=self.rooms, faces=self.faces,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.naming,

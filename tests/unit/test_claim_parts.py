@@ -11,6 +11,7 @@ from nora.memory.domain.admission_proposals import CreateClaim, Revise
 from nora.memory.domain.attributes import ATTRIBUTES, CORE, OTHER
 from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_leftovers import CONTEXT
 
 WAKE = replace(CONTEXT, occasion="wake", writer="reflection")
@@ -20,7 +21,7 @@ NOTE = "Generated note, long and careful."
 def _parsed(**fields):
     raw = {"op": "create_claim", "part": "fact", "content": NOTE, "citations": ["seen"],
            "reasoning": "told", "confidence": "high", **fields}
-    return parse_graph_operation(raw, WAKE, WAKE_OPERATIONS, {})
+    return parse_graph_operation(raw, WAKE, WAKE_OPERATIONS, {}, zone=HONG_KONG)
 
 
 @pytest.mark.parametrize("fields,kept", [

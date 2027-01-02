@@ -8,7 +8,7 @@ from nora.agent.toolkit.results import _record, _record_room
 from nora.agent.toolkit.rooms import _asked_about, _miss, note_this_room
 from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry
-from nora.domain.time_text import read_time
+from nora.domain.time_text import HER_ZONE, read_time
 from nora.memory import note_beside, note_sources
 
 from .membership import _make_member_update as _make_member_update
@@ -161,10 +161,10 @@ def _activity_tools(deps):
                             "Voice membership does not establish availability." + more,
                 })
             if at is not None and interval is None:
-                start = end = read_time(at)
+                start = end = read_time(at, HER_ZONE)
             elif at is None and interval is not None and len(interval) == 2:
-                start = read_time(interval[0])
-                end = read_time(interval[1], end_of_day=True, now=now)
+                start = read_time(interval[0], HER_ZONE)
+                end = read_time(interval[1], HER_ZONE, end_of_day=True, now=now)
             else:
                 return finish(unavailable)
             if start is None or end is None or not start <= end <= now:

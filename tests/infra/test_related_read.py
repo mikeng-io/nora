@@ -3,6 +3,7 @@
 from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.graph_row_render import render_related_rows
 from nora.memory.domain.presentations import EntityAnchor, profile, related
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import AT, BOUNDS, READ, ROOM, UNIT, references, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention
@@ -45,7 +46,7 @@ async def test_related_renders_two_hop_item_with_distance_two(scenario) -> None:
     assert (row.graph_id, row.distance) == ("two-hops", 2)
     line = render_related_rows(
         rows, now=AT, reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
-        dm_rooms=frozenset(),
+        dm_rooms=frozenset(), zone=HONG_KONG,
     )
     assert line.startswith("[two-hops] ")
     assert "distance=" not in line

@@ -50,6 +50,7 @@ from nora.memory.domain.registration import AGGREGATE_FAMILIES, BACKFILL_ITEM_SO
 from nora.memory.wire import memory_intake, thread_stops
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.contract.test_computer_event_store_contract import _event
 from tests.infra.test_cognitive_graph_schema import PLANES
 
@@ -294,7 +295,7 @@ class _Writer:
                     conn, self.registration, (event,), observed_ms=_MS, gap_ms=1, stimulate=True,
                 )
         elif table in {"forget_request", "dispute"}:
-            intake = memory_intake(self.engine, self.registration)
+            intake = memory_intake(self.engine, self.registration, zone=HONG_KONG)
             if table == "forget_request":
                 await intake.forget(unit=_UNIT, author=_PERSON, targets=["generated-item"], at=_AT)
             else:

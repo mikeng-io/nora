@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -47,13 +48,15 @@ from nora.memory.domain.skill_admission import (
 class SqlAdmissionStore:
     def __init__(
         self, rows: SqlAdmissionRows, graph: SqlCognitiveGraph, engine: AsyncEngine,
-        *, lesson_checker: LessonChecker | None = None, support: SqlClaimSupport | None = None,
-        consent: SightingConsent | None = None,
+        *, zone: ZoneInfo, lesson_checker: LessonChecker | None = None,
+        consent: SightingConsent | None = None, support: SqlClaimSupport | None = None,
     ) -> None:
         self._rows = rows
         self._engine = engine
+        self._zone = zone
         self.writes = SqlGraphWriteEngine(
-            engine, graph, lesson_checker=lesson_checker, support=support, consent=consent)
+            engine, graph, zone=zone, lesson_checker=lesson_checker, consent=consent,
+            support=support)
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
@@ -84,7 +87,7 @@ class SqlAdmissionStore:
     ) -> Mapping[str, RowFacts]:
         try:
             async with self._engine.connect() as conn:
-                ids = await matters_like(conn, unit, at, matter)
+                ids = await matters_like(conn, unit, at, matter, self._zone)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         rows = await self.read(unit, frozenset(ids))

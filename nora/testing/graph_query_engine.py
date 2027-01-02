@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from math import sqrt
 from typing import Any, TypeVar
+from zoneinfo import ZoneInfo
 
 from nora.domain.clearance import for_oneself
 from nora.domain.lineage import RenderRoom, RoomFacts, room_key
@@ -53,12 +54,13 @@ class FakeGraphVersion:
 
 class FakeGraphQueryEngine:
     def __init__(
-        self, rooms: Mapping[tuple[str, str], str], *,
+        self, rooms: Mapping[tuple[str, str], str], *, zone: ZoneInfo,
         direct_rooms: frozenset[tuple[str, str]] = frozenset(),
         viewer_access: Callable[[str], Awaitable[Any]] | None = None,
         holders: Mapping[tuple[str, str], str] | None = None,
         also_ids: Mapping[tuple[str, str], frozenset[str]] | None = None,
     ) -> None:
+        self.zone = zone
         self._rooms = dict(rooms)
         # A room's further ids, by its first: a row may name it by any of them.
         self._also_ids = dict(also_ids or {})
@@ -167,7 +169,7 @@ class FakeGraphQueryEngine:
             if version.row.unit == unit and version.superseded_at is None
         )
         revoked = frozenset(key for owner, key in self.revocations if owner == unit)
-        read = FakeMemberRead(scope, snapshot, rows, revoked, budget)
+        read = FakeMemberRead(scope, snapshot, rows, revoked, budget, self.zone)
         try:
             yield read
         finally:

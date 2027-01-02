@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -12,7 +13,6 @@ from nora.domain.live import LiveSet
 from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
-from nora.domain.time_text import ZONE
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -157,16 +157,18 @@ def tell_acquaintances(engine: AsyncEngine, access: IdentityAccess) -> None:
 
 
 def learned_skills(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *, zone: ZoneInfo,
 ) -> SqlLearnedSkills:
-    return SqlLearnedSkills(graph_query_engine(engine, access, lineage))
+    return SqlLearnedSkills(graph_query_engine(engine, access, lineage, zone=zone))
 
 
 def graph_query_engine(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    *, viewer_access: MemberAccess | None = None, turns: ReadTurns | None = None,
+    *, zone: ZoneInfo, viewer_access: MemberAccess | None = None,
+    turns: ReadTurns | None = None,
 ) -> SqlGraphQueryEngine:
-    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access, turns=turns)
+    return SqlGraphQueryEngine(
+        engine, access, lineage, zone=zone, viewer_access=viewer_access, turns=turns)
 
 
 def asked_about(
@@ -207,12 +209,12 @@ def bridge_act_envelope(engine: AsyncEngine) -> ActEnvelope:
 
 def admission(
     engine: AsyncEngine, persons: Persons | None, policy: Policy, leak_guard: LeakGuard, *,
-    content_checks: bool, room_slots: RoomSlots,
+    content_checks: bool, room_slots: RoomSlots, zone: ZoneInfo,
+    counted_by: ZoneInfo | None = None,
     nora_accounts: Iterable[tuple[str, str]] = (),
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
     skill_rules: Callable[[], SkillRules] | None = None,
-    timezone: str = ZONE,
     metrics: Metrics | None = None,
     consent: SightingConsent | None = None,
     event_places: PlaceNames | None = None,
@@ -224,18 +226,18 @@ def admission(
     )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
-        lesson_checker=lesson_checker, support=claim_support(engine, timezone=timezone),
-        consent=consent,
+        zone=zone, lesson_checker=lesson_checker, consent=consent,
+        support=claim_support(engine, zone=counted_by or zone),
     )
     from nora.infra.sql.tension import SqlTensionStore
 
     review = LessonReview(lesson_checker, SqlTensionStore(engine)) if lesson_checker else None
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
-        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
-        metrics=metrics, events=IntentionEvents(
+        zone=zone, watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review,
+        skill_rules=skill_rules, metrics=metrics, events=IntentionEvents(
             identity, RoomPlaceNames(identity, event_places) if event_places else None,
-            timezone=timezone),
+            zone=counted_by or zone),
     )
 
 
@@ -247,12 +249,11 @@ def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSight
 
 def told_sightings(
     engine: AsyncEngine, registration: SqlItemRegistration, policy: Policy,
-    access: IdentityAccess, *, timezone: str = ZONE,
+    access: IdentityAccess, *, zone: ZoneInfo,
 ) -> SqlToldSightings:
     """What media asks when a person says that a picture shows them."""
     rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
-    writes = SqlGraphWriteEngine(
-        engine, SqlCognitiveGraph(engine), support=claim_support(engine, timezone=timezone))
+    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine), zone=zone)
     return SqlToldSightings(engine, rows, writes, registration.revisions)
 
 
@@ -303,22 +304,18 @@ def watch_poller(
 
 def memory_intake(
     engine: AsyncEngine, registration: SqlItemRegistration | None = None,
-    *, timezone: str = ZONE,
+    *, zone: ZoneInfo,
 ) -> SqlMemoryIntake:
     item_registration = registration or engine.get_execution_options()["item_registration"]
-    return SqlMemoryIntake(
-        engine, item_registration, SqlCognitiveGraph(engine),
-        support=claim_support(engine, timezone=timezone),
-    )
+    return SqlMemoryIntake(engine, item_registration, SqlCognitiveGraph(engine), zone=zone)
 
 
 def lesson_corrections(
-    engine: AsyncEngine, policy: Policy, access: IdentityAccess, *, timezone: str = ZONE,
+    engine: AsyncEngine, policy: Policy, access: IdentityAccess, *, zone: ZoneInfo,
 ) -> LessonCorrections:
     """The operator's corrections of what was learned in the units that are on."""
     rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
-    writes = SqlGraphWriteEngine(
-        engine, SqlCognitiveGraph(engine), support=claim_support(engine, timezone=timezone))
+    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine), zone=zone)
     return LessonCorrections(
         store=SqlOperationRecords(engine),
         retiring=SqlLessonRetiring(engine, rows, writes), units=policy.named_units)
@@ -328,24 +325,25 @@ def thread_stops(engine: AsyncEngine, registration: SqlItemRegistration) -> SqlT
     return SqlThreadStops(engine, registration, SqlCognitiveGraph(engine))
 
 
-def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSupport:
-    return SqlClaimSupport(engine, SqlCognitiveGraph(engine), timezone=timezone)
+def claim_support(engine: AsyncEngine, *, zone: ZoneInfo) -> SqlClaimSupport:
+    return SqlClaimSupport(engine, SqlCognitiveGraph(engine), zone=zone)
 
 def retrieval(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None, search_titles: bool = False,
+    *, zone: ZoneInfo, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> RetrievalService:
     """Build the shared scoped graph reader for a pass."""
     return RetrievalService(
-        SqlRetrieval(engine, access, lineage, embedding_model, search_titles=search_titles),
+        SqlRetrieval(engine, access, lineage, embedding_model, zone=zone,
+                     search_titles=search_titles),
         embedder, metrics=metrics,
     )
 
 
 def configured_graph_context(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
-    embed: bool, embedder_url: str, embedder_model: str,
+    zone: ZoneInfo, embed: bool, embedder_url: str, embedder_model: str,
     metrics: Metrics | None = None, search_titles: bool = False,
 ) -> tuple[PassAssembler, GraphReadTools]:
     """Share the configured query embedder between live prefetch and read tools."""
@@ -355,9 +353,9 @@ def configured_graph_context(
     ) if embed else None
     model = fingerprint(embedder_model) if embed else None
     return (
-        pass_assembler(engine, access, lineage, embedder, model, metrics=metrics,
+        pass_assembler(engine, access, lineage, embedder, model, zone=zone, metrics=metrics,
                        search_titles=search_titles),
-        graph_read_tools(engine, access, lineage, embedder, model, metrics=metrics,
+        graph_read_tools(engine, access, lineage, embedder, model, zone=zone, metrics=metrics,
                          search_titles=search_titles),
     )
 
@@ -365,34 +363,34 @@ def configured_graph_context(
 def graph_read_tools(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None, search_titles: bool = False,
+    *, zone: ZoneInfo, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> GraphReadTools:
     return GraphReadTools(
-        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
-                  search_titles=search_titles),
-        graph_query_engine(engine, access, lineage), access,
+        retrieval(engine, access, lineage, embedder, embedding_model, zone=zone,
+                  metrics=metrics, search_titles=search_titles),
+        graph_query_engine(engine, access, lineage, zone=zone), access,
     )
 
 
 def message_graph_ids(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *, zone: ZoneInfo,
 ) -> SqlMessageGraphIds:
-    return SqlMessageGraphIds(graph_query_engine(engine, access, lineage))
+    return SqlMessageGraphIds(graph_query_engine(engine, access, lineage, zone=zone))
 
 
 def pass_assembler(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None, search_titles: bool = False,
+    *, zone: ZoneInfo, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> PassAssembler:
     """Build the graph context assembler for cognition passes."""
     return PassAssembler(
-        SqlPassAnchors(engine, access, lineage),
-        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
-                  search_titles=search_titles),
-        metrics=metrics,
+        SqlPassAnchors(engine, access, lineage, zone=zone),
+        retrieval(engine, access, lineage, embedder, embedding_model, zone=zone,
+                  metrics=metrics, search_titles=search_titles),
+        zone=zone, metrics=metrics,
         questions=SqlWakeQuestions(
-            engine, access, lineage, embedding_model, titles=search_titles)
+            engine, access, lineage, embedding_model, zone=zone, titles=search_titles)
         if embedding_model else None,
     )
 
@@ -413,6 +411,6 @@ def wake_claims(
 
 
 def replay_receipts(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *, zone: ZoneInfo,
 ) -> SqlReplayReceipts:
-    return SqlReplayReceipts(engine, access, lineage)
+    return SqlReplayReceipts(engine, access, lineage, zone=zone)

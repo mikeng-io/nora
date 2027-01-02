@@ -15,6 +15,7 @@ from nora.infra.sql.schema import FACE_REFERENCE
 from nora.media.adapters.face_references import SqlFaceReferences
 from nora.memory import wire
 from nora.memory.adapters.sightings import SightingErasure
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world, names
 from tests.infra.test_gallery_corrections import (
     CY,
@@ -160,7 +161,7 @@ async def test_a_confirmation_taken_back_keeps_no_name_on_another_post_of_that_p
     await done(thats_me(world, alone["id"]))
     await name_again(world)  # From the face they confirmed, which this post shows too.
     [told] = await rows(world, CLAIM, CLAIM.c.reasoning == "told")
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author="cy", claim_id=told["id"], at=await world.world.clock())
     # The post keeps its name, on the picture beside the one they took back.
     [refused] = [held["id"] for held in await world.items() if names(held)]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import nora.location as location_area
 import nora.memory as memory_area
@@ -31,6 +32,7 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
+from nora.domain.time_text import HER_ZONE
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.social_choice_store import social_store
@@ -128,7 +130,8 @@ def _attach_digital_activity(
             ),
         ),
         lineage._access,
-        memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
+        memory_area.wire.graph_query_engine(
+            engine, lineage._access, lineage, zone=HER_ZONE),
         tuple(sources),
     )
 
@@ -228,7 +231,8 @@ def _memory_tool_deps(
         engagement_graph_retrieval=engagement_graph_retrieval,
         intention_admission=intention_admission,
         # `graph_dispute`'s writes: the engagement turn always reads the graph whose IDs it takes.
-        memory_intake=memory_area.wire.memory_intake(engine, timezone=cfg.cognition.timezone),
+        memory_intake=memory_area.wire.memory_intake(
+            engine, zone=ZoneInfo(cfg.cognition.timezone)),
         lineage=lineage,
         # Room profiles are read through the turn's graph scope.
         profile_reader=profile_reader,

@@ -8,6 +8,7 @@ import pytest
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.admission_proposals import Condition, Revise, RowFacts
 from nora.memory.domain.intention_operations import parse_intention_operation
+from tests.builders import HONG_KONG
 from tests.unit.test_cognitive_graph_admission import INTENTION, ITEM, NEW_INTENTION, PASS, _one
 
 _REVISED_AT = datetime(2026, 12, 1, tzinfo=UTC)
@@ -74,9 +75,11 @@ def test_the_tool_parser_asks_every_maintain_for_a_deadline_drop_when() -> None:
         "condition": {"form": "act_event", "value": {"own_delivery": True}},
         "delivery": "when_it_comes_up", "owner": "nora", "owed_to": "author",
     }
-    assert parse_intention_operation(raw, PASS) == Refusal("invalid_field", "drop_when")
+    assert parse_intention_operation(raw, PASS,
+                                     zone=HONG_KONG) == Refusal("invalid_field", "drop_when")
     deadline = {"form": "deadline", "value": {"at": "2027-01-01T00:00:00+00:00"}}
-    assert not isinstance(parse_intention_operation({**raw, "drop_when": deadline}, PASS), Refusal)
+    assert not isinstance(parse_intention_operation({**raw, "drop_when": deadline}, PASS,
+                                                    zone=HONG_KONG), Refusal)
 
 
 def test_every_maintain_intention_carries_a_deadline_drop_when() -> None:

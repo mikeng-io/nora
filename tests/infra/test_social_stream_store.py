@@ -28,6 +28,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.persons import Life360Membership
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import (
     _PERSON,
     _SECOND,
@@ -250,7 +251,8 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
         now = clock or await store.now()
         [row] = await read(graph_id, clock, **how)
         room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
-        return render_graph_row(row, now=now, reading_room=room, dm_rooms=frozenset())
+        return render_graph_row(row, now=now, reading_room=room, dm_rooms=frozenset(),
+                                zone=HONG_KONG)
 
     first = await rendered(record.graph_id, before)
     for fragment in ("story frame", "An evening out", "Generated alt text", "Old tag"):
@@ -363,7 +365,7 @@ async def test_a_reading_raises_only_the_copy_that_has_not_been_forgotten(stores
     assert await store.insert_item(post, person=_PERSON, origin="poll", seen_at=T0,
                                    media_ref="a1" * 32)
     copies = {r.unit: r.graph_id for r in await rows(engine, post.item_id)}
-    await wire.memory_intake(engine, registration).forget(
+    await wire.memory_intake(engine, registration, zone=HONG_KONG).forget(
         unit=_SECOND, author=_PERSON, targets=(copies[_SECOND],), at=T0,
     )
     await store.record_perception(network="instagram", item_id=post.item_id, person=_PERSON,

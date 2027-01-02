@@ -38,6 +38,7 @@ from nora.media.domain.attachments import FileKey
 from nora.memory import wire
 from nora.memory.domain.holding_notices import HoldingsView
 from nora.memory.domain.member_scope import MemberScope
+from tests.builders import HONG_KONG
 from tests.infra.attachments_world import (
     ADA_DIRECT,
     DISCORD,
@@ -271,7 +272,7 @@ async def _hidden(world: World, message: int) -> None:
 async def _forgotten(world: World, message: int) -> None:
     async with world.engine.connect() as conn:
         graph_id = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message))
-    await wire.memory_intake(world.engine, world.records._registration).forget(
+    await wire.memory_intake(world.engine, world.records._registration, zone=HONG_KONG).forget(
         unit="u1", author="p2", targets=(graph_id,), at=datetime.now(UTC))
 
 

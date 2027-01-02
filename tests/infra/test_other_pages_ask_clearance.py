@@ -34,6 +34,7 @@ from nora.memory.domain.holdings import Window
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import Circles
 from tests.infra.test_own_pages_ask_clearance import (
     ALL,
@@ -92,7 +93,8 @@ def _engine(world: World) -> Any:
 
     engine = graph_query_engine(
         world.scenario.engine, world.access,
-        LineagePolicy.from_policy(policy, access=world.access), viewer_access=viewer)
+        LineagePolicy.from_policy(policy, access=world.access), viewer_access=viewer,
+        zone=HONG_KONG)
     engine.viewer = viewer
     return engine
 

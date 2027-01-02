@@ -17,6 +17,7 @@ from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_ports import AdmissionResult, Stored
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_cognitive_graph_admission import PASS
 
 ROOM = SimpleNamespace(tools=frozenset({"generated-server"}))
@@ -51,7 +52,8 @@ def commit():
     admission = AsyncMock(side_effect=lambda proposals, *_: AdmissionResult(
         tuple(Stored(fields(proposal).id) for proposal in proposals), (), ()))
     return _make_graph_commit(SimpleNamespace(
-        intention_admission=SimpleNamespace(admit=admission), metrics=Metrics())), admission
+        intention_admission=SimpleNamespace(admit=admission, zone=HONG_KONG),
+        metrics=Metrics())), admission
 
 
 async def _committed(commit, operation: dict, *, spoken: bool) -> tuple[dict, AsyncMock]:

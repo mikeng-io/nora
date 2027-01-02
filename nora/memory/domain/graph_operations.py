@@ -5,9 +5,9 @@ from dataclasses import replace
 from datetime import date
 from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from nora.domain.acquaintances import SAME_PERSON
-from nora.domain.prompt import HKT
 from nora.domain.time_text import read_time
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
@@ -163,7 +163,7 @@ def operation_refs(
 
 def parse_graph_operation(
     raw: object, context: PassContext, allowed: Collection[GraphOperationName],
-    topics: Mapping[str, str], *, parts: Collection[str] = WAKE_PARTS,
+    topics: Mapping[str, str], *, zone: ZoneInfo, parts: Collection[str] = WAKE_PARTS,
 ) -> GraphProposal | Refusal:
     if not isinstance(raw, Mapping):
         return Refusal("invalid_field", "op")
@@ -230,7 +230,7 @@ def parse_graph_operation(
         body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
         raw, unnamed = read_revision(raw) if op == "revise" else (raw, frozenset())
-        said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
+        said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part, zone)
         # The reflection loop alone may say it: whoever only names what is held never links two.
         links_two = part == "fact" and (
             str(raw.get("attribute")).strip().lower() == SAME_PERSON)
@@ -246,8 +246,8 @@ def parse_graph_operation(
             attribute=SAME_PERSON if links_two else said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
             places=said.places, owed_by=said.owed_by, owed_to=said.owed_to,
-            due=_due(raw) if part == "situation" else None,
-            repeats=read_repeats(raw) if part == "fact" else None,
+            due=_due(raw, zone) if part == "situation" else None,
+            repeats=read_repeats(raw, zone) if part == "fact" else None,
             apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
@@ -255,16 +255,16 @@ def parse_graph_operation(
         return Refusal("invalid_field", str(exc))
 
 
-def _due(raw: Mapping[str, object]) -> date | None:
+def _due(raw: Mapping[str, object], zone: ZoneInfo) -> date | None:
     # The day alone, also of a deadline that was given with its hour. One that cannot be read goes
     # back to its writer: left out, it would take the held day away.
     if raw.get("due") in (None, ""):
         return None
-    at = read_time(raw["due"])
+    at = read_time(raw["due"], zone)
     # At either end of the calendar there is no day beside it to count to.
     if at is None or at.year in (date.min.year, date.max.year):
         raise InvalidFieldError("due")
-    return at.astimezone(HKT).date()
+    return at.astimezone(zone).date()
 
 
 def _skill_content(raw: object, body: str) -> dict[str, object]:

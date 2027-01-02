@@ -36,6 +36,7 @@ from nora.memory.domain.retrieval import (
 from nora.memory.wire import graph_query_engine, tell_acquaintances
 from nora.persons import Persons
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page, managed_member_access
 from tests.infra.test_graph_holdings import ago, claim, edge, intention
 from tests.infra.test_graph_holdings import scenario as scenario
@@ -129,7 +130,7 @@ def _engine(scenario: Any) -> Any:
     access = IdentityAccess.for_files(scenario.persons, policy)
     tell_acquaintances(scenario.engine, access)
     return graph_query_engine(
-        scenario.engine, access, LineagePolicy.from_policy(policy, access=access))
+        scenario.engine, access, LineagePolicy.from_policy(policy, access=access), zone=HONG_KONG)
 
 
 async def _told(scenario: Any, place: ReadingRoom, ids: set[str], words: str = "") -> set[str]:
@@ -260,7 +261,7 @@ async def test_a_search_that_could_not_look_says_so(world) -> None:
     engine = _engine(world)
     engine._access.access.acquaintance_links = _down
     service = RetrievalService(SqlRetrieval(
-        world.engine, engine._access.access, engine._access._lineage, None), None)
+        world.engine, engine._access.access, engine._access._lineage, None, zone=HONG_KONG), None)
     now = datetime.now(UTC)
     bounds = RetrievalBounds(1, 8, 20, ago(days=7), now)
     for asked in (RetrievalAnchors(query="divorced"), RetrievalAnchors(exact_terms=("divorced",)),
@@ -346,7 +347,8 @@ async def test_what_a_promise_rests_on_is_closed_like_what_a_note_cites(world) -
 
 async def test_a_pass_that_could_not_look_who_somebody_is_says_so_at_once(world) -> None:
     engine = _engine(world)
-    anchors = SqlPassAnchors(world.engine, engine._access.access, engine._access._lineage)
+    anchors = SqlPassAnchors(world.engine, engine._access.access, engine._access._lineage,
+                             zone=HONG_KONG)
     now = datetime.now(UTC)
     changed = GraphStimulus(
         UNIT, "new_item", "claim:plan", now, "claim", dependents=("claim:note",))

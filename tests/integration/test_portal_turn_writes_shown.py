@@ -20,7 +20,7 @@ from nora.memory import wire as memory_wire
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
 from nora.testing.documents import FakeDocumentReaders
-from tests.builders import override_config
+from tests.builders import HONG_KONG, override_config
 from tests.fakes import answering
 from tests.integration.portal_world import GROUP, Custody
 from tests.integration.test_portal_turn_writes import (
@@ -133,4 +133,4 @@ def _placing(web):
         web.world.engine, None, web.world.policy,
         LeakGuard(web.world.doctrine.get(applies_to="tag"), web.world.cfg.doctrine.canary),
         content_checks=False, access=web.access, room_slots=FakeRoomSlots({}),
-        event_places=location_wire.saved_place_names(web.world.engine))
+        event_places=location_wire.saved_place_names(web.world.engine), zone=HONG_KONG)

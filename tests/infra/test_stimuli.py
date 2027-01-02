@@ -34,6 +34,7 @@ from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
+from tests.builders import HONG_KONG
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_aggregate_registration import (
     _UNITS,
@@ -220,7 +221,7 @@ async def test_crossing_publication_rechecks_a_stay_after_forget(engine, forgott
             GRAPH_STIMULUS.c.graph_id == published.graph_id,
         ))
 
-    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine), zone=HONG_KONG).forget(
         unit=target["unit"], author=target["subject_id"], targets=(revoked["graph_id"],), at=_AT,
     )
     await producer.publish_crossings(build, stays)

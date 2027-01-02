@@ -12,6 +12,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.memory import wire
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_query_seed_window import _items
 from tests.infra.test_retrieval_scope import AT, READ, UNIT, claim_values, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -43,7 +44,7 @@ async def read_seed_budget_case(scenario, bounds=BOUNDS, anchors=ANCHORS):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     reader = wire.retrieval(
-        scenario.engine, access, lineage, FakeQueryEmbedder({QUERY: VECTOR}), MODEL,
+        scenario.engine, access, lineage, FakeQueryEmbedder({QUERY: VECTOR}), MODEL, zone=HONG_KONG,
     )
     return await reader.retrieve(READ, anchors, bounds, now=AT)
 

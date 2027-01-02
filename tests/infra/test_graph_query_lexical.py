@@ -11,6 +11,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.wire import graph_query_engine
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import (
     _lexical_read_parts,
     _request_work,
@@ -101,6 +102,7 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
     async with engine.open_audience(READ, frozenset(), GraphReadTime(AT), BUDGET) as read:
         result = await read.lexical(query)
@@ -120,6 +122,7 @@ async def test_lexical_unscoped_above_budget_is_unavailable(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
     for open_read in (engine.open_mechanical, engine.open_operator):
         async with open_read(UNIT, GraphReadTime(AT), BUDGET) as read:
@@ -133,6 +136,7 @@ async def test_lexical_system_time_is_unavailable_without_history_index(scenario
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
     past = GraphReadTime(AT, system_at=AT - timedelta(days=1))
     async with engine.open_audience(READ, frozenset(), past, BUDGET) as read:
@@ -159,6 +163,7 @@ async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenar
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
 
     async def search():

@@ -17,6 +17,7 @@ from nora.memory.adapters.wake_questions import MAX_ENTITIES, NOTES_OF_EACH, WIT
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.testing.query_embedder import DIMENSIONS
+from tests.builders import HONG_KONG
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (  # noqa: F401
@@ -137,7 +138,7 @@ async def test_people_rooms_the_unit_and_nora_take_no_place_of_a_thing(home):
 def _reading(home, time: GraphReadTime):
     access = IdentityAccess(file_persons=home.persons, file_policy=home.policy)
     engine = SqlGraphQueryEngine(
-        home.engine, access, LineagePolicy.from_policy(home.policy, access=access))
+        home.engine, access, LineagePolicy.from_policy(home.policy, access=access), zone=HONG_KONG)
     return engine.open_audience(
         WHOLE_UNIT.room, frozenset(), time, GraphReadBudget(9, 9, 99, 9, 5))
 

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -63,10 +64,10 @@ class SqlRetrieval:
         access: IdentityAccess,
         lineage: LineagePolicy,
         embedding_model: str | None,
-        *, search_titles: bool = False,
+        *, zone: ZoneInfo, search_titles: bool = False,
     ) -> None:
         self._titles = search_titles
-        self._engine = SqlGraphQueryEngine(engine, access, lineage)
+        self._engine = SqlGraphQueryEngine(engine, access, lineage, zone=zone)
         self._model = embedding_model
 
     @asynccontextmanager

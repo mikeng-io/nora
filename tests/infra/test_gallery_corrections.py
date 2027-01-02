@@ -23,6 +23,7 @@ from nora.infra.sql.schema import (
 )
 from nora.media.app.face_naming import FaceNaming
 from nora.memory import wire
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import (
     FRIENDS,
     PEOPLE,
@@ -106,12 +107,12 @@ async def _live(world: GalleryWorld) -> str:
 
 
 async def dispute(world: GalleryWorld, author: str) -> None:
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author=author, claim_id=await _live(world), at=await world.world.clock())
 
 
 async def forget(world: GalleryWorld, author: str) -> None:
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author=author, targets=(await _live(world),),
         at=await world.world.clock())
 
@@ -406,7 +407,7 @@ async def test_a_later_not_me_of_the_same_picture_elsewhere_stands_over_thats_me
     await world.post("again", "ada", picture)
     await name_again(world, "again")
     [found] = await rows(world, CLAIM, CLAIM.c.part == "sighting", CLAIM.c.reasoning == "abduced")
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author="cy", claim_id=found["id"], at=await world.world.clock())
     for item in await world.items():
         assert names(item) == [], "it is one picture, in whichever post"

@@ -44,6 +44,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_holdings_items import media, row
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, Scenario
@@ -66,7 +67,7 @@ async def _admit(scenario: Scenario, proposal: Any, *shown: str) -> None:
     service = wire.admission(
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary"),
-        room_slots=FakeRoomSlots({(UNIT, IN_ROOM): IN_ROOM}), content_checks=False,
+        room_slots=FakeRoomSlots({(UNIT, IN_ROOM): IN_ROOM}), content_checks=False, zone=HONG_KONG,
     )
     result = await service.admit((proposal,), PASS, (POINTER, *shown))
     assert [type(outcome) for outcome in result.outcomes] == [Stored], result.outcomes

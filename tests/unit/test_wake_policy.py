@@ -18,7 +18,7 @@ from nora.memory.domain.wake import (
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 POLICY = WakePolicy(
     quiet_seconds=60, cue_quiet_seconds=5, batch_max=3, max_age_seconds=120,
-    cooldown_seconds=10, max_concurrent_sessions=2, backoff_max_seconds=15,
+    cooldown_seconds=10, max_concurrent_sessions=2, backoff_max_seconds=15, zone=UTC,
 )
 
 

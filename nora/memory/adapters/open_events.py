@@ -68,17 +68,17 @@ async def open_events(
 
 
 class EventsToday:
-    """Whether anything planned for a person takes place on the day it is now in `timezone`."""
+    """Whether anything planned for a person takes place on the day it is now in `zone`."""
 
-    def __init__(self, engine: AsyncEngine, timezone: str) -> None:
+    def __init__(self, engine: AsyncEngine, zone: ZoneInfo) -> None:
         self._engine = engine
-        self._timezone = ZoneInfo(timezone)
+        self._zone = zone
 
     async def __call__(self, person: str, units: Sequence[str], now: datetime) -> bool:
         if not units:
             return False
-        day = now.astimezone(self._timezone).date()
-        since, until = (datetime.combine(at, time.min, self._timezone)
+        day = now.astimezone(self._zone).date()
+        since, until = (datetime.combine(at, time.min, self._zone)
                         for at in (day, day + timedelta(days=1)))
         async with self._engine.connect() as conn:
             events = await open_events(conn, units=units, person=person)

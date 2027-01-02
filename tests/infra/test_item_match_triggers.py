@@ -45,6 +45,7 @@ from nora.memory.domain.conditions import decode_condition_trigger
 from nora.memory.wire import condition_matcher
 from nora.persons import Life360Membership, PersonRef, Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_condition_matcher import _endings, _health, _intention, _platform_act
 from tests.infra.test_item_registration import (
     _AT,
@@ -111,7 +112,7 @@ def _queries(engine, rooms: _Rooms, persons: Persons):
         rooms, access=access, mode="on", content_checks=False,  # type: ignore[arg-type]
         circles=LiveSequence(lambda: circles_from_persons(persons)),
     )
-    return memory.wire.graph_query_engine(engine, access, lineage)
+    return memory.wire.graph_query_engine(engine, access, lineage, zone=HONG_KONG)
 
 
 @dataclass

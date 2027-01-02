@@ -30,6 +30,7 @@ from nora.media.app.face_learning_run import LearningRun, RunLimits
 from nora.media.app.face_naming import Named
 from nora.media.app.recognition_loop import GIVE_UP_AFTER, SECOND_LOOKS, RecognitionLoop
 from nora.memory import wire
+from tests.builders import HONG_KONG
 from tests.infra.recognition_world import (
     FAMILY,
     FRIENDS,
@@ -273,7 +274,7 @@ async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_t
 
     learning = world.learning()
     learning.__class__ = Counted
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FAMILY, author="ada", targets=(await world.graph_id("old-ada-3", FAMILY),),
         at=await world.clock())
     world.now += timedelta(days=2)
@@ -327,7 +328,7 @@ async def test_a_unit_that_fails_does_not_keep_the_next_one_from_erasing(world: 
 
 
 async def _forgotten(world: World, item_id: str) -> None:
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="ada", targets=(await world.graph_id(item_id),),
         at=await world.clock())
 

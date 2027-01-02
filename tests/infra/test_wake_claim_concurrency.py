@@ -13,6 +13,7 @@ from nora.memory.adapters import wake_claims
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.wake import SourceWakeRule
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
@@ -62,7 +63,8 @@ async def test_a_trigger_revoked_between_the_read_and_the_lock_is_never_charged(
     async def revoke_after_the_read(*args):
         if not raced:
             raced.append(True)
-            intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+            intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph,
+                                     zone=HONG_KONG)
             await intake.forget(unit=UNIT, author=PERSON, targets=("chat",), at=AT)
         return await read(*args)
 

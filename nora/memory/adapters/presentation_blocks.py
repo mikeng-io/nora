@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
@@ -50,15 +51,17 @@ def _graph_block(
 
 class GraphPresentationBlocks:
     def __init__(
-        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
+        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str], zone: ZoneInfo,
     ) -> None:
         self._now = now
+        self._zone = zone
         self._room = room
         self._dm_rooms = dm_rooms
 
     def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
         return render_graph_rows(
-            rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+            rows, now=self._now, zone=self._zone, reading_room=self._room,
+            dm_rooms=self._dm_rooms,
         )
 
     def when(self, at: datetime) -> str:
@@ -90,7 +93,7 @@ class GraphPresentationBlocks:
         attrs = [("at", at)]
         if witness is not None and witness.graph_id in ids:
             attrs.append(("evidence_that_made_it_due", handles[witness.graph_id]))
-        body = render_graph_rows(rows, now=self._now, reading_room=self._room,
+        body = render_graph_rows(rows, now=self._now, zone=self._zone, reading_room=self._room,
                                  dm_rooms=self._dm_rooms, handles=handles, due={intention})
         return _graph_block(result, body, name="intention_due_now", attrs=tuple(attrs)), ids
 
@@ -143,7 +146,8 @@ class GraphPresentationBlocks:
                       if one.valid_from and one.sort == PLAN else ()),
                     *((("until", when(one.valid_to, self._now)),) if one.valid_to else ()),
                     *((("due", f"{one.due:%a %Y-%m-%d}"),) if one.due else ()),
-                    *((("overdue", "yes"),) if overdue(one.due, self._now) else ())),
+                    *((("overdue", "yes"),)
+                      if overdue(one.due, self._now, self._zone) else ())),
                 body=lambda one: ". ".join(said for said in (
                     one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
             )))
@@ -172,7 +176,8 @@ class GraphPresentationBlocks:
         def add_open(entry: OpenIntention, depth: int) -> None:
             rows.append(entry.row)
             lines.append("  " * depth + render_open_intention(
-                entry, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                entry, now=self._now, zone=self._zone, reading_room=self._room,
+                dm_rooms=self._dm_rooms,
             ))
             for child in entry.children:
                 add_open(child, depth + 1)
@@ -217,8 +222,8 @@ class GraphPresentationBlocks:
     ) -> ContextBlock:
         return _graph_block(
             result, render_related_rows(
-                rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-                previewed=previewed,
+                rows, now=self._now, zone=self._zone, reading_room=self._room,
+                dm_rooms=self._dm_rooms, previewed=previewed,
             ), name="connected_records",
         )
 

@@ -20,6 +20,7 @@ from nora.persons import Persons
 from nora.subject import sandbox_as_of
 from nora.subject.effects import effect_boundary, prepare_effect_reads, read_effects
 from nora.subject.environment import IsolatedServices
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -63,7 +64,7 @@ async def test_effects_omit_a_forgotten_delivery(scenario, clean_pg_url, pg_temp
 
     before = str(await evidence(clean_pg_url))
     assert sentinel in before and control in before
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("forgotten-delivery",), at=AT,
     )
     if mode == "restored":
@@ -92,7 +93,7 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
             sender_id=account, person_id=None,
         ))
     cut = await scenario.now()
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(keys[0],), at=AT,
     )
 

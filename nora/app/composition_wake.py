@@ -31,6 +31,7 @@ from nora.app.wake_poller import Upkeep, WakePoller
 from nora.app.wake_rooms import hold_room
 from nora.config import Config
 from nora.domain.media_join import MediaJoin
+from nora.domain.time_text import HER_ZONE
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.presence import PresenceStore
@@ -78,7 +79,8 @@ def build_wake(
         positions=positions,
     )
     revisions = engine.get_execution_options()["item_registration"].revisions
-    graph = graph_reads or memory.wire.graph_read_tools(engine, access, lineage, None, None)
+    graph = graph_reads or memory.wire.graph_read_tools(
+        engine, access, lineage, None, None, zone=HER_ZONE)
     surface = memory.wire.WakeToolSurface(
         admission, graph, room_for, metrics, content_checks=content_checks,
         offered=memory.wire.WAKE_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS, clock=clock,
@@ -116,7 +118,7 @@ def build_wake(
         upkeep.append(ClaimReviser(
             memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
             language=lambda unit, room: written(unit, room, now=clock()),
-            pause_seconds=cfg.cognition.reviser.pause_seconds))
+            zone=HER_ZONE, pause_seconds=cfg.cognition.reviser.pause_seconds))
     if not replaying and (search := plugin_place_search(cfg)) is not None:
         upkeep.append(PlanPlaces(
             memory.wire.SqlPlansToPlace(engine), search, access.known_refs))

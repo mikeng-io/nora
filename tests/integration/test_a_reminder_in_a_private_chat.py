@@ -49,6 +49,7 @@ from nora.obs.metrics import Metrics
 from nora.platform.portal import PortalSurface
 from nora.policy import Policy
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.integration.portal_world import GROUP, OTHER, PERSON, UNIT, Echo, portal_lines
 from tests.integration.test_portal_turn_writes import (
@@ -112,7 +113,7 @@ class Fire:
                       world.cfg.doctrine.canary, "Nora", 16, {}, False, 60, metrics,
                       dict, None, None),
             memory_wire.pass_assembler(
-                world.engine, web.access, lineage, FakeQueryEmbedder(), None),
+                world.engine, web.access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG),
             BeforeSending(web.access, lineage, lambda platform, id_: Room(
                 platform=platform, conversation_id=id_, roster_source=None,
                 access=web.access)))
@@ -184,7 +185,7 @@ async def test_an_idea_of_her_own_starts_no_private_message(web, occasion, room)
     context = _pass(occasion, room)
     idea = parse_intention_operation(_operation(
         "open", PLAN, delivery="choose_moment", trigger=PARSED, citations=cites, rooms=[MINE]),
-        context)
+        context, zone=HONG_KONG)
     assert not isinstance(idea, Refusal), idea
 
     result = await web.admission({(UNIT, MINE): MINE}).admit((idea,), context, set(cites))
@@ -198,7 +199,7 @@ async def test_reflection_may_not_turn_what_was_asked_into_something_else(web):
     context = _pass("wake", MINE)
     other = parse_intention_operation(_operation(
         "revise", "Ask them about the fixture weekend", base=plan, delivery="choose_moment",
-        trigger=PARSED, citations=[said]), context)
+        trigger=PARSED, citations=[said]), context, zone=HONG_KONG)
 
     result = await web.admission({(UNIT, MINE): MINE}).admit((other,), context, {plan, said})
 
@@ -285,7 +286,8 @@ async def test_one_taken_back_while_she_writes_does_not_come(web):
     plan = await asked(web)
     said = next(iter(await web.cited(plan)))
     context = replace(_pass("called", MINE), asked=said)
-    drop = parse_intention_operation({"op": "drop", "base": plan, "citations": [said]}, context)
+    drop = parse_intention_operation({"op": "drop", "base": plan, "citations": [said]}, context,
+                                     zone=HONG_KONG)
 
     async def taken_back() -> None:
         (outcome,) = (await web.admission().admit((drop,), context, {plan, said})).outcomes
@@ -490,6 +492,7 @@ async def test_a_groups_own_plan_may_name_another_chat(web):
 
     context, line = _pass("called", f"signal:{GROUP}"), f"line:{GROUP}"
     own = parse_intention_operation(_operation(
-        "open", words, delivery="choose_moment", trigger=PARSED, citations=[line]), context)
+        "open", words, delivery="choose_moment", trigger=PARSED, citations=[line]), context,
+        zone=HONG_KONG)
     (outcome,) = (await web.admission().admit((own,), context, {line})).outcomes
     assert not isinstance(outcome, Refusal), outcome

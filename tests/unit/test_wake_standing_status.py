@@ -18,6 +18,7 @@ from nora.memory.domain.retrieval import (
     RetrievalBounds,
     RetrievalResult,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 10, 2, 10, 48, tzinfo=UTC)
 BOUNDS = RetrievalBounds(1, 1, 1, NOW - timedelta(days=1), NOW)
@@ -33,7 +34,7 @@ def _standing(*, cut: bool, walk=WALK_CUT, standing=()) -> dict[str, str]:
     blocks, _ = _presentation_order(
         replace(declaration("wake"), presentations=("intentions_and_situations",)),
         seeds, walk, (), NOW,
-        claims=RetrievalResult("ok", BOUNDS),
+        claims=RetrievalResult("ok", BOUNDS), zone=HONG_KONG,
     )
     [block] = [block for block in blocks if block.name == "intentions_and_situations"]
     return dict(block.attrs)

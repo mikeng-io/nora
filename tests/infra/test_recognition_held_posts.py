@@ -22,6 +22,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_WEIGHED
 from nora.media.app.face_learning_run import LearningRun
 from nora.memory import wire
+from tests.builders import HONG_KONG
 from tests.infra.recognition_world import FAMILY, FRIENDS, MEMBERS, World, policy_of, refuse
 
 Change = Callable[[World], Awaitable[None]]
@@ -185,7 +186,7 @@ async def _disputed(world: World) -> None:
             e.unit == c.unit, e.src_id == c.id, e.type == "cites",
         )).where(c.part == "sighting", c.state == "live", c.unit == FRIENDS,
                  e.dst_id == await world.graph_id("held-0")))
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author="ada", claim_id=claim, at=await world.clock())
     await _something_every_day(world)
 

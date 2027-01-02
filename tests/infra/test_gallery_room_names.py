@@ -20,6 +20,7 @@ from nora.media.app.room_naming import RoomNaming
 from nora.memory import wire
 from nora.people import AuthorityService
 from nora.testing.grant_store import fake_access
+from tests.builders import HONG_KONG
 from tests.infra.gallery_rooms_world import DIRECT, ROOM, RoomsWorld
 from tests.infra.gallery_world import FAMILY, FRIENDS, gallery_world, names, scopes
 from tests.infra.recognition_world import MEMBERS
@@ -156,7 +157,7 @@ async def test_a_name_forgotten_in_memory_tells_the_room_also_where_no_post_is_h
             EDGE.c.type == "cites", EDGE.c.dst_id.in_(sa.select(MEDIA_ITEM.c.graph_id))))
         await conn.execute(sa.delete(SOCIAL_ITEM))
     await _published(world, heard)
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="bea", targets=(claim,), at=await world.world.clock())
     assert (await _told(world, key))[0] == []
     assert _change(FRIENDS, *ROOM, lost=True) in await _published(world, heard)

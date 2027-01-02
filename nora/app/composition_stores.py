@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
@@ -141,7 +142,7 @@ def build_record_store(
         direct_owner=access.direct_owner,
         registration=registration, device_notices=cfg.api.notifications.enabled,
         on_evidence_revoked=memory.wire.claim_support(
-            engine, timezone=cfg.cognition.timezone,
+            engine, zone=ZoneInfo(cfg.cognition.timezone),
         ).rebuild_revoked,
         delivery_acts=(
             DeliveryActs(

@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import groupby
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.external_files import render_file_links
@@ -15,7 +16,6 @@ from nora.domain.lineage import PORTAL, RoomFacts, room_key
 from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.domain.sightings import said_beside
-from nora.domain.time_text import ZONE
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS
 from nora.memory.app.act_scope import (
     graph_handles,
@@ -170,7 +170,7 @@ def _item(row: RetrievedRow, now: datetime) -> str:
     return _sentences([label, render_graph_content(row.content, now)])
 
 
-def _claim(row: RetrievedRow, now: datetime) -> str:
+def _claim(row: RetrievedRow, now: datetime, zone: ZoneInfo) -> str:
     how = HOW.get(row.reasoning or "", INFERRED) if row.basis == "inferred" else None
     if how is not None and row.part == SIGHTING_PART:
         how = INFERRED  # That its person said so is nobody else's to hear.
@@ -199,7 +199,7 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
         parts.append(f"Prediction by {when(end, now)} — {row.prediction}")
     if row.part == "situation" and (
             held := event_in_span(
-                row.valid_from, row.valid_to, row.part_of_day, ZONE, row.places)):
+                row.valid_from, row.valid_to, row.part_of_day, zone.key, row.places)):
         if row.valid_from and row.valid_to and row.valid_to < row.valid_from:
             parts.append(f"Ended at {when(row.valid_to, now)}, before its day")
         elif held.since is not None or held.day is not None:
@@ -214,9 +214,10 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
         parts.append(f"Valid until {when(row.valid_to, now)}")
     if row.due is not None:
         over = row.state != "live" or (row.valid_to is not None and row.valid_to <= now)
-        late = not over and overdue(row.due, now)
+        late = not over and overdue(row.due, now, zone)
         parts.append(f"To be done by {row.due:%a %Y-%m-%d}{', overdue' if late else ''}")
-    if row.state == "live" and (again := comes_back.told(row.repeats, now, row.valid_to)):
+    if row.state == "live" and (
+            again := comes_back.told(row.repeats, now, zone, row.valid_to)):
         parts.append(again)
     if any(row.owed):
         parts.append(" ".join(("Owed", *(
@@ -532,7 +533,7 @@ def render_note_names(
 
 
 def _line(
-    row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
+    row: RetrievedRow, now: datetime, zone: ZoneInfo, room: RoomFacts, dm_rooms: Set[str],
     due: Set[str], handles: Mapping[str, str],
 ) -> str:
     handle = handles[row.graph_id]
@@ -545,9 +546,10 @@ def _line(
         main = _intention(row, now, row.graph_id in due)
     elif row.kind == "edge":
         main = _edge(row, handles)
+    elif row.kind == "claim":
+        main = _claim(row, now, zone)
     else:
-        main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
-                "item": _item}[row.kind](row, now)
+        main = {"entity": _entity, "aggregate": _aggregate, "item": _item}[row.kind](row, now)
     parts = [*_guarded(row, room, dm_rooms, main)]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(room_words(room_handle(row.room_id)))
@@ -628,8 +630,8 @@ def row_handles(rows: Sequence[RetrievedRow], *, reserve: bool = True) -> dict[s
 
 
 def render_graph_rows(
-    rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    due: Set[str] = frozenset(),
+    rows: Sequence[RetrievedRow], *, now: datetime, zone: ZoneInfo, reading_room: RoomFacts,
+    dm_rooms: Set[str], due: Set[str] = frozenset(),
     handles: Mapping[str, str] | None = None, citable: Set[str] | None = None,
 ) -> str:
     """Render the rows selected for the reading room, in the reader's time zone."""
@@ -640,7 +642,8 @@ def render_graph_rows(
         for key, handle in handles.items()
     }
     rendered = "\n".join(
-        escape(one_line(render_file_links(_line(row, now, reading_room, dm_rooms, due, labels))))
+        escape(one_line(render_file_links(
+            _line(row, now, zone, reading_room, dm_rooms, due, labels))))
         for row in rows
     )
     if not any(row.source == "graph_exchange" for row in rows):
@@ -659,18 +662,21 @@ def _clip_escaped_exchange(line: str) -> str:
 
 
 def render_graph_row(
-    row: RetrievedRow, *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
+    row: RetrievedRow, *, now: datetime, zone: ZoneInfo, reading_room: RoomFacts,
+    dm_rooms: Set[str],
 ) -> str:
-    return render_graph_rows((row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms)
+    return render_graph_rows(
+        (row,), now=now, zone=zone, reading_room=reading_room, dm_rooms=dm_rooms)
 
 
 def render_open_intention(
-    entry: OpenIntention, *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
+    entry: OpenIntention, *, now: datetime, zone: ZoneInfo, reading_room: RoomFacts,
+    dm_rooms: Set[str],
 ) -> str:
     """Render an intention with the due judgment made by Standing."""
     due = frozenset({entry.row.graph_id}) if entry.due else frozenset()
     return render_graph_rows(
-        (entry.row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms, due=due,
+        (entry.row,), now=now, zone=zone, reading_room=reading_room, dm_rooms=dm_rooms, due=due,
     )
 
 
@@ -689,13 +695,13 @@ def aggregate_preview(line: str, handle: str) -> str:
 
 
 def render_related_rows(
-    rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    previewed: set[str] | None = None,
+    rows: Sequence[RetrievedRow], *, now: datetime, zone: ZoneInfo, reading_room: RoomFacts,
+    dm_rooms: Set[str], previewed: set[str] | None = None,
 ) -> str:
     """Shorten only engagement previews, after masking and escaping the complete row."""
     handles = row_handles(rows)
     rendered = render_graph_rows(
-        rows, now=now, reading_room=reading_room, dm_rooms=dm_rooms,
+        rows, now=now, zone=zone, reading_room=reading_room, dm_rooms=dm_rooms,
         handles=handles,
     )
     if previewed is None or not rows:

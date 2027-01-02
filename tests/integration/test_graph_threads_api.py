@@ -55,6 +55,7 @@ from nora.people import AuthorityService
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.integration.record_access import WatchedRecord
 
@@ -197,7 +198,7 @@ async def test_graph_threads_member_authority(clean_pg_url: str) -> None:
 
             def graph_of(member: Any) -> Any:
                 return memory_wire.graph_query_engine(
-                    engine, access, _rooms(access), viewer_access=member)
+                    engine, access, _rooms(access), viewer_access=member, zone=HONG_KONG)
 
             claims = memory_wire.subject_claims(engine, access, _rooms(access))
             door = build_public_door(
@@ -210,7 +211,8 @@ async def test_graph_threads_member_authority(clean_pg_url: str) -> None:
                     bindings=bindings, sessions=sessions, topology=topology,
                     authority=authority, fresh_proof_seconds=300, claims=claims,
                     statements=statements,
-                    memory_operations=memory_wire.memory_intake(engine, registration),
+                    memory_operations=memory_wire.memory_intake(engine, registration,
+                                                                zone=HONG_KONG),
                     thread_stops=memory_wire.thread_stops(engine, registration),
                     thread_graph=graph_of,
                 ),

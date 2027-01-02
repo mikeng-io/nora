@@ -12,6 +12,7 @@ from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES, ROLLUP_OUTING
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import ROWS
 from tests.integration.test_rollup_builds import _WATERMARK, _runner, _t, _ts
@@ -39,7 +40,7 @@ async def test_held_daybook_is_unavailable_after_forget(
     assert "Messages 2." in before[0] and "Messages 1." in before[1], before
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=("generated-daybook-input-0",), at=cut)
     if mode == "restored":
         async with sandbox_as_of(
@@ -103,7 +104,7 @@ async def test_held_rollup_tracks_touches_outside_the_forgotten_messages_window(
         assert "Reactions 1." in row, row
     else:
         assert "Replies ba 1." in row, row
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=("forgotten-target",), at=NOW)
     affected = await _call(tool, kind=family, subject=subject, interval=DAY1)
     assert affected["status"] == "unavailable" and not affected.get("rows"), affected
@@ -142,7 +143,7 @@ async def test_forgotten_stay_leaves_its_held_outing_unavailable(engine, tmp_pat
     before = await _call(tool, **query)
     assert before["status"] == "ok" and len(before["rows"]) == 2, before
     assert _FORGOTTEN_ROLLUP in json.dumps(before) and _CONTROL_ROLLUP in json.dumps(before)
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=(stay,), at=NOW)
     after = await _call(tool, **query)
     assert after["status"] == "partial", after

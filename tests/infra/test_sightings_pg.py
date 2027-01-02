@@ -24,6 +24,7 @@ from nora.memory.domain.admission_proposals import CreateClaim, ResolvedReferenc
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, refuse, remove
 from tests.infra.test_act_envelope import PASS
 
@@ -63,7 +64,7 @@ async def _reads(
     """Which reads show Bea in the post: the claim's id, beside the item, the claim's words."""
     now = await world.clock()
     retrieval = wire.retrieval(
-        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None)
+        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG)
     bounds = declaration("wake").bounds(at or now, clock=at)
     shown = set()
 
@@ -96,7 +97,7 @@ async def _expired(world: World) -> None:
 
 
 def _intake(world: World) -> Any:
-    return wire.memory_intake(world.engine)
+    return wire.memory_intake(world.engine, zone=HONG_KONG)
 
 
 async def _item_forgotten(world: World) -> None:
@@ -178,12 +179,12 @@ async def test_a_sighting_wakes_no_pass_and_stays_out_of_every_profile(world: Wo
     assert claim not in raised
 
     assembler = wire.pass_assembler(
-        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None)
+        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG)
     profiles = await assembler.read_profiles(
         world.reading(), {("identity", "bea"): "bea"}, await world.clock())
     assert "recognised" not in repr(profiles)
     seeds = await wire.retrieval(
-        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None,
+        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG,
     ).retrieve(world.reading(), RetrievalAnchors(graph_ids=(await _pointer(world, "bea"),)),
                declaration("wake").bounds(await world.clock()))
     assert claim not in {row.graph_id for row in seeds.rows}

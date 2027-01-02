@@ -13,6 +13,7 @@ from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
+from nora.domain.time_text import HER_ZONE
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.work_nudges import nudges_of
@@ -123,7 +124,8 @@ def graph_observe(
         matcher=memory.wire.condition_matcher(
             engine,
             # The identity access and lineage policy every pass's audience read is built from.
-            memory.wire.graph_query_engine(engine, *graph_reads) if graph_reads else None,
+            memory.wire.graph_query_engine(engine, *graph_reads, zone=HER_ZONE)
+            if graph_reads else None,
             delivery_rooms,
         ),
         verifier=memory.wire.intention_verifier(

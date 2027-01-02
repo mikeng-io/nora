@@ -47,6 +47,7 @@ from nora.persons import Persons
 from nora.platform.bridge.rehydrate import message_from_dict
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.builders import HONG_KONG
 from tests.integration.portal_world import (
     FORMER,
     GROUP,
@@ -282,7 +283,8 @@ async def pass_inputs(world: World, *, quote: bool = True,
         message=message, decision=EngageDecision(engage=True, reason="portal"), tag_id="t-1"))
     capture = _Capture()
     lineage = LineagePolicy.from_policy(world.policy, access=access)
-    graph = EngagementGraph(access, memory_wire.message_graph_ids(world.engine, access, lineage),
+    graph = EngagementGraph(access, memory_wire.message_graph_ids(world.engine, access, lineage,
+                                                                  zone=HONG_KONG),
                             capture)
     now = datetime.now(UTC)
     floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40,

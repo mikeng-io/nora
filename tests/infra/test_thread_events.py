@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -46,6 +47,7 @@ from nora.memory.wire import admission, condition_matcher
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_condition_matcher import _platform_act
 from tests.infra.test_graph_threads import CANARY, DM_A, A, B, _Bindings, _Graph, _reads, _World
 from tests.infra.test_graph_threads import record_lines as record_lines
@@ -63,13 +65,15 @@ class _Events(_World):
     async def intention(self, room: str, **op: Any) -> str:
         shown = (*op.get("citations", ()), *op.get("serves", ()),
                  *((op["base"],) if "base" in op else ()))
-        proposal = parse_intention_operation(opening(**op), self.context(room), events=True)
+        proposal = parse_intention_operation(opening(**op), self.context(room), events=True,
+                                             zone=HONG_KONG)
         return await self.admit(proposal, room, shown)
 
     async def refused(self, room: str, **op: Any) -> Any:
         shown = (*op.get("citations", ()), *op.get("serves", ()),
                  *((op["base"],) if "base" in op else ()))
-        proposal = parse_intention_operation(opening(**op), self.context(room), events=True)
+        proposal = parse_intention_operation(opening(**op), self.context(room), events=True,
+                                             zone=HONG_KONG)
         result = await self.services.admission.admit([proposal], self.context(room), shown)
         return result.outcomes[0].reason, result.outcomes[0].field
 
@@ -114,7 +118,7 @@ def _admission(scenario: Scenario, *, events: bool) -> Any:
     return admission(
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary"), content_checks=False,
-        room_slots=FakeRoomSlots({}), timezone="Europe/London",
+        room_slots=FakeRoomSlots({}), zone=ZoneInfo("Europe/London"),
         event_places=saved_place_names(scenario.engine) if events else None)
 
 
@@ -337,11 +341,13 @@ async def test_moving_an_event_is_a_cited_revision_that_keeps_the_older_one(worl
     # A revision that says nothing of it keeps it, also while events are off.
     world.services.admission = _admission(scenario, events=False)
     third = await world.admit(parse_intention_operation(
-        opening(op="revise", base=second, content="Plan it"), world.context(ROOM)), ROOM, (second,))
+        opening(op="revise", base=second, content="Plan it"), world.context(ROOM),
+        zone=HONG_KONG), ROOM, (second,))
     assert await _event(reads, A, third) == event
     # Nor is a step refused for one it holds, since nothing here could take it off.
     step = await world.admit(parse_intention_operation(
-        opening(op="revise", base=third, serves=[other]), world.context(ROOM)), ROOM,
+        opening(op="revise", base=third, serves=[other]), world.context(ROOM),
+        zone=HONG_KONG), ROOM,
         (third, other))
     async with scenario.engine.connect() as conn:
         held = dict((await conn.execute(sa.select(INTENTION.c.id, INTENTION.c.event))).all())
@@ -379,7 +385,8 @@ async def test_what_is_coming_is_in_the_order_it_begins_and_leaves_with_its_end(
     # One that has begun is still an open thread; a dropped one is over and keeps its account.
     assert len((await reads.list_threads(A, unit=UNIT)).payload.items) == 6
     ended = await world.admit(parse_intention_operation(
-        {"op": "drop", "base": keys["Sooner"]}, world.context(ROOM)), ROOM, (keys["Sooner"],))
+        {"op": "drop", "base": keys["Sooner"]}, world.context(ROOM),
+        zone=HONG_KONG), ROOM, (keys["Sooner"],))
     assert await _coming(reads) == ["Under way", "Later"]
     assert (await _event(reads, A, ended)).since == SOON
     removed = await world.intention(
@@ -485,7 +492,7 @@ async def test_while_events_are_off_every_stored_event_is_null(world, scenario):
     world.services.admission = _admission(scenario, events=False)
     key = await world.intention(ROOM)
     proposal = parse_intention_operation(
-        opening(event={"date": "2027-03-28"}), world.context(ROOM), events=True)
+        opening(event={"date": "2027-03-28"}), world.context(ROOM), events=True, zone=HONG_KONG)
     [refused] = (await world.services.admission.admit(
         [proposal], world.context(ROOM), ())).outcomes
     assert (refused.reason, refused.field) == ("invalid_field", "event")

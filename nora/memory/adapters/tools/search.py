@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import UTC, datetime
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -13,7 +14,6 @@ from nora.access import IdentityAccess
 from nora.agent.ports import ToolSpec
 from nora.agent.room import Room, RoomView, who_is_meant
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
     _memory_day,
     _memory_result,
@@ -86,7 +86,7 @@ class GraphReadTools:
             return {"status": "unavailable", "note": "No graph read tool on the operator occasion."}
         clock = context.ceiling if context is not None else None
         historical = scope.as_of if scope is not None and clock is None else None
-        now = clock or now
+        now, zone = clock or now, self._engine.zone
         bounds = declaration(occasion).bounds(historical or now, clock=clock)
         start = since if search and since is not None else (
             max(bounds.since, since) if since is not None else bounds.since
@@ -100,7 +100,7 @@ class GraphReadTools:
         if start > end:
             return {"status": "nothing_found", "note": (
                 "That window is outside what this search reaches: "
-                f"{_day(bounds.since)} to {_day(bounds.until)}."
+                f"{_day(bounds.since, zone)} to {_day(bounds.until, zone)}."
             )}
         bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))
         view = await room.scope() if room is not None else None
@@ -153,7 +153,7 @@ class GraphReadTools:
                 if result.status == "unavailable":
                     raise RetrievalUnavailableError(result.cause or "read_unavailable")
             selected, payload = _read_page(
-                result, now=now, room=here, dm_rooms=held.dm_rooms, shown=shown,
+                result, now=now, zone=zone, room=here, dm_rooms=held.dm_rooms, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
                 limit=MAX_MEMORY_RESULT_CHARS if occasion in ("wake", "review")
                 else _SAFE_RESULT_CHARS,
@@ -334,8 +334,8 @@ _NOT_FOUND_IS_NOT_NEVER = (
 
 
 def _read_page(
-    result: RetrievalResult, *, now: datetime, room: RoomFacts, dm_rooms: Set[str],
-    shown: Set[str] | None, start: datetime, end: datetime,
+    result: RetrievalResult, *, now: datetime, zone: ZoneInfo, room: RoomFacts,
+    dm_rooms: Set[str], shown: Set[str] | None, start: datetime, end: datetime,
     search: bool, subject_note: str, kind: SearchKind | None, limit: int,
 ) -> tuple[tuple[RetrievedRow, ...], dict]:
     def render(count: int) -> dict:
@@ -343,12 +343,12 @@ def _read_page(
         handles = row_handles(selected, reserve=False)
         citable = (shown or set()) | {key for row in selected for key in row.shown_ids()}
         rows = render_graph_rows(
-            selected, now=now, reading_room=room, dm_rooms=dm_rooms,
+            selected, now=now, zone=zone, reading_room=room, dm_rooms=dm_rooms,
             handles=handles, citable=citable,
         )
         return _read_payload(
             result, selected, handles, rows, start, end, search, subject_note,
-            shown is not None, kind=kind,
+            shown is not None, kind=kind, zone=zone,
         )
 
     count = len(result.rows)
@@ -361,9 +361,9 @@ def _read_page(
 def _read_payload(
     result: RetrievalResult, selected: tuple[RetrievedRow, ...], handles: Mapping[str, str],
     rows: str, start: datetime, end: datetime, search: bool, subject_note: str,
-    already_in_pass: bool, *, kind: SearchKind | None,
+    already_in_pass: bool, *, kind: SearchKind | None, zone: ZoneInfo,
 ) -> dict:
-    window = f"{_day(start)} to {_day(end)}"
+    window = f"{_day(start, zone)} to {_day(end, zone)}"
     if result.coverage is not None:
         label = "Complete" if result.coverage == "complete" else "Partial"
         count = (
@@ -445,8 +445,8 @@ def _bounded_rows(
     return kept, payload
 
 
-def _day(at: datetime) -> str:
-    return at.astimezone(_HKT).isoformat(timespec="minutes")
+def _day(at: datetime, zone: ZoneInfo) -> str:
+    return at.astimezone(zone).isoformat(timespec="minutes")
 
 
 _GRAPH_NOTES = {

@@ -34,6 +34,7 @@ from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _tool_results
 from tests.infra.test_graph_propose import BASIS
@@ -86,7 +87,8 @@ def _review(scenario, model, *, turns=4):
 
     admission = service(scenario, slots(scenario))
     surface = wire.WakeToolSurface(
-        admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None),
+        admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None,
+                                         zone=HONG_KONG),
         room_for, metrics, content_checks=False, offered=wire.REVIEW_TOOLS,
         allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS,
     )
@@ -103,7 +105,7 @@ def _review(scenario, model, *, turns=4):
     )
     review = ReviewPass(
         targets=wire.SqlReviewTargets(scenario.engine), rooms=rooms,
-        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None),
+        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None, zone=HONG_KONG),
         surface=surface, admission=admission, agent=DreamerAgentRunner(
             runtime=runtime, metrics=metrics, agent_name="review", bound_tool_arguments=True,
         ),

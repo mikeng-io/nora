@@ -14,6 +14,7 @@ from nora.domain.learned_skills import LearnedSkill, SkillScope
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.testing.learned_skills import FakeLearnedSkills
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -39,7 +40,7 @@ class _Graph:
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         self.source = SqlLearnedSkills(
-            SqlGraphQueryEngine(scenario.engine, access, lineage),
+            SqlGraphQueryEngine(scenario.engine, access, lineage, zone=HONG_KONG),
             clock=lambda: NOW,
         )
         self.count = 0

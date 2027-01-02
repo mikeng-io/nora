@@ -39,7 +39,8 @@ from tests.infra.test_retrieval_scope import ROOM, UNIT
 
 KEPT = "The generated pier was visited on every single evening of that generated week"
 WAKE = WakePolicy(quiet_seconds=1, cue_quiet_seconds=1, batch_max=1, max_age_seconds=1,
-                  cooldown_seconds=1, max_concurrent_sessions=1, backoff_max_seconds=1)
+                  cooldown_seconds=1, max_concurrent_sessions=1, backoff_max_seconds=1,
+                  zone=UTC)
 
 
 @pytest.mark.parametrize("where", ["question", "option"])

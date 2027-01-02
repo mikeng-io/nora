@@ -11,6 +11,7 @@ from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import PassContext, Revise, RowFacts
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.revisions import KEPT, NAMES, left_unsaid, with_what_it_keeps
+from tests.builders import HONG_KONG
 
 CONTEXT = PassContext("unit", None, False, "wake", "wake", "pass", "", "", "", "", "", "", "", "")
 #: The second of October in Hong Kong, and the last minute of it.
@@ -25,11 +26,11 @@ def _revised(part: str, held: dict, **said: object) -> tuple[dict[str, object], 
     revision = parse_graph_operation({
         "op": "revise", "base": "claim-1", "part": part, "content": "What holds now.",
         "citations": ["message-1"], "reasoning": "deduced", "confidence": "high", **said,
-    }, CONTEXT, WAKE_OPERATIONS, {})
+    }, CONTEXT, WAKE_OPERATIONS, {}, zone=HONG_KONG)
     assert isinstance(revision, Revise), revision
     base = RowFacts("claim-1", "claim", "inferred", "live", "unit", part=part,
                     parts=dict.fromkeys((*NAMES, *KEPT)) | held)
-    read = with_what_it_keeps(revision, {"claim-1": base})
+    read = with_what_it_keeps(revision, {"claim-1": base}, zone=HONG_KONG)
     parts = {name: getattr(read.replacement, name) for name in (*NAMES, *KEPT)}
     return ({name: value for name, value in parts.items() if value not in (None, ())},
             left_unsaid(read))

@@ -41,6 +41,7 @@ from nora.memory.adapters.wake_questions import (
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
+from tests.builders import HONG_KONG
 from tests.infra.test_act_envelope import PASS
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers
@@ -99,7 +100,7 @@ async def _wake(scenario, *stimuli: GraphStimulus, ceiling=None, scope=WHOLE_UNI
     embedder = FakeQueryEmbedder()
     assembler = wire.pass_assembler(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        embedder, MODEL)
+        embedder, MODEL, zone=HONG_KONG)
     replayed = nullcontext() if ceiling is None else act_pass(ActAuthority(
         UNIT, pass_context=replace(PASS, unit=UNIT, room=None, ceiling=ceiling)))
     with replayed:
@@ -121,7 +122,8 @@ async def _add(scenario, *came_in: str, rows: int, depth: int = 2,
             BOUNDS, rows=rows, depth=depth, ceiling=ceiling))
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     questions = SqlWakeQuestions(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL)
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL,
+        zone=HONG_KONG)
     return base, await questions.add_to(
         base, came_in, room, frozenset(), None, NOW,
         asyncio.get_running_loop().time() + 10 if until is None else until)

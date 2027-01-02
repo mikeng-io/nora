@@ -20,6 +20,7 @@ from nora.memory.app.reviser import (
     revise_claims,
 )
 from nora.memory.domain.claim_parts import ClaimParts
+from tests.builders import HONG_KONG
 
 ROOM, DIRECT = ("external", "room"), ("external", "direct")
 
@@ -71,7 +72,7 @@ async def _run(claims, model, *, screen=lambda _: None, language="en"):
         return language
 
     return await revise_claims(claims, model, screen, language=spoken, per_minute=12, limit=100,
-                               sleep=sleep), waits
+                               sleep=sleep, zone=HONG_KONG), waits
 
 
 def test_claims_different_people_may_read_are_never_asked_about_together():
@@ -137,7 +138,7 @@ async def test_a_claim_whose_second_call_fails_stays_due():
                   {"n": 2, "title": "Dinner", "summary": "No table yet."})
     report, model = RevisionReport(applied=True), _Model(wrong, TimeoutError())
     assert not await revise_batch(
-        claims, model, lambda _: None, claims.claims, report, language="zh-Hant")
+        claims, model, lambda _: None, claims.claims, report, language="zh-Hant", zone=HONG_KONG)
     assert (claims.stored, report.calls, report.failed_calls) == ({}, 3, 2)
 
 
@@ -196,7 +197,7 @@ async def test_no_more_calls_than_allowed_are_under_way_and_each_claim_is_asked_
 
     report = await revise_claims(
         claims, model, lambda _: None, language=spoken, per_minute=60, limit=100, parallel=4,
-        sleep=sleep)
+        sleep=sleep, zone=HONG_KONG)
     assert (model.most, len(model.prompts), len(claims.stored)) == (4, 9, 9)
     assert (report.input_tokens, report.output_tokens, report.estimated) == (900, 63, False)
     assert set(waits) == {1.0} and "900 tokens in and 63 out" in "\n".join(render_revision(report))
@@ -222,6 +223,6 @@ async def test_each_place_is_asked_for_its_own_language_and_an_unnamed_one_is_th
     async def sleep(_seconds: float) -> None: ...
 
     await revise_claims(_Claims(group, direct), model, lambda _: None, language=spoken,
-                        per_minute=60, limit=9, sleep=sleep)
+                        per_minute=60, limit=9, sleep=sleep, zone=HONG_KONG)
     assert ['language="the one each note is in"' in p for p in model.prompts] == [True, False]
     assert 'language="en"' in model.prompts[1]

@@ -7,6 +7,7 @@ from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from nora.agent.egress import (
     LeakGuard,
@@ -17,7 +18,6 @@ from nora.agent.egress import (
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
 from nora.domain.lineage import SAID, split_room
-from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.events import IntentionEvents
@@ -109,8 +109,7 @@ class AdmissionService:
         identity: AdmissionIdentity,
         leak_guard: LeakGuard,
         *,
-        content_checks: bool,
-        room_slots: RoomSlots,
+        content_checks: bool, room_slots: RoomSlots, zone: ZoneInfo,
         watch_kinds: Collection[str] = (),
         lesson_review: LessonReview | None = None,
         skill_rules: Callable[[], SkillRules] | None = None,
@@ -118,7 +117,8 @@ class AdmissionService:
         events: IntentionEvents | None = None,
     ) -> None:
         self._store = store
-        self._events = events or IntentionEvents(identity, timezone=ZONE)
+        self.zone = zone  # where a day begins and ends, and what a time without an offset is of
+        self._events = events or IntentionEvents(identity, zone=zone)
         self._identity = identity
         self._leak_guard = leak_guard
         self._content_checks = content_checks
@@ -361,8 +361,8 @@ class AdmissionService:
                     identities[ref] = ("nora" if row.pointer_kind == "nora" else
                                        await self._identity.identity(row.pointer_ref))
             proposal, unknown = with_owed(proposal, identities, rows)
-            proposal, fixed = put_right(
-                with_what_it_keeps(proposal, rows), rows, shown, context, identities)
+            proposal = with_what_it_keeps(proposal, rows, self.zone)
+            proposal, fixed = put_right(proposal, rows, shown, context, identities, self.zone)
             busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):

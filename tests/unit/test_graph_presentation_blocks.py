@@ -17,6 +17,7 @@ from nora.memory.app.act_scope import act_event, corpus_kept_from, internal_corp
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult, RetrievedEdge
+from tests.builders import HONG_KONG
 from tests.unit.test_graph_row_render import CLAIM, DM_ROOMS, EARLIER, GROUP, NOW
 
 BOUNDS = RetrievalBounds(2, 8, 40, EARLIER, NOW)
@@ -39,7 +40,7 @@ def test_graph_types_describe_their_owning_store() -> None:
 
 @pytest.mark.parametrize("status", ["empty", "unavailable", "partial"])
 def test_graph_blocks_render_retrieval_status(status) -> None:
-    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     row = replace(CLAIM, edges=(RetrievedEdge("about", CLAIM.graph_id, SUBJECT.graph_id),))
     result = RetrievalResult(
         status if status != "empty" else "nothing_found", BOUNDS,
@@ -73,7 +74,7 @@ def test_graph_blocks_render_retrieval_status(status) -> None:
 
 
 def test_a_full_block_names_its_limit_and_an_empty_one_is_not_called_empty_for_it() -> None:
-    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     full = RetrievalResult("nothing_found", BOUNDS, (CLAIM,)).ended_by("rows")
     assert blocks.related_block(full, full.rows).attrs == (("limit", "rows"),)
     # The read has rows, and none of them is for this block: it lost nothing, and is not empty.
@@ -84,7 +85,7 @@ def test_a_full_block_names_its_limit_and_an_empty_one_is_not_called_empty_for_i
 
 
 def test_live_standing_keeps_status_without_a_redundant_description() -> None:
-    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     block, _shown = blocks.standing_block(
         RetrievalResult("unavailable", BOUNDS, cause="fixture-read-failed"),
         "signal:room", {SUBJECT.graph_id: "signal:room"},
@@ -95,7 +96,7 @@ def test_live_standing_keeps_status_without_a_redundant_description() -> None:
 
 
 def test_profiles_are_one_block_naming_each_subject_by_id() -> None:
-    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     other = EntityAnchor("fixture-other-entity", "fixture-other")
     block, _ = blocks.profiles_block(
         RetrievalResult("nothing_found", BOUNDS), (SUBJECT, other),
@@ -111,7 +112,7 @@ def test_profiles_are_one_block_naming_each_subject_by_id() -> None:
 def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None:
     from nora.memory.adapters.pass_anchors import _collective
 
-    block, _ = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS).profiles_block(
+    block, _ = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG).profiles_block(
         RetrievalResult("nothing_found", BOUNDS), _collective((), "nora", {}), {},
     )
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
@@ -125,7 +126,7 @@ def test_wake_does_not_assign_a_second_room_reference_to_an_unresolved_alias():
     alias = "signal:alias"
     row = replace(CLAIM, origin_room=alias, room_id=None)
     stimulus = GraphStimulus("unit", "new_item", row.graph_id, NOW, "claim", room=alias)
-    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     result = RetrievalResult("ok", BOUNDS, rows=(row,))
     (changes, _), *_ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
     text = changes.render()
@@ -138,7 +139,7 @@ def test_an_ended_parent_shows_the_children_it_asks_the_wake_to_revise_or_drop()
     child = replace(parent, graph_id="remind", state="open", content="Remind them.")
     stimulus = GraphStimulus("unit", "dependency", "plan", NOW, "verify", room="signal:room",
                              dependents=("remind",), occurrence="children:remind")
-    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS, zone=HONG_KONG)
     result = RetrievalResult("ok", BOUNDS, rows=(parent, child))
     (changes, _), *_ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
     text = changes.render()
@@ -155,7 +156,7 @@ def _named(title: str, room=GROUP, **note) -> str:
                      content={"name": "the oven", "aliases": []}, edges=(), evidence=())
     called = replace(CLAIM, graph_id="note", content={"text": title},
                      **({"exposure": "external"} | note))
-    blocks = GraphPresentationBlocks(NOW, room, DM_ROOMS)
+    blocks = GraphPresentationBlocks(NOW, room, DM_ROOMS, zone=HONG_KONG)
     return blocks.entities_block(((entity, (called,)),)).render()
 
 

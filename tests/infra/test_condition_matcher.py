@@ -43,6 +43,7 @@ from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.domain.conditions import Predicate
 from nora.memory.wire import condition_matcher
 from nora.subject import sandbox_as_of
+from tests.builders import HONG_KONG
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
@@ -260,7 +261,7 @@ async def test_forgotten_witness_cannot_settle_condition(
 
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit=_UNIT, author=_PERSON, targets=(graph_id,), at=_AT)
 
     async def check(read_engine):
@@ -438,7 +439,7 @@ async def test_aggregate_condition_sources_do_not_use_forgotten_inputs(engine, k
         acquired = await resolver.aggregate(_UNIT, graph_id)
         assert acquired is not None
 
-    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine), zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=(source["graph_id"],), at=_AT,
     )
     async with engine.connect() as conn:

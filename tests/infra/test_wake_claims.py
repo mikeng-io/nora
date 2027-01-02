@@ -3,7 +3,7 @@
 import asyncio
 import functools
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import sqlalchemy as sa
 
@@ -17,6 +17,7 @@ from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.wake import WakeClosed, WakeGroup, WakePolicy
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import DUE, claim_rows, seed_due
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
@@ -27,7 +28,7 @@ OTHER_ORIGIN = f"signal:{OTHER_ROOM}"
 GROUP = WakeGroup(UNIT, None)
 POLICY = WakePolicy(
     quiet_seconds=1, cue_quiet_seconds=1, batch_max=4, max_age_seconds=120,
-    cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0,
+    cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0, zone=UTC,
 )
 
 
@@ -110,7 +111,7 @@ async def test_batches_drain_oldest_eligible_stimuli_first(scenario):
 async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scenario):
     await stimulus(scenario, "forgotten", age=10)
     await stimulus(scenario, "visible", age=5)
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
 
     store = claim_store(scenario)

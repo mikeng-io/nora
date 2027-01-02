@@ -20,6 +20,7 @@ from nora.memory import ActAuthority, ActEnvelope, Outcome, ReadingRoom, act_pas
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.domain.presentations import SETTLED_LIMIT
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -94,7 +95,7 @@ async def told(scenario, *keys, read=WHOLE_UNIT, now=NOW, bounds=BOUNDS, shown=T
     rows = [row for row in result.rows if row.graph_id in keys]
     here = RoomFacts("signal", frozenset({read.conversation_id}), UNIT, None)
     lines = render_graph_rows(rows, now=now, reading_room=here, dm_rooms=frozenset(
-        {DM, f"signal:{DM}"}))
+        {DM, f"signal:{DM}"}), zone=HONG_KONG)
     return dict(zip((row.graph_id for row in rows), lines.split("\n"), strict=True))
 
 

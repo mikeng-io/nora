@@ -11,9 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, time
 from typing import cast, get_args
+from zoneinfo import ZoneInfo
 
 from nora.domain.acquaintances import SAME_PERSON
-from nora.domain.prompt import HKT
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
 from nora.memory.domain.matters import stated_sort
@@ -46,12 +46,12 @@ class ClaimParts:
         return self == ClaimParts()
 
 
-def claim_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
+def claim_parts(raw: Mapping[str, object], part: str, zone: ZoneInfo) -> ClaimParts:
     """The parts among a writer's fields: each only where it fits, else None."""
     said = stated_parts(raw, part)
     if said.value is None or said.attribute is None:
         said = replace(said, attribute=None, value=None)
-    if not is_a_day(aware_instant(raw.get("valid_from"))):
+    if not is_a_day(aware_instant(raw.get("valid_from")), zone):
         said = replace(said, part_of_day=None)
     return said
 
@@ -80,9 +80,9 @@ def left_the_language(summary: str | None, language: str) -> bool:
             and _HAN.search(summary) is None)
 
 
-def is_a_day(begins: datetime | None) -> bool:
+def is_a_day(begins: datetime | None, zone: ZoneInfo) -> bool:
     """Whether a beginning is a day alone, whose part can be told, and not an hour of it."""
-    return begins is not None and begins.astimezone(HKT).time() == time.min
+    return begins is not None and begins.astimezone(zone).time() == time.min
 
 
 def _part_of_day(said: object) -> PartOfDay | None:

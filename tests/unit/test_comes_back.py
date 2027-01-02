@@ -10,6 +10,7 @@ from nora.domain.prompt import HKT
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.comes_back import next_time, told
+from tests.builders import HONG_KONG
 from tests.unit.test_due_and_owed import _said
 from tests.unit.test_graph_row_render import CLAIM, RENDER
 from tests.unit.test_revisions import _revised
@@ -40,7 +41,7 @@ TUESDAYS = {"every": "weekly", "at": "2026-12-01T19:00+08:00"}
         "its last day at its hour", "after its last day"])
 def test_what_comes_back_says_how_often_and_when_next(said, words):
     claim = _said("fact", repeats=said)
-    assert told(claim.repeats, NOW) == words
+    assert told(claim.repeats, NOW, zone=HONG_KONG) == words
     row = replace(CLAIM, part="fact", repeats=claim.repeats)
     assert f" {words}. " in render_graph_row(row, **RENDER | {"now": NOW})
     assert "Comes back" not in render_graph_row(
@@ -74,6 +75,7 @@ def test_a_revision_keeps_the_times_until_it_says_otherwise():
     fact = {"attribute": "other", "value": "Training", "repeats": held}
     assert _revised("fact", fact)[0]["repeats"] == held
     moved = _revised("fact", fact, repeats=TUESDAYS | {"at": "2026-12-03T19:00+08:00"})[0]
-    assert next_time(moved["repeats"], NOW) == datetime(2026, 12, 31, 19, tzinfo=HKT)
+    assert next_time(moved["repeats"], NOW,
+                     zone=HONG_KONG) == datetime(2026, 12, 31, 19, tzinfo=HKT)
     assert "repeats" not in _revised("fact", fact, repeats={})[0]
     assert _said("situation", repeats=TUESDAYS).repeats is None, "only a fact comes back"

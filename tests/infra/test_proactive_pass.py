@@ -61,6 +61,7 @@ from nora.testing import FakeRosterSource
 from nora.testing.documents import FakeDocumentReaders
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender, answering, asks_clearance
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
@@ -132,7 +133,8 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
         scenario.policy, access=access, circles=circles)
     collabs = ToolCollaborators(
         memory=MemoryDeps(engagement_graph_retrieval=wire.graph_read_tools(
-            scenario.engine, access, lineage, None, None), intention_admission=services.admission),
+            scenario.engine, access, lineage, None, None,
+            zone=HONG_KONG), intention_admission=services.admission),
         social_web=SocialWebDeps(social_actions=social_actions),
         conversation=ConversationDeps(documents=documents),
         runtime=RuntimeDeps(display_name="Nora", content_checks=False, unit_for=scope.room_unit))
@@ -144,7 +146,7 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
         metrics, services.revisions, None, None, timeout=fire_timeout or unbounded_timeout,
         wait_for=immediate_wait_for)
     turn = ProactiveFire(room, agent, wire.pass_assembler(
-        scenario.engine, access, lineage, FakeQueryEmbedder(), None), claims, acts,
+        scenario.engine, access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG), claims, acts,
         wire.delivery_arbitration(scenario.engine, policy, access), clock,
         asks_clearance(room, lineage))
     poller = ProactivePoller(
@@ -456,7 +458,7 @@ async def test_proactive_poll_never_picks_up_a_forgotten_intention(
     await seed_due(scenario, "forgotten-schedule")
     await seed_due(scenario, "retained-schedule")
     cut = await scenario.now()
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("forgotten-schedule",), at=NOW,
     )
 
@@ -491,7 +493,8 @@ async def test_send_recheck_withholds_an_intention_forgotten_after_it_was_claime
 
     class ForgetBeforeSending(ScriptedRunner):
         async def invoke(self, **call):
-            await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+            await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph,
+                                  zone=HONG_KONG).forget(
                 unit=UNIT, author=PERSON, targets=("scheduled",), at=NOW,
             )
             return await super().invoke(**call)

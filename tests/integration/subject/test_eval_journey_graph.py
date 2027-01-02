@@ -27,6 +27,7 @@ from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.sandbox import sandbox_as_of
+from tests.builders import HONG_KONG
 from tests.fakes import limits_end_once
 from tests.infra.test_changed_series import day
 from tests.infra.test_changed_series import series as series
@@ -117,7 +118,7 @@ async def test_journey_capture_never_records_a_forgotten_graph_id(
     await graph.record("before", Cause(passes=("affected-pass",)), {"before": kind}, _WAIT)
     assert graph.ref("before", kind).id == "affected"
     cut = await scenario.now()
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("affected",), at=AT,
     )
 
@@ -154,7 +155,7 @@ async def test_journey_due_time_is_unavailable_after_forget(
         await graph.record(label, Cause(passes=(pass_id,)), {label: "intention"}, _WAIT)
         assert await graph.due_of(label) == DUE
     cut = await scenario.now()
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("affected",), at=AT,
     )
 
@@ -242,7 +243,7 @@ async def test_journey_lesson_does_not_score_revoked_evidence(
     cut = await scenario.now()
     target = affected_support if forget == "support" else f"affected-{forget}"
     assert target is not None
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(target,), at=AT,
     )
 
@@ -292,7 +293,7 @@ async def test_journey_claim_does_not_score_revoked_evidence(
                 EDGE.c.unit == UNIT, EDGE.c.src_id == target, EDGE.c.type == "cites",
             ))
     assert target
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(target,), at=AT,
     )
 
@@ -365,7 +366,7 @@ async def test_reschedule_comparison_requires_both_visible_triggers(scenario, fo
     spec = {"ref": "due", "state": "rescheduled"}
     assert await graph.matches("intention", spec)
 
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(forgotten,), at=AT,
     )
     assert await graph.matches("intention", {**spec, "state": "superseded"})

@@ -38,6 +38,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.wire import admission
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import TOPIC, _authority
 from tests.infra.test_item_registration import (
     _AT,
@@ -201,7 +202,7 @@ async def test_a_pass_in_an_unlisted_room_writes_nothing_under_the_listed_one(en
         admitted_unit="u",
     )
     service = admission(engine, persons, policy, guard, room_slots=FakeRoomSlots({}),
-                        content_checks=False)
+                        content_checks=False, zone=HONG_KONG)
     turn = SimpleNamespace(message=message, tag_id="pass", tagger=None, documents=None,
                            subagents=None, computer=None, asked_about=None)
     with delivery.pass_scope(turn, "called", "", ""):

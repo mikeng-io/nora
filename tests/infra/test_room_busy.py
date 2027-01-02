@@ -24,6 +24,7 @@ from nora.memory.domain.admission_proposals import AddEdge, CreateIntention, Lin
 from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.tag import Debounce
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_pass_leftovers import CONTEXT, MESSAGE, opening
 from tests.infra.test_proactive_claims import claim_rows
@@ -58,12 +59,13 @@ def service(scenario, room_slots, **more):
     guard = LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary")
     return admission(
         scenario.engine, scenario.persons, scenario.policy, guard, content_checks=False,
-        room_slots=WakeRoomSlots(scenario.policy, room_slots), **more,
+        room_slots=WakeRoomSlots(scenario.policy, room_slots), **more, zone=HONG_KONG,
     )
 
 
 async def revise(admitter, context=WAKE):
-    proposal = parse_intention_operation(opening(op="revise", base=SUBJECT), context)
+    proposal = parse_intention_operation(opening(op="revise", base=SUBJECT), context,
+                                         zone=HONG_KONG)
     assert not isinstance(proposal, Refusal)
     [outcome] = (await admitter.admit((proposal,), context, (SUBJECT,))).outcomes
     return outcome
@@ -222,7 +224,7 @@ async def test_all_intention_mutations_yield_to_the_held_origin_room(scenario, o
         raw = {"op": operation, "base": SUBJECT}
         if operation == "close":
             raw["closing_evidence"] = "generated-witness"
-        proposal = parse_intention_operation(raw, WAKE)
+        proposal = parse_intention_operation(raw, WAKE, zone=HONG_KONG)
         assert not isinstance(proposal, Refusal)
     result = await service(scenario, room_slots).admit(
         (proposal,), WAKE, (SUBJECT, "generated-witness"),
@@ -235,7 +237,7 @@ async def test_an_inline_edge_cannot_write_from_a_held_intention(scenario):
     room_slots = slots(scenario)
     room_slots.acquire(KEY)
     admitter = service(scenario, room_slots)
-    created = parse_intention_operation(opening(), WAKE)
+    created = parse_intention_operation(opening(), WAKE, zone=HONG_KONG)
     assert isinstance(created, CreateIntention)
     proposal = replace(created, links=(
         Link(type="serves", source=SUBJECT, target=created.id, basis="committed"),

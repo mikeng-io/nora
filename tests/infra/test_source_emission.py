@@ -1,7 +1,7 @@
 """One emission policy for a source's live intake, its replayed window and its replay inputs."""
 
 
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -65,7 +65,7 @@ async def test_story_frames_stay_quiet_while_posts_wake_live_and_in_a_window(eng
                 SourceWakeRule("ride_along") if by_rule else ORDINARY
             ),
             f"social_item:instagram:{POST}": ORDINARY,
-        },
+        }, zone=UTC,
     )
     registration = _registration(emission=emission)
     writes = SocialItemWrites(engine, registration=registration)

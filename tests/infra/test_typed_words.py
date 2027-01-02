@@ -37,6 +37,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.platform.discord.parser import parse_discord_edit, parse_discord_message
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_document_sources_migration import _connect
 from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, OTHER_ROOM, PERSON, UNIT, references
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -166,7 +167,7 @@ BUDGET = GraphReadBudget(anchors=8, candidates=8, edges=8, rows=8, seconds=10)
 async def _reading(unit: Any, time: GraphReadTime) -> AsyncIterator[Any]:
     access = IdentityAccess.for_files(unit.persons, unit.policy)
     async with graph_query_engine(
-        unit.engine, access, LineagePolicy.from_policy(unit.policy, access=access),
+        unit.engine, access, LineagePolicy.from_policy(unit.policy, access=access), zone=HONG_KONG,
     ).open_audience(WIDER, frozenset(), time, BUDGET) as read:
         yield read
 

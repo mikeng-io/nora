@@ -63,7 +63,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.builders import override_config, without_range
+from tests.builders import HONG_KONG, override_config, without_range
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario
 from tests.integration.portal_world import (
@@ -150,12 +150,14 @@ class Web:
     def nora(self, model: Echo) -> Process:
         """One Nora process whose passes read and write the real graph."""
         engine, reads = self.world.engine, (self.access, self.lineage)
-        tools = memory_wire.graph_read_tools(engine, *reads, FakeQueryEmbedder(), None)
+        tools = memory_wire.graph_read_tools(engine, *reads, FakeQueryEmbedder(), None,
+                                             zone=HONG_KONG)
         return process(
             self.world, model, access=self.access,
             graph=EngagementGraph(
-                self.access, memory_wire.message_graph_ids(engine, *reads),
-                memory_wire.pass_assembler(engine, *reads, FakeQueryEmbedder(), None)),
+                self.access, memory_wire.message_graph_ids(engine, *reads, zone=HONG_KONG),
+                memory_wire.pass_assembler(engine, *reads, FakeQueryEmbedder(), None,
+                                           zone=HONG_KONG)),
             graph_tools={"graph_retrieval": tools, "engagement_graph_retrieval": tools,
                          "intention_admission": self.admission(), **self.tools}, **self.more)
 
@@ -163,7 +165,8 @@ class Web:
         return memory_wire.admission(
             self.world.engine, None, self.world.policy,
             LeakGuard(self.world.doctrine.get(applies_to="tag"), self.world.cfg.doctrine.canary),
-            content_checks=False, access=self.access, room_slots=FakeRoomSlots(rooms or {}))
+            content_checks=False, access=self.access, room_slots=FakeRoomSlots(rooms or {}),
+            zone=HONG_KONG)
 
     async def say(self, text: str, model: Acts) -> tuple[str, list[Any]]:
         """Ada writes in the web app and Nora takes the turn: her message's graph id, and what
@@ -234,7 +237,7 @@ class Web:
         """Which of these rows a pass in the group room `room` may be shown."""
         live = LiveRoom(frozenset({PERSON, OTHER}))
         async with memory_wire.graph_query_engine(
-            self.world.engine, self.access, self.lineage,
+            self.world.engine, self.access, self.lineage, zone=HONG_KONG,
         ).open_audience(
             ReadingRoom("signal", room, live, expected_unit=UNIT), frozenset(),
             GraphReadTime(datetime.now(UTC)), GraphReadBudget(20, 20, 1, 20, 12),
@@ -265,7 +268,8 @@ async def web(clean_pg_url, tmp_path, monkeypatch, aiohttp_client) -> AsyncItera
                              transcript=transcript, owed_turns=SqlOwedTurns(world.engine),
                              topology=access._topology, authority=access._authority,
                              thread_graph=lambda viewer: memory_wire.graph_query_engine(
-                                 world.engine, access, lineage, viewer_access=viewer)),
+                                 world.engine, access, lineage, viewer_access=viewer,
+                                 zone=HONG_KONG)),
         operations=public_operations(
             portal_lines=SqlPortalLines(records=world.record_store(), owe_turn=owe_turn),
             direct_access=access, primary_unit=lambda: UNIT, portal_answered=True,
@@ -709,7 +713,7 @@ async def test_reflection_over_the_private_chat_changes_nothing_in_the_group(web
     said, _ = await web.say("Fixture I would rather eat late", Acts())
     before = await web.matters()
     raw = _operation("revise", LATER, base=key, citations=[said])
-    proposal = parse_intention_operation(raw, _wake())
+    proposal = parse_intention_operation(raw, _wake(), zone=HONG_KONG)
     assert not isinstance(proposal, Refusal)
 
     result = await web.admission().admit((proposal,), _wake(), {key, said})

@@ -64,6 +64,7 @@ from nora.memory.domain.admission_proposals import (
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_read_tools import specs
@@ -543,7 +544,7 @@ async def test_handoff_note_absent_from_sent_search_portal_veto_and_forgotten_tr
     assert private_note not in json.dumps(portal_claims, default=str)
     qengine = SqlGraphQueryEngine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-    )
+        zone=HONG_KONG)
     async with qengine._open_unit(
         UNIT, "subject", GraphReadTime(AT + timedelta(minutes=1)),
         GraphReadBudget(32, 32, 64, 32, 5), subject=PERSON,
@@ -706,7 +707,7 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
     assert deed["handoff_note_id"] is None and deed["needs_answer"] is True
 
     held = datetime.now(UTC)
-    graph = wire.graph_query_engine(*_graph_access(scenario))
+    graph = wire.graph_query_engine(*_graph_access(scenario), zone=HONG_KONG)
     times = (
         GraphReadTime(AT + timedelta(minutes=1)),
         GraphReadTime(AT + timedelta(minutes=1), event_ceiling=AT + timedelta(minutes=1)),
@@ -731,10 +732,9 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
 
     assert await readable() == [(True, True)] * 3
     assert await searched() == "ok"
-    target = {
-        "message": "trigger-msg", "evidence": "evidence-msg", "folded item": deed["items"][-1],
-    }
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    target = {"message": "trigger-msg", "evidence": "evidence-msg",
+              "folded item": deed["items"][-1]}
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=(target[forgotten],), at=AT)
     assert await readable() == [(False, False)] * 3
     assert await searched() == "nothing_found"

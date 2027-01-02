@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from functools import cache, partial
 from types import SimpleNamespace
 from typing import Any, get_args
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -22,6 +23,7 @@ from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, ItemMatch,
 from nora.memory.domain.intention_operations import ItemMatchValue, RepeatUnit
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.tool_view import _wake_specs
 from tests.unit.test_cognitive_graph_admission import INTENTION, PASS, _one
 
@@ -45,7 +47,8 @@ def _surfaces():
     offered: Any = AdmissionService(
         SimpleNamespace(), SimpleNamespace(), SimpleNamespace(),  # type: ignore[arg-type]
         content_checks=False, room_slots=SimpleNamespace(),  # type: ignore[arg-type]
-        events=IntentionEvents(SimpleNamespace(), SimpleNamespace(), timezone="UTC"))  # type: ignore[arg-type]
+        events=IntentionEvents(SimpleNamespace(), SimpleNamespace(), zone=ZoneInfo("UTC")),
+        zone=HONG_KONG)
     with_events = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
         intention_admission=offered, metrics=Metrics(),
     ))))
@@ -89,7 +92,7 @@ def _variants(node: dict, defs: dict, name: str = "") -> list:
 
 def _admit(surface: str, raw: dict) -> Admitted | Refusal:
     _, parse, context = _surfaces()[surface]
-    [parsed] = parse([raw], context)
+    [parsed] = parse([raw], context, HONG_KONG)
     if isinstance(parsed, Refusal):
         return parsed
     return _one(replace(parsed, rooms=()) if hasattr(parsed, "rooms") else parsed,
@@ -303,7 +306,7 @@ def test_the_same_qualified_room_can_be_used_for_destination_condition_and_trigg
         condition={"form": "identity_event", "value": answer},
         trigger={**_SAYS, "value": {**answer, "text": "ready"}},
         deadline="2099-01-01T00:00+00:00",
-    )], context)
+    )], context, HONG_KONG)
     assert op.rooms == ("signal:group",)
     assert op.condition.value == _ANSWER
     assert op.trigger == _SAYS
@@ -314,7 +317,8 @@ def test_a_malformed_operation_still_gets_a_refusal_note(raw):
     from nora.memory.adapters.tools.intentions import _repair
 
     for field in ("target", "citations"):
-        note = _repair(Refusal("unrooted_citation", field, "row-1"), raw, claim=False)
+        note = _repair(Refusal("unrooted_citation", field, "row-1"), raw, claim=False,
+                       zone=HONG_KONG)
         assert note == "Cite a graph row grounded in observation or computation."
 
 

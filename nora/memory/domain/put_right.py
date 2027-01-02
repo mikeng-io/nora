@@ -5,8 +5,8 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from nora.domain.prompt import HKT
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_proposals import (
     CreateClaim,
@@ -27,7 +27,7 @@ _COUNTED = frozenset({"lesson", "skill", "grade"})
 
 def put_right(
     proposal: Proposal, rows: Mapping[str, RowFacts], shown: set[str], context: PassContext,
-    people: Mapping[str, str | None],
+    people: Mapping[str, str | None], zone: ZoneInfo,
 ) -> tuple[Proposal, tuple[tuple[str, str], ...]]:
     """The proposal with each shown row under the link its kind belongs to and with an end, and what
     was changed. Where it could come to have fewer people or more readers, admission refuses it."""
@@ -40,7 +40,7 @@ def put_right(
         data = _placed(data, base, rows, told)
     if isinstance(data, CreateIntention):
         own = context.occasion != "called" or people.get(data.owed_to) == "nora"
-        data = _ending(data, held, told, own=own)
+        data = _ending(data, held, told, zone, own=own)
     changed: Any = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
     return changed, tuple(told.items())
 
@@ -86,7 +86,8 @@ def _placed(data: Any, base: str | None, rows: Mapping[str, RowFacts], told: dic
 
 
 def _ending(
-    data: CreateIntention, held: RowFacts | None, told: dict[str, str], *, own: bool,
+    data: CreateIntention, held: RowFacts | None, told: dict[str, str], zone: ZoneInfo, *,
+    own: bool,
 ) -> CreateIntention:
     """A plan done only when sent keeps its end. A new one is made up only for Nora's `own`."""
     ends = held.deadline if held else None
@@ -99,5 +100,5 @@ def _ending(
             looked_at = data.review_time + timedelta(weeks=1)
             ends = max(ends or looked_at, looked_at)
     if ends is not None:
-        told["deadline"] = f"set to {ends.astimezone(HKT):%A %Y-%m-%d at %H:%M}, for it to end"
+        told["deadline"] = f"set to {ends.astimezone(zone):%A %Y-%m-%d at %H:%M}, for it to end"
     return replace(data, deadline=ends)

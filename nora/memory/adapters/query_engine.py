@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -46,10 +47,12 @@ class SqlGraphQueryEngine:
         access: IdentityAccess,
         lineage: LineagePolicy,
         *,
+        zone: ZoneInfo,
         viewer_access: MemberAccess | None = None,
         turns: ReadTurns | None = None,
     ) -> None:
         self._engine = engine
+        self.zone = zone
         self._turns = turns
         self._access = RetrievalAccess(access, lineage)
         self._viewer_access = viewer_access
@@ -151,6 +154,7 @@ class SqlGraphQueryEngine:
             async with _read_snapshot(self._engine) as conn:
                 session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
+                    self.zone,
                 )
                 try:
                     yield session

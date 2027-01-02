@@ -18,6 +18,7 @@ import nora.memory as memory
 from nora.app.operator_asking import add_steps, asking, new_files, tell
 from nora.app.operator_plan import beside, note_written, write_change, write_private, written_lines
 from nora.config import Config
+from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_sql_engine
 from nora.policy import Policy, load_policy
 
@@ -49,7 +50,8 @@ async def find(cfg: Config, url: str, plan: Path, *, per_minute: float) -> int:
     now, zone = datetime.now(UTC), ZoneInfo(cfg.cognition.timezone)
     async with asking(cfg, url) as (engine, model):
         found = await memory.wire.find_joins(
-            memory.wire.SqlMattersToJoin(engine), model, now, zone, per_minute=per_minute)
+            memory.wire.SqlMattersToJoin(engine, zone=HER_ZONE), model, now, zone,
+            per_minute=per_minute)
     write_private(plan, json.dumps({"made_at": now.isoformat(), "joins": [
         {"unit": group.unit, "part": part.id, "main": group.main.id}
         for group in found.groups for part in group.parts]}, indent=1))
@@ -67,7 +69,7 @@ async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
     done = written_lines(applied)
     counts: Counter[str] = Counter()
     engine = create_sql_engine(url)
-    matters = memory.wire.SqlMattersToJoin(engine)
+    matters = memory.wire.SqlMattersToJoin(engine, zone=HER_ZONE)
     try:
         hung = {link: now for unit in {row["unit"] for row in done} for link, now in (
             await matters.still_hung(unit, {row["id"] for row in done})).items()}

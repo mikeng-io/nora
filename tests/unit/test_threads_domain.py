@@ -14,6 +14,7 @@ from nora.memory.domain.threads import (
     waits_on,
     was_anchor,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 
@@ -30,33 +31,35 @@ def _situation(key: str, state: str = "live", sort: str | None = "plan") -> Grap
 
 
 def test_an_open_intention_serving_an_open_one_is_a_part_not_an_anchor():
-    assert not is_anchor(_intention("child"), [_intention("parent")], [], NOW)
-    assert is_anchor(_intention("child"), [_intention("parent", "ended")], [], NOW)
-    assert is_anchor(_intention("child"), [], [], NOW)
+    assert not is_anchor(_intention("child"), [_intention("parent")], [], NOW, zone=HONG_KONG)
+    assert is_anchor(_intention("child"), [_intention("parent", "ended")], [], NOW, zone=HONG_KONG)
+    assert is_anchor(_intention("child"), [], [], NOW, zone=HONG_KONG)
 
 
 def test_only_a_situation_that_still_wants_something_is_an_anchor():
-    assert is_anchor(_situation("s"), [], [], NOW)
-    assert not is_anchor(_situation("s", "retired"), [], [], NOW)
-    assert not is_anchor(_situation("s", sort="noticed"), [], [_intention("next")], NOW)
+    assert is_anchor(_situation("s"), [], [], NOW, zone=HONG_KONG)
+    assert not is_anchor(_situation("s", "retired"), [], [], NOW, zone=HONG_KONG)
+    assert not is_anchor(_situation("s", sort="noticed"), [], [_intention("next")], NOW,
+                         zone=HONG_KONG)
     # One without a sort is a matter only while an open intention rests on it.
-    assert not is_anchor(_situation("s", sort=None), [], [_intention("next", "ended")], NOW)
-    assert is_anchor(_situation("s", sort=None), [], [_intention("next")], NOW)
+    assert not is_anchor(_situation("s", sort=None), [], [_intention("next", "ended")], NOW,
+                         zone=HONG_KONG)
+    assert is_anchor(_situation("s", sort=None), [], [_intention("next")], NOW, zone=HONG_KONG)
 
 
 def test_an_intention_is_listed_by_itself_only_without_a_matter_behind_it():
     step = _intention("step")
-    assert not is_listed(step, [_situation("dinner")], [], {}, {}, NOW)
-    assert is_listed(step, [_situation("reels", sort="noticed")], [], {}, {}, NOW)
-    assert is_listed(step, [_situation("dinner", "retired")], [], {}, {}, NOW)
+    assert not is_listed(step, [_situation("dinner")], [], {}, {}, NOW, zone=HONG_KONG)
+    assert is_listed(step, [_situation("reels", sort="noticed")], [], {}, {}, NOW, zone=HONG_KONG)
+    assert is_listed(step, [_situation("dinner", "retired")], [], {}, {}, NOW, zone=HONG_KONG)
 
 
 def test_a_matter_is_listed_unless_it_hangs_under_an_open_one():
     names, dinner = _situation("names"), _situation("dinner")
-    assert is_listed(dinner, [], [], {}, {}, NOW)
-    assert not is_listed(names, [], [dinner], {}, {}, NOW)
-    assert is_listed(names, [], [_situation("dinner", "retired")], {}, {}, NOW)
-    assert is_listed(names, [], [_situation("reels", sort="noticed")], {}, {}, NOW)
+    assert is_listed(dinner, [], [], {}, {}, NOW, zone=HONG_KONG)
+    assert not is_listed(names, [], [dinner], {}, {}, NOW, zone=HONG_KONG)
+    assert is_listed(names, [], [_situation("dinner", "retired")], {}, {}, NOW, zone=HONG_KONG)
+    assert is_listed(names, [], [_situation("reels", sort="noticed")], {}, {}, NOW, zone=HONG_KONG)
 
 
 def test_a_settled_row_is_a_thread_only_when_nothing_open_outlived_it():

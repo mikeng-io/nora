@@ -25,6 +25,7 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory.wire import memory_intake
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
     _AT,
@@ -75,7 +76,7 @@ async def test_any_subjects_dispute_hides_the_claim_and_its_revisions(engine):
     graph = SqlCognitiveGraph(engine)
     await _claim(graph, "generated-private")
     await _claim(graph, "generated-readable")
-    intake = memory_intake(engine, _registration())
+    intake = memory_intake(engine, _registration(), zone=HONG_KONG)
     assert await _visible(engine, CLAIM) == {"generated-private", "generated-readable"}
     dispute = await intake.dispute(unit=_UNIT, author=_OTHER, claim_id="generated-private", at=_AT)
     assert (await _rows(engine, CLAIM))["generated-private"]["state"] == "hidden"
@@ -89,7 +90,7 @@ async def test_any_subjects_dispute_hides_the_claim_and_its_revisions(engine):
 
 async def test_another_persons_dispute_leaves_the_claim_readable_for_weighing(engine):
     await _claim(SqlCognitiveGraph(engine), "generated-claim", identities=(_PERSON,))
-    intake = memory_intake(engine, _registration())
+    intake = memory_intake(engine, _registration(), zone=HONG_KONG)
     dispute = await intake.dispute(unit=_UNIT, author=_OTHER, claim_id="generated-claim", at=_AT)
     assert (await _rows(engine, CLAIM))["generated-claim"]["state"] == "awaiting_weighing"
     assert await _visible(engine, CLAIM) == {"generated-claim"}
@@ -111,7 +112,7 @@ async def test_dispute_reports_all_live_reverse_claim_dependencies(engine):
             "state": "live", "writer": "generated", "exposure": "internal", "type": kind,
             "src_id": source, "dst_id": destination,
         })
-    dispute = await memory_intake(engine, _registration()).dispute(
+    dispute = await memory_intake(engine, _registration(), zone=HONG_KONG).dispute(
         unit=_UNIT, author=_PERSON, claim_id="generated-base", at=_AT,
     )
     stimuli = await SqlGraphStimuli(engine).read(_UNIT)
@@ -125,7 +126,7 @@ async def test_forget_request_hides_every_named_row_without_deleting(engine):
     rows = await _messages(engine)
     item_ids = {row["graph_id"] for row in rows}
     await _claim(SqlCognitiveGraph(engine), "generated-claim")
-    result = await memory_intake(engine, _registration()).forget(
+    result = await memory_intake(engine, _registration(), zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=(*item_ids, "generated-claim"), at=_AT,
     )
     assert not result.tombstoned and not result.blocked
@@ -142,7 +143,7 @@ async def test_delete_now_tombstones_a_page_and_refetch_remains_hidden(engine):
                           _AT, _AT + timedelta(days=1), {}, platform="signal")
     await pages.put(page=initial)
     (graph_id,) = await _visible(engine, FETCHED_PAGES)
-    result = await memory_intake(engine, _registration()).forget(
+    result = await memory_intake(engine, _registration(), zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=[graph_id], at=_AT, delete_now=True,
     )
     assert result.tombstoned == (graph_id,)
@@ -169,7 +170,7 @@ async def test_delete_now_keeps_blocked_targets_hidden_and_tombstones_the_others
             account_key="generated-account", owner_kind="live_invocation", owner_id="fixture",
             op="send", request={}, request_hash="fixture", message_id=blocked["id"],
         ))
-    result = await memory_intake(engine, _registration()).forget(
+    result = await memory_intake(engine, _registration(), zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=[blocked["graph_id"], removable["graph_id"]],
         at=_AT, delete_now=True,
     )
@@ -201,7 +202,7 @@ async def test_delete_now_removes_a_social_source(engine):
     assert await store.insert_item(item, person=_PERSON, origin="poll", seen_at=_AT)
     (row,) = (await _rows(engine, SOCIAL_ITEM)).values()
     graph_id = row["graph_id"]
-    result = await memory_intake(engine, registration).forget(
+    result = await memory_intake(engine, registration, zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=[graph_id], at=_AT, delete_now=True,
     )
     assert result.tombstoned == (graph_id,)
@@ -217,7 +218,7 @@ async def test_delete_now_hides_protected_act_and_records_the_source_as_blocked(
     graph_id = act["graph_id"]
     assert await _visible(engine, NORA_ACT) == {graph_id}
 
-    result = await memory_intake(engine, registration).forget(
+    result = await memory_intake(engine, registration, zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=[graph_id], at=_AT, delete_now=True,
     )
     assert not result.tombstoned

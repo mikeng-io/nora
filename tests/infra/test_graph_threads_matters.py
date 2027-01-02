@@ -13,6 +13,7 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, INTENTIO
 from nora.memory.adapters.matters import open_matters
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.domain.threads import thread_address
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_threads import (
     CANARY,
     DM_A,
@@ -148,7 +149,7 @@ async def test_what_goes_on_under_a_quiet_matter_is_told_to_a_pass_as_on_the_pag
 
     async def told() -> list[str | None]:
         async with world.scenario.engine.connect() as conn:
-            return [one.title for one in await open_matters(conn, UNIT, now, 9)]
+            return [one.title for one in await open_matters(conn, UNIT, now, 9, zone=HONG_KONG)]
 
     assert await told() == [t.title for t in await _listed(world)] == ["The flight"]
     await _note(world, "claim:luggage", "The luggage", "question")
@@ -172,7 +173,7 @@ async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_w
     assert (thread.anchor, [p.title for p in thread.parts]) == (
         trip, ["Which hotel", "The luggage"])
     async with world.scenario.engine.connect() as conn:
-        assert [one.id for one in await open_matters(conn, UNIT, now, 9)] == [trip]
+        assert [one.id for one in await open_matters(conn, UNIT, now, 9, zone=HONG_KONG)] == [trip]
 
 
 async def test_a_matter_that_was_revised_many_times_leaves_the_list_whole(world):

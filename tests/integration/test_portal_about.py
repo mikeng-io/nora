@@ -75,6 +75,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario, write_edge
@@ -281,7 +282,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
             people=door_people(world.engine, managed, room_label=lambda _platform, key: key),
             owed_turns=SqlOwedTurns(world.engine),
             thread_graph=lambda viewer: graph_query_engine(
-                world.engine, access, lineage, viewer_access=viewer)),
+                world.engine, access, lineage, viewer_access=viewer, zone=HONG_KONG)),
         operations=public_operations(
             portal_lines=SqlPortalLines(records=world.record_store(), owe_turn=owe_turn),
             direct_access=world.access(), primary_unit=lambda: UNIT, portal_answered=True,
@@ -411,8 +412,9 @@ async def _assembled(about: About) -> tuple[str, frozenset[str]]:
                              catalogue="")
 
     messages, _, shown = await EngagementGraph(
-        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
-        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
+        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads, zone=HONG_KONG),
+        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None,
+                                   zone=HONG_KONG),
     ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
              header=TAG_HEADER, room=Room(
                  platform=PORTAL, conversation_id=PERSON, roster_source=None,

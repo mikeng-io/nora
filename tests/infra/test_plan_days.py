@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -86,6 +87,23 @@ async def test_reflection_gives_a_plan_its_day_and_a_revision_moves_it(scenario)
     row = (await _claims(scenario))[moved["id"]]
     assert (row["valid_from"], row["valid_to"], row["part_of_day"]) == (
         datetime.fromisoformat(hour), _end(NEXT), None)
+
+
+async def test_a_revision_keeps_the_part_of_day_whatever_zone_counts_the_support(scenario):
+    await scenario.item("observed-source")
+    await scenario.entity("entity-ann", pointer_kind="identity", pointer_ref=A)
+    await scenario.claim(
+        "claim:dinner", part="situation", sort="plan", title="Dinner", valid_from=_start(DAY),
+        valid_to=_end(DAY), part_of_day="evening", asserted_at=NOW)
+    with wake_scope("observed-source", "entity-ann", "claim:dinner"):
+        [told] = (await propose(scenario, [{
+            **claim_payload(part="situation", sort="plan", title="Dinner", content="At Ann's.",
+                            about=[about("entity-ann")]),
+            "op": "revise", "base": "claim:dinner"}],
+            counted_by=ZoneInfo("America/New_York")))["operations"]
+        assert told["status"] == "admitted", told
+    row = (await _claims(scenario))[told["id"]]
+    assert (row["valid_from"], row["part_of_day"]) == (_start(DAY), "evening")
 
 
 async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(world):

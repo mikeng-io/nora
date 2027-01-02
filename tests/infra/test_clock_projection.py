@@ -37,6 +37,7 @@ from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.persons import Life360Membership
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -143,6 +144,7 @@ def _graph(scenario):
     return wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(
             scenario.policy, access=access, circles=circles_from_persons(scenario.persons)),
+            zone=HONG_KONG,
     )
 
 
@@ -465,6 +467,7 @@ async def test_history_reads_open_colocation_and_outing_as_open(scenario):
     room = RoomFacts("signal", frozenset({ROOM}), UNIT, None)
     lines = dict(zip(keys, render_graph_rows(
         tuple(rows[key] for key in keys), now=clock, reading_room=room, dm_rooms=frozenset(),
+        zone=HONG_KONG,
     ).splitlines(), strict=True))
     live = await _read(scenario, None, "generated-together")
 

@@ -29,6 +29,7 @@ from nora.memory import (
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.threads import thread_address
+from tests.builders import HONG_KONG
 from tests.infra.test_full_rooms import _bare_rooms
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
@@ -65,7 +66,7 @@ async def test_a_live_conversation_shows_as_a_thread_with_its_ending_and_account
     with delivery.pass_scope(_turn(message, "pass-ask"), "called", "", ""):
         context = active_act_authority().pass_context
         proposal = parse_intention_operation(
-            opening(content="Book the table", owed_to=A, citations=[said]), context,
+            opening(content="Book the table", owed_to=A, citations=[said]), context, zone=HONG_KONG,
         )
         stored = await services.admission.admit([proposal], context, frozenset({said}))
         await settle_pass()

@@ -16,6 +16,7 @@ from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.sandbox_index import _adoptable_state, _apply_index_image, index_image
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_search import (
     _POINTER_ROWS,
     _exchange,
@@ -127,7 +128,7 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
         picks = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
         picked, = [item for item in picks if item.id == gid]
     assert picked.id == gid and picked.text.endswith(f": {sentinel}")
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit=_UNIT, author=_PERSON, targets=(message_id,), at=datetime.now(UTC))
     assert gid not in await _indexed(engine)
     assert await worker(engine, url)._one(picked) is None  # a pick won before the commit
@@ -171,7 +172,7 @@ async def test_restore_capture_emits_media_denial_keys_without_payload(engine):
     before = await media.get(sha256=digest)
     assert before is not None and before.content == sentinel
 
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit=_UNIT, author=_PERSON, targets=(gid,), at=datetime.now(UTC))
     async with engine.begin() as conn:
         overlay = await read_revocations_in(conn)
@@ -192,7 +193,7 @@ async def test_forget_can_commit_while_embedder_is_running(engine, llama):
     async with engine.connect() as conn:
         picks = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
         picked, = [item for item in picks if item.id == gid]
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
 
     async def embed_document(text):
         assert text == picked.text

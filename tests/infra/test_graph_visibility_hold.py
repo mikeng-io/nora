@@ -9,6 +9,7 @@ from sqlalchemy import event
 
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -133,7 +134,7 @@ async def test_a_forget_and_a_bulk_hold_both_commit(scenario, clean_pg_url):
                 time.sleep(0.01)
 
     event.listen(scenario.engine.sync_engine, "before_cursor_execute", pause)
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     try:
         await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten-claim",), at=AT)
         outcome["forget"] = "committed"

@@ -46,6 +46,7 @@ from nora.policy import Conversation, Policy
 from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _UNIT as UNIT
 from tests.infra.test_item_registration import (
     _registration,
@@ -150,7 +151,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
         operations=public_operations(
             **common, statements=statements, fresh_proof_seconds=300,
             memory_operations=memory_intake(
-                engine, _registration()), claims=reader,
+                engine, _registration(), zone=HONG_KONG), claims=reader,
             thread_stops=thread_stops(engine, _registration()), thread_graph=lambda _access: None,
             portal_lines=lines, direct_access=access,
             primary_unit=lambda: world_box[0].unit[0], portal_answered=answered,
