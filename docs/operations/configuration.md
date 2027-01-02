@@ -119,7 +119,8 @@ record had a model: with stored settings that are gone, or were never imported, 
 With `source = "file"` a model is always demanded.
 
 So restart every service after a change that counts at the next start, not Nora alone: the public door
-goes by the time zone and by whether positions are on, the position collector by the latter. The
+goes by the time zone and by whether positions are on, the analytics service by the time zone, the
+position collector by whether positions are on. The
 collector is the one exception, and only towards off: it asks the database before each look and before
 it keeps a position, so nothing more is taken once `presence.enabled` is off there, also while the
 database cannot be read. Its status then reads as not working until the services are started again.
@@ -139,6 +140,24 @@ refused by Nora's start. Two more things are found only there:
 
 `nora config set` refuses a declared setting in that mode, and `unset`
 takes it out of the file alone.
+
+## Her time zone
+
+`[cognition] timezone` is the zone Nora lives in, by its name in the tz database, such as
+`Europe/London`. An unknown name there stops the start. Where the setting is left out, the
+variable `TZ` of the service decides, and where that is empty or unknown, Hong Kong. So give every
+service the same `TZ`, as the Compose files do.
+
+`[analytics] tz_name` is the zone the location summaries count days and hours in. Leave it out, and
+it is the zone above, also where that is held in the database. A name written there wins.
+
+An older copy of `config.example.toml` says `UTC` in both places. That counts as chosen: take the
+two lines out to follow `TZ`.
+
+A new zone counts from the next start. Counts and days that are already stored stay cut in the old
+zone, and nothing is migrated. The location summaries are the one exception: at its next start the
+analytics service makes them again in the new zone, from the positions that are still kept, which
+are those of the last `[presence] retention_days`.
 
 ## File access
 

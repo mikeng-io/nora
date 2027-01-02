@@ -27,8 +27,7 @@ _STANDING = {
     "nora/app/proactive_fire.py": {"process zone": 1},
     "nora/app/report.py": {"fixed offset": 1},
     "nora/app/social_poller.py": {"named zone": 1, "default": 1},
-    "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting itself
-    "nora/config/obs.py": {"named zone": 1, "default": 1},
+    "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting, its one fallback
     "nora/domain/blocks.py": {"process zone": 1},
     "nora/domain/framing.py": {"process zone": 1},
     "nora/domain/prompt.py": {"fixed offset": 1},

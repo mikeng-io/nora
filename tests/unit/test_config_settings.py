@@ -39,7 +39,8 @@ def rows(monkeypatch):
     return held
 
 
-def test_every_declaration_takes_its_type_and_default_from_the_config_model():
+def test_every_declaration_takes_its_type_and_default_from_the_config_model(monkeypatch):
+    monkeypatch.delenv("TZ", raising=False)
     assert {name: (one.kind, one.default) for name, one in SETTINGS.items()} == {
         "llm.provider": ("text", ""), "llm.model": ("text", None),
         "llm.reasoning_effort": ("text", "low"),
@@ -126,6 +127,21 @@ def test_stored_values_take_the_place_of_the_defaults(example_config_path, rows)
     cfg = load(example_config_path, require_secrets=False)
     assert (cfg.llm.model, cfg.cognition.quiet_seconds) == ("stored/model", 900.0)
     assert cfg.llm.reasoning_effort == "low"
+
+
+def test_location_summaries_are_in_the_stored_zone_and_else_in_the_processs(
+    example_config_path, rows, monkeypatch,
+):
+    _held_in_database(example_config_path)
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    for stored in (None, "Asia/Tokyo", "Nowhere/Else"):  # the last is refused, and named in the log
+        rows |= {} if stored is None else {"cognition.timezone": stored}
+        cfg = load(example_config_path, require_secrets=False)
+        lives = "Asia/Tokyo" if stored == "Asia/Tokyo" else "Europe/Berlin"
+        assert (cfg.cognition.timezone, cfg.analytics.tz_name) == (lives, lives)
+    assert SETTINGS["cognition.timezone"].default == "Europe/Berlin"
+    unread = load(example_config_path, require_secrets=False, reads_settings=False)
+    assert unread.analytics.tz_name == "", "who did not read her zone names none"
 
 
 def test_a_setting_that_stands_in_both_places_stops_the_start_by_its_name(
