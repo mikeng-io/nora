@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.145](https://github.com/mikeng-io/nora/compare/v8.0.144...v8.0.145) (2027-01-02)
+
+
+### Bug Fixes
+
+* **location:** a night is one to five by the clock, also after it changed ([ec99091](https://github.com/mikeng-io/nora/commit/ec99091c174b862e1d938e7005f6b5d36079abfc))
+
 ## [8.0.144](https://github.com/mikeng-io/nora/compare/v8.0.143...v8.0.144) (2027-01-02)
 
 
