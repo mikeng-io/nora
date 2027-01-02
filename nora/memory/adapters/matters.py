@@ -7,13 +7,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import cast
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import split_room
-from nora.domain.time_text import ZONE
+from nora.domain.zone import HERS
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
@@ -129,7 +128,7 @@ async def matters_like(
     read's own now."""
     at = at or sql_clock(conn, None) or cast(
         "datetime", await conn.scalar(sa.select(sa.func.now())))
-    day = last_day(matter.valid_to, ZoneInfo(ZONE)) if matter.valid_to else None
+    day = last_day(matter.valid_to, HERS) if matter.valid_to else None
     held = (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", _C.asserted_at <= at, visible_to_reads(CLAIM))
     # What is said of a day after it is over still belongs to what was planned for it.

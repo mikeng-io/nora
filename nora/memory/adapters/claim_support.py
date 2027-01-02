@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.time_text import ZONE
+from nora.domain.zone import HERS
 from nora.infra.sql.cognitive_graph_schema import CLAIM, CLAIM_SUPPORT, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
@@ -22,11 +22,11 @@ _SCOPE = ("exposure", "lineage")
 
 class SqlClaimSupport:
     def __init__(
-        self, engine: AsyncEngine, graph: SqlCognitiveGraph, *, timezone: str = ZONE,
+        self, engine: AsyncEngine, graph: SqlCognitiveGraph, *, timezone: str | None = None,
     ) -> None:
         self._engine = engine
         self._graph = graph
-        self._zone = ZoneInfo(timezone)
+        self._zone = ZoneInfo(timezone) if timezone else HERS
 
     async def rebuild(
         self, *, unit: str, claim_id: str, at: datetime, conn: AsyncConnection | None = None,

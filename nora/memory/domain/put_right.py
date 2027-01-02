@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_proposals import (
     CreateClaim,
@@ -99,5 +99,5 @@ def _ending(
             looked_at = data.review_time + timedelta(weeks=1)
             ends = max(ends or looked_at, looked_at)
     if ends is not None:
-        told["deadline"] = f"set to {ends.astimezone(HKT):%A %Y-%m-%d at %H:%M}, for it to end"
+        told["deadline"] = f"set to {ends.astimezone(HERS):%A %Y-%m-%d at %H:%M}, for it to end"
     return replace(data, deadline=ends)

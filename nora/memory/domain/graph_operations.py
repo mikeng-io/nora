@@ -7,8 +7,8 @@ from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
 
 from nora.domain.acquaintances import SAME_PERSON
-from nora.domain.prompt import HKT
 from nora.domain.time_text import read_time
+from nora.domain.zone import HERS
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -264,7 +264,7 @@ def _due(raw: Mapping[str, object]) -> date | None:
     # At either end of the calendar there is no day beside it to count to.
     if at is None or at.year in (date.min.year, date.max.year):
         raise InvalidFieldError("due")
-    return at.astimezone(HKT).date()
+    return at.astimezone(HERS).date()
 
 
 def _skill_content(raw: object, body: str) -> dict[str, object]:

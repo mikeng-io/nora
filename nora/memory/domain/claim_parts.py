@@ -13,7 +13,7 @@ from datetime import datetime, time
 from typing import cast, get_args
 
 from nora.domain.acquaintances import SAME_PERSON
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
 from nora.memory.domain.matters import stated_sort
@@ -82,7 +82,7 @@ def left_the_language(summary: str | None, language: str) -> bool:
 
 def is_a_day(begins: datetime | None) -> bool:
     """Whether a beginning is a day alone, whose part can be told, and not an hour of it."""
-    return begins is not None and begins.astimezone(HKT).time() == time.min
+    return begins is not None and begins.astimezone(HERS).time() == time.min
 
 
 def _part_of_day(said: object) -> PartOfDay | None:

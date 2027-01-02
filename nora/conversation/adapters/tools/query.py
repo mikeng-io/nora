@@ -6,7 +6,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _name_rows, _speaker
 from nora.agent.toolkit.transcript import (
@@ -29,6 +28,7 @@ from nora.domain.observation_render import (
     target_context,
 )
 from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
+from nora.domain.zone import HERS
 
 log = logging.getLogger("nora.tools")
 
@@ -99,7 +99,7 @@ def _make__head_target(deps):
             )
             t = targets.get(row.target_message_id)
             return (
-                _target_item(t, now=now_fn().astimezone(_HKT))
+                _target_item(t, now=now_fn().astimezone(HERS))
                 if t is not None
                 else {"unresolved": True}
             )
@@ -373,7 +373,7 @@ async def _observation_query__read_history(c):
             c.scope.conversation_id,
             (r.target_message_id for r in c.rows[:_HISTORY_LIMIT]),
         )
-        c.now = c.now_fn().astimezone(_HKT)
+        c.now = c.now_fn().astimezone(HERS)
         c.out = [
             {
                 "event": f"platform_observation:{r.id}",

@@ -11,7 +11,7 @@ from nora.domain.live import LiveSet
 from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
-from nora.domain.time_text import ZONE
+from nora.domain.zone import zone_name
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -211,7 +211,7 @@ def admission(
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
     skill_rules: Callable[[], SkillRules] | None = None,
-    timezone: str = ZONE,
+    timezone: str | None = None,
     metrics: Metrics | None = None,
     consent: SightingConsent | None = None,
     event_places: PlaceNames | None = None,
@@ -232,7 +232,7 @@ def admission(
         watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
         metrics=metrics, events=IntentionEvents(
             identity, RoomPlaceNames(identity, event_places) if event_places else None,
-            timezone=timezone),
+            timezone=timezone or zone_name()),
     )
 
 
@@ -244,7 +244,7 @@ def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSight
 
 def told_sightings(
     engine: AsyncEngine, registration: SqlItemRegistration, policy: Policy,
-    access: IdentityAccess, *, timezone: str = ZONE,
+    access: IdentityAccess, *, timezone: str | None = None,
 ) -> SqlToldSightings:
     """What media asks when a person says that a picture shows them."""
     rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
@@ -300,7 +300,7 @@ def watch_poller(
 
 def memory_intake(
     engine: AsyncEngine, registration: SqlItemRegistration | None = None,
-    *, timezone: str = ZONE,
+    *, timezone: str | None = None,
 ) -> SqlMemoryIntake:
     item_registration = registration or engine.get_execution_options()["item_registration"]
     return SqlMemoryIntake(
@@ -310,7 +310,7 @@ def memory_intake(
 
 
 def lesson_corrections(
-    engine: AsyncEngine, policy: Policy, access: IdentityAccess, *, timezone: str = ZONE,
+    engine: AsyncEngine, policy: Policy, access: IdentityAccess, *, timezone: str | None = None,
 ) -> LessonCorrections:
     """The operator's corrections of what was learned in the units that are on."""
     rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
@@ -325,7 +325,7 @@ def thread_stops(engine: AsyncEngine, registration: SqlItemRegistration) -> SqlT
     return SqlThreadStops(engine, registration, SqlCognitiveGraph(engine))
 
 
-def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSupport:
+def claim_support(engine: AsyncEngine, *, timezone: str | None = None) -> SqlClaimSupport:
     return SqlClaimSupport(engine, SqlCognitiveGraph(engine), timezone=timezone)
 
 def retrieval(

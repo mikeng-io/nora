@@ -587,6 +587,16 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
 
 
 @pytest.fixture(autouse=True)
+def her_zone_is_this_test_s() -> Iterator[None]:
+    """A program started inside a test lives in its own config's zone; the next test does not."""
+    from nora.domain.zone import live_in, zone_name
+
+    zone = zone_name()
+    yield
+    live_in(zone)
+
+
+@pytest.fixture(autouse=True)
 def no_log_handler_outlives_its_test() -> Iterator[None]:
     """A program started inside a test logs to that test's output. Left behind, its handler finds
     that output closed and writes a logging error into the output of whichever test logs next."""

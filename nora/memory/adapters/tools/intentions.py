@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
-from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.domain.time_text import names_weekday, read_time, weekday_apart
+from nora.domain.zone import zone_name
 from nora.memory.adapters.tools.draft_offer import DRAFT_NOW, may_draft
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
@@ -357,7 +358,7 @@ def _read_times(raw: dict) -> dict:
             out["value"] = {**value, "at": at.isoformat()} if isinstance(value, dict) \
                 else at.isoformat()
     if raw.get("kind") == "time" and "zone" not in raw:
-        out["zone"] = ZONE
+        out["zone"] = zone_name()
     return out
 
 

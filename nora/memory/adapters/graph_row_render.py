@@ -15,7 +15,7 @@ from nora.domain.lineage import PORTAL, RoomFacts, room_key
 from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.domain.sightings import said_beside
-from nora.domain.time_text import ZONE
+from nora.domain.zone import zone_name
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS
 from nora.memory.app.act_scope import (
     graph_handles,
@@ -199,7 +199,7 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
         parts.append(f"Prediction by {when(end, now)} — {row.prediction}")
     if row.part == "situation" and (
             held := event_in_span(
-                row.valid_from, row.valid_to, row.part_of_day, ZONE, row.places)):
+                row.valid_from, row.valid_to, row.part_of_day, zone_name(), row.places)):
         if row.valid_from and row.valid_to and row.valid_to < row.valid_from:
             parts.append(f"Ended at {when(row.valid_to, now)}, before its day")
         elif held.since is not None or held.day is not None:

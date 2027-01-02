@@ -11,7 +11,6 @@ from typing import Any, Literal, get_args
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.egress import mask_coordinates
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import (
     _ACTIVITY_KEY,
@@ -52,6 +51,7 @@ from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
 from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
+from nora.domain.zone import HERS
 from nora.memory import (
     DO_NOT_SHARE,
     PointerKind,
@@ -493,7 +493,7 @@ async def _room_list__unit(c):
             return (_UNCHECKED, _UNCHECKED, _UNCHECKED)
         if act.last_ts is None:
             return (act.count, act.speakers, "none on record")
-        return (act.count, act.speakers, stamp(act.last_ts, c.now.astimezone(_HKT)))
+        return (act.count, act.speakers, stamp(act.last_ts, c.now.astimezone(HERS)))
 
     c._activity = _activity
     c.activity = await asyncio.gather(*(c._activity(r) for r in c.unit.rooms))
@@ -634,7 +634,7 @@ async def _other_transcript__unit(c):
             return (True, None, {"status": "unavailable", "note": _PEOPLE_UNREAD})
         _record(c.metrics, "transcript_read", "nothing_found")
         return (True, None, {"status": "nothing_found", "note": _NO_SUCH_ROOM})
-    c.now = c.now_fn().astimezone(_HKT)
+    c.now = c.now_fn().astimezone(HERS)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
         c.before_ts = _before_bound(c.before, c.now)

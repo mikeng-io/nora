@@ -14,6 +14,8 @@ from typing import Any
 
 from aiohttp.web import AppRunner
 
+from nora.domain.zone import live_in
+
 from . import config
 from .agent.bedrock_models import ModelChoiceError
 from .app import adoption, cli, lifecycle, runtime
@@ -79,6 +81,7 @@ async def build_app(
         raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
         raise StartupError(str(exc)) from exc
+    live_in(cfg.cognition.timezone)
     try:  # built once, before anything opens; `load` has already refused a bad recogniser
         services = service_directory(cfg)
     except ValueError as exc:

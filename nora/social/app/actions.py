@@ -11,7 +11,6 @@ import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.clock import utc_now
 from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
@@ -31,6 +30,7 @@ from nora.domain.social_actions import (
     closed_code,
     sign_action_token,
 )
+from nora.domain.zone import HERS
 from nora.memory import (
     Act,
     ActAuthority,
@@ -56,8 +56,6 @@ from nora.social.app.action_policy import (
 log = logging.getLogger("nora.social.actions")
 
 _EXECUTOR = "social.action"
-#: The day a daily allowance counts over is the members' own.
-_DAY = ZoneInfo("Asia/Hong_Kong")
 #: Every adapter failure as (status, reason). The adapter's own text is never repeated.
 _FAILURES: Mapping[ActionFailureKind, tuple[ActionStatus, str]] = {
     ActionFailureKind.HALT: ("unavailable", "account_halted"),
@@ -130,7 +128,7 @@ class SocialActionExecutor:
             return False
         if self._envelope is None:
             return False
-        instant = (now or self._clock()).astimezone(_DAY)
+        instant = (now or self._clock()).astimezone(HERS)
         midnight = instant.replace(hour=0, minute=0, second=0, microsecond=0)
         try:
             spent = await self._envelope.count_since(
@@ -565,7 +563,7 @@ class SocialActionExecutor:
             earlier = await envelope.by_destination(_EXECUTOR, act.destination)
             if earlier is not None and earlier.identity.id != act.identity.id:
                 raise _Withheld("proactive_done_before")
-            midnight = self._clock().astimezone(_DAY).replace(
+            midnight = self._clock().astimezone(HERS).replace(
                 hour=0, minute=0, second=0, microsecond=0)
             spent = await envelope.count_since(_EXECUTOR, "proactive", midnight)
             if spent >= self._proactive_like_daily_budget:

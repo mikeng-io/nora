@@ -6,9 +6,8 @@ import logging
 from collections.abc import Iterable, Mapping
 from datetime import datetime, time
 from typing import cast, get_args
-from zoneinfo import ZoneInfo
 
-from nora.domain.time_text import ZONE
+from nora.domain.zone import HERS, zone_name
 from nora.memory.app.member_reads import Walk
 from nora.memory.app.thread_shape import Shape
 from nora.memory.domain.events import (
@@ -36,10 +35,10 @@ def held_event(row: GraphRow, walk: Walk) -> Event | None:
         places = places_from_json(image.get("places"))
         if image.get("sort") in MATTERS and due is not None and (
                 image.get("sort") != PLAN or begins is None or _only_noted(row)):
-            return Event(day=due, zone=ZONE, places=places, due=True)
+            return Event(day=due, zone=zone_name(), places=places, due=True)
         return event_in_span(
-            begins, ends, cast("PartOfDay", part) if part in get_args(PartOfDay) else None, ZONE,
-            places,
+            begins, ends, cast("PartOfDay", part) if part in get_args(PartOfDay) else None,
+            zone_name(), places,
         ) if image.get("sort") == PLAN else None
     if row.kind != "intention":
         return None
@@ -62,7 +61,7 @@ def _only_noted(row: GraphRow) -> bool:
     # A day that somebody said, such as today, begins at its first moment and is no such hour.
     (begins, ends), told = span(row), said_at(row)
     return (begins is not None and ends is None and told is not None and begins <= told
-            and begins.astimezone(ZoneInfo(ZONE)).time() != time.min)
+            and begins.astimezone(HERS).time() != time.min)
 
 
 def lies_in(
@@ -91,7 +90,7 @@ def event_of(
         next(filter(None, (held_event(step, walk) for step in steps)), None), own,
         [event for part in parts if is_open(part) and not is_past(part, (), now)
          and not _only_noted(part) and (event := held_event(part, walk)) and not event.due],
-        ZONE, noted=_only_noted(anchor) and not (own and own.due))
+        zone_name(), noted=_only_noted(anchor) and not (own and own.due))
 
 
 def each_once(
@@ -99,7 +98,7 @@ def each_once(
 ) -> frozenset[str]:
     """Which of the rows are told of by themselves in what is coming: one matter is one event, so a
     step or a part of the same days is told with its matter, and so is one that says no day."""
-    days = {key: event.days(ZONE) for key, event in events.items() if event}
+    days = {key: event.days(zone_name()) for key, event in events.items() if event}
     return frozenset(row.graph_id for row in rows if not any(
         matter.graph_id in days and (
             days[matter.graph_id] == days.get(row.graph_id) or _only_noted(row))

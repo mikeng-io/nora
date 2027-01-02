@@ -42,6 +42,7 @@ from nora.clients import (
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
+from nora.domain.zone import live_in
 from nora.host_cli import add_host_subcommands
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
@@ -330,9 +331,12 @@ async def execute(args: argparse.Namespace) -> int:
 
 def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
     try:
-        return load(Path(args.config), require_secrets=False, reads_settings=reads_settings)
+        cfg = load(Path(args.config), require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise CliError(str(exc)) from exc
+    if reads_settings:
+        live_in(cfg.cognition.timezone)
+    return cfg
 
 
 def _policy(cfg: Config, channels: ChannelDirectory | None = None) -> Policy:

@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 
 from nora.agent.room import who_is_meant
 from nora.agent.social_read import SOCIAL_READ_MAX, location_shown, render_items
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.interval import parse_interval
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _ambiguous_person
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry
+from nora.domain.zone import HERS
 from nora.memory import note_beside, note_sources
 from nora.social.adapters.tools.shared import (
     _SOCIAL_COLLAB,
@@ -104,7 +104,7 @@ def _make_social_read(deps):
             got[:SOCIAL_READ_MAX],
             by=who.name,
             place=place,
-            now=now_fn().astimezone(_HKT),
+            now=now_fn().astimezone(HERS),
             content_checks=content_checks,
         )
         if not shown:

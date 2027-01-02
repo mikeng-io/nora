@@ -4,7 +4,6 @@ import logging
 from types import SimpleNamespace
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _asked_about, _name_rows, note_this_room
 from nora.agent.toolkit.transcript import (
@@ -27,6 +26,7 @@ from nora.domain.media import TranscriptKind
 from nora.domain.observation_render import SourceEvent
 from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
+from nora.domain.zone import HERS
 from nora.memory import ending_note, note_beside, note_sources, remember_tool_words
 from nora.obs.tracing import annotate, span
 
@@ -192,7 +192,7 @@ async def _transcript_search__query(c):
 
 
 async def _transcript_read__window(c):
-    c.now = c.now_fn().astimezone(_HKT)
+    c.now = c.now_fn().astimezone(HERS)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
         c.before_ts = _before_bound(c.before, c.now)

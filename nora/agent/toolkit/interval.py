@@ -1,23 +1,26 @@
 """Parse calendar intervals supplied to read tools."""
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 
-_HKT = timezone(timedelta(hours=8), "HKT")
+from nora.domain.zone import HERS
+
 _BARE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_MS_DAY = 86_400_000
 
 
-def _instant(text: str) -> tuple[int, bool]:
-    """Interpret bare dates and offset-free times in Hong Kong and flag bare dates."""
+def _ms(moment: datetime) -> int:
+    return int(moment.timestamp() * 1000)
+
+
+def _instant(text: str) -> tuple[datetime, bool]:
+    """Interpret bare dates and offset-free times in her zone and flag bare dates."""
     text = text.strip()
     if _BARE_DATE.fullmatch(text):
-        d = date.fromisoformat(text)
-        return int(datetime(d.year, d.month, d.day, tzinfo=_HKT).timestamp() * 1000), True
+        return datetime.combine(date.fromisoformat(text), time.min, HERS), True
     moment = datetime.fromisoformat(text)
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=_HKT)
-    return int(moment.timestamp() * 1000), False
+        moment = moment.replace(tzinfo=HERS)
+    return moment, False
 
 
 def parse_interval(text: str) -> tuple[int, int]:
@@ -27,12 +30,14 @@ def parse_interval(text: str) -> tuple[int, int]:
     if len(parts) not in (1, 2) or not all(p.strip() for p in parts):
         raise ValueError(text)
     try:
-        start, start_bare = _instant(parts[0])
+        # The day after a date is the next on the calendar: one with a clock change is no 24 hours.
+        first, bare = _instant(parts[0])
+        start = _ms(first)
         if len(parts) == 1:
-            end = start + (_MS_DAY if start_bare else 1)
+            end = _ms(first + timedelta(days=1)) if bare else start + 1
         else:
-            end, end_bare = _instant(parts[1])
-            end += _MS_DAY if end_bare else 0
+            last, bare = _instant(parts[1])
+            end = _ms(last + timedelta(days=1) if bare else last)
     except (OverflowError, OSError) as exc:
         raise ValueError(text) from exc
     if end <= start:

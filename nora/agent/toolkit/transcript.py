@@ -7,7 +7,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.rooms import _speaker
 from nora.domain.external_files import (
     render_file_links,
@@ -21,6 +20,7 @@ from nora.domain.models import (
 from nora.domain.prompt import stamp
 from nora.domain.quote_window import first_by_ts
 from nora.domain.time_text import fold_time_text
+from nora.domain.zone import HERS
 
 ALONE_MAX_CHARS = 20
 
@@ -182,12 +182,12 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
         raise ValueError(before)
     day, minute, second, millis = shape.groups()
     if minute is None:
-        moment = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=_HKT) + timedelta(days=1)
+        moment = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=HERS) + timedelta(days=1)
     else:
         start = datetime.strptime(
             f"{day} {minute}:{second or '00'}",
             "%Y-%m-%d %H:%M:%S",
-        ).replace(tzinfo=_HKT)
+        ).replace(tzinfo=HERS)
         if millis is not None:
             moment = start + timedelta(milliseconds=int(millis))
         elif second is not None:

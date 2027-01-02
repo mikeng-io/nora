@@ -141,7 +141,8 @@ class AnalyticsConfig(BaseModel):
     # across the span: three still-cadence polls (300 s, `[presence]
     # cadence_still_seconds`). A longer gap is an outage.
     health_max_poll_gap_seconds: float = Field(default=900.0, gt=0)
-    tz_name: str = "Asia/Hong_Kong"
+    #: The zone location summaries count days and hours in; empty for `[cognition] timezone`.
+    tz_name: str = ""
     # Use a separate listener so analytics can share a host with Nora and presence.
     metrics_port: int = 9103
 

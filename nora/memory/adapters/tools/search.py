@@ -13,7 +13,6 @@ from nora.access import IdentityAccess
 from nora.agent.ports import ToolSpec
 from nora.agent.room import Room, RoomView, who_is_meant
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
     _memory_day,
     _memory_result,
@@ -23,6 +22,7 @@ from nora.agent.toolkit.results import (
 from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
+from nora.domain.zone import HERS
 from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
@@ -446,7 +446,7 @@ def _bounded_rows(
 
 
 def _day(at: datetime) -> str:
-    return at.astimezone(_HKT).isoformat(timespec="minutes")
+    return at.astimezone(HERS).isoformat(timespec="minutes")
 
 
 _GRAPH_NOTES = {

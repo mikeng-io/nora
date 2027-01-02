@@ -732,7 +732,7 @@ enabled = false
 # deviation_silence_days = 2           # silent in every room and never home for N days
 
 # health_max_poll_gap_seconds = 900    # longest poll gap a healthy collector leaves
-tz_name = "UTC"                      # the IANA zone the location summaries count days and hours in
+# tz_name = "UTC"                    # the IANA zone the location summaries count days and hours in; without it [cognition] timezone
 # metrics_port = 9103
 
 # [work_queue] — on AWS, what starts a Nora who runs without loops of her own (`nora work-door`) and

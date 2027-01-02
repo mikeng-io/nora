@@ -14,13 +14,12 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
-from zoneinfo import ZoneInfo
 
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
-from nora.domain.time_text import ZONE
 from nora.domain.token_estimate import estimate_tokens
 from nora.domain.written_language import AS_WRITTEN
+from nora.domain.zone import HERS
 from nora.memory.domain.attributes import ATTRIBUTES
 from nora.memory.domain.claim_parts import (
     SUMMARY_MAX,
@@ -153,7 +152,7 @@ def batches(claims: Iterable[ClaimToRevise]) -> list[tuple[ClaimToRevise, ...]]:
 
 
 def render_claims_to_revise(batch: Sequence[ClaimToRevise], language: str) -> str:
-    zone = ZoneInfo(ZONE)
+    zone = HERS
 
     def attrs(claim: ClaimToRevise, n: int) -> tuple[tuple[str, str], ...]:
         days = (("recorded", claim.told_at), ("until", claim.valid_to))

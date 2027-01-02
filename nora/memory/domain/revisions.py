@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, cast
 
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.memory.domain.admission_proposals import CreateClaim, Proposal, Revise, RowFacts
 from nora.memory.domain.claim_parts import is_a_day
 from nora.memory.domain.events import EventPlace, places_from_json
@@ -106,4 +106,4 @@ def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
 
 
 def _day(at: datetime | None) -> object:
-    return at and at.astimezone(HKT).date()
+    return at and at.astimezone(HERS).date()

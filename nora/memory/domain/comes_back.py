@@ -6,9 +6,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date, datetime, time
 from typing import Final, Literal, NotRequired, TypedDict
-from zoneinfo import ZoneInfo
 
-from nora.domain.time_text import ZONE, read_time
+from nora.domain.time_text import read_time
+from nora.domain.zone import HERS, zone_name
 from nora.memory.domain.operation_fields import InvalidFieldError
 from nora.memory.domain.time_trigger import TimeTrigger, decode_time_trigger
 
@@ -52,7 +52,7 @@ def next_time(held: object, now: datetime) -> datetime | None:
     series = _series(held)
     if series is None:
         return None
-    start = series.at.astimezone(ZoneInfo(ZONE))
+    start = series.at.astimezone(HERS)
     if start.time() == time.min:
         now = datetime.combine(now.astimezone(start.tzinfo).date(), time.min, start.tzinfo)
         elapsed = series.elapsed(now)
@@ -72,7 +72,7 @@ def told(held: object, now: datetime, ends: datetime | None = None) -> str | Non
     ahead = next_time(held, now)
     if ahead is None or (ends is not None and ahead > ends):
         return f"{often}, and is over"
-    local = ahead.astimezone(ZoneInfo(ZONE))
+    local = ahead.astimezone(HERS)
     return f"{often}, next on {local:%a %Y-%m-%d}" + (
         f" at {local:%H:%M}" if local.time() != time.min else ", no hour said")
 
@@ -81,5 +81,6 @@ def _series(held: object) -> TimeTrigger | None:
     if not isinstance(held, Mapping):
         return None
     rule = {name: held[name] for name in ("every", "interval", "until") if name in held}
-    return decode_time_trigger({"kind": "time", "at": held.get("at"), "zone": ZONE, "recurrence": {
-        **rule, **({} if "until" in rule else {"count": 100_000})}})
+    return decode_time_trigger({
+        "kind": "time", "at": held.get("at"), "zone": zone_name(),
+        "recurrence": {**rule, **({} if "until" in rule else {"count": 100_000})}})

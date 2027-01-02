@@ -5,7 +5,6 @@ from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
 from itertools import groupby
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -13,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.audience import NOTICE_AUDIENCES
 from nora.domain.first_account import PrivateChat
-from nora.domain.time_text import ZONE
+from nora.domain.zone import HERS
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -209,7 +208,7 @@ def ties(unit: str, at: datetime) -> sa.CTE:
 
 
 def _day_of(at: datetime) -> date:
-    return at.astimezone(ZoneInfo(ZONE)).date()
+    return at.astimezone(HERS).date()
 
 
 def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:

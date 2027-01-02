@@ -17,7 +17,7 @@ from nora.agent.egress import (
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
 from nora.domain.lineage import SAID, split_room
-from nora.domain.time_text import ZONE
+from nora.domain.zone import zone_name
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.events import IntentionEvents
@@ -118,7 +118,7 @@ class AdmissionService:
         events: IntentionEvents | None = None,
     ) -> None:
         self._store = store
-        self._events = events or IntentionEvents(identity, timezone=ZONE)
+        self._events = events or IntentionEvents(identity, timezone=zone_name())
         self._identity = identity
         self._leak_guard = leak_guard
         self._content_checks = content_checks

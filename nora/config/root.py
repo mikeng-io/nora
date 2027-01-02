@@ -179,6 +179,13 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         return self
 
     @model_validator(mode="after")
+    def _location_summaries_are_in_her_zone(self) -> Config:
+        if not self.analytics.tz_name:
+            object.__setattr__(self, "analytics", self.analytics.model_copy(
+                update={"tz_name": self.cognition.timezone}))
+        return self
+
+    @model_validator(mode="after")
     def _the_models_hold_together(self, info: ValidationInfo) -> Config:
         if not settings_unread(info):
             check_models_together(self, none=no_model(info))

@@ -4,7 +4,6 @@ import mimetypes
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.transcript import _INBOX_SUFFIX
 from nora.domain.external_files import (
@@ -21,6 +20,7 @@ from nora.domain.instagram_links import parse_link as _parse_instagram_link
 from nora.domain.media import (
     handle_hex,
 )
+from nora.domain.zone import HERS
 
 
 def _file_handle_pointer(file_code: str) -> dict:
@@ -184,9 +184,9 @@ def _file_name(name: str) -> str:
 
 
 def _file_modified(ms: int | None) -> str:
-    """Render the provider's modification time in Hong Kong time."""
+    """Render the provider's modification time in her zone."""
     if ms is None:
         return ""
-    return datetime.fromtimestamp(ms / 1000, tz=ZoneInfo("Asia/Hong_Kong")).isoformat(
+    return datetime.fromtimestamp(ms / 1000, tz=HERS).isoformat(
         timespec="minutes",
     )

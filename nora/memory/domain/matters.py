@@ -11,9 +11,8 @@ from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Final, Literal
-from zoneinfo import ZoneInfo
 
-from nora.domain.time_text import ZONE
+from nora.domain.zone import HERS
 from nora.memory.domain.situation_ends import EXCHANGE_AGE
 
 PLAN: Final = "plan"
@@ -61,7 +60,7 @@ def day_over(due: date | None) -> datetime | None:
     """When the day something is due by is over; what is not done then is overdue."""
     if due is None:
         return None
-    return datetime.combine(due + timedelta(days=1), time(), ZoneInfo(ZONE))
+    return datetime.combine(due + timedelta(days=1), time(), HERS)
 
 
 def overdue(due: date | None, now: datetime) -> bool:

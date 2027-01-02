@@ -36,6 +36,7 @@ from nora.config import ConfigError, load
 from nora.config.reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus
 from nora.domain.resource_registry import DiscoveredRooms
+from nora.domain.zone import live_in
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
 from nora.infra.sql.resource_registry import StoredChannelDirectory
@@ -429,6 +430,8 @@ def public_door_process(
         cfg = load(config_path, require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise PublicDoorStartupError(str(exc)) from None
+    if reads_settings:
+        live_in(cfg.cognition.timezone)
     return PublicDoorProcess(cfg, listen=listen)
 
 

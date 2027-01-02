@@ -14,6 +14,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from nora.domain.zone import live_in
+
 from .. import config
 from ..config import ConfigError
 from ..obs.bootstrap import start_tracing
@@ -108,6 +110,7 @@ async def _tick(
 
 async def _run(config_path: Path, *, rebuild: bool = False) -> None:
     cfg = config.load(config_path, require_secrets=False)
+    live_in(cfg.cognition.timezone)
     setup_logging(
         service="analytics",
         level=cfg.obs.logging.level,

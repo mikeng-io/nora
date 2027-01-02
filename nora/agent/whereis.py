@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
-from zoneinfo import ZoneInfo
+
+from nora.domain.zone import HERS
 
 from ..domain.clearance import Clearance
 from ..domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
@@ -86,12 +87,11 @@ STALE_AFTER_MS = 45 * 60_000
 # A phone that does not answer a ping costs the whole wait. Somebody known not to drive is still
 # about where a fix this young says, and the answer gives its age.
 _FRESH_MS = 3 * 60_000
-_TZ = ZoneInfo("Asia/Hong_Kong")
 
 
 def recorded_iso(ts_ms: int) -> str:
     """Render RFC 3339 in household time so the model need not convert epoch milliseconds."""
-    return datetime.fromtimestamp(ts_ms / 1000, tz=_TZ).isoformat(timespec="seconds")
+    return datetime.fromtimestamp(ts_ms / 1000, tz=HERS).isoformat(timespec="seconds")
 
 
 def _fresh(fix: PresenceFix | None, now: int) -> bool:
