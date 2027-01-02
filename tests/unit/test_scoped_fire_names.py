@@ -31,6 +31,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 from tests.unit.test_fire_path import T0, _job_occasion
 
@@ -79,7 +80,7 @@ async def _managed_fire_path(
         runner=None, adapters={}, registry=None,                    # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0, access=access)
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG, access=access)
 
 
 async def test_the_occasion_rooms_nickname_renders_through_the_fire_turn():

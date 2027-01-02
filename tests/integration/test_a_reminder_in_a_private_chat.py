@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -116,7 +117,8 @@ class Fire:
                 world.engine, web.access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG),
             BeforeSending(web.access, lineage, lambda platform, id_: Room(
                 platform=platform, conversation_id=id_, roster_source=None,
-                access=web.access)))
+                access=web.access)),
+            zone=ZoneInfo(world.cfg.cognition.timezone))
 
     async def look(self, at: datetime = DUE) -> list[str]:
         """What stands in Ada's room by her own account after a look at `at`."""

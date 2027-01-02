@@ -7,6 +7,7 @@ from datetime import timedelta
 from functools import partial
 from unittest.mock import patch
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -84,11 +85,11 @@ class CountedRetrieval(SqlRetrieval):
             self.follows_links.append(graph._read.follows_links)
 
 
-def _assembler(scenario: Scenario) -> PassAssembler:
+def _assembler(scenario: Scenario, zone: ZoneInfo = HONG_KONG) -> PassAssembler:
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.pass_assembler(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        FakeQueryEmbedder(), None, zone=HONG_KONG,
+        FakeQueryEmbedder(), None, zone=zone,
     )
 
 

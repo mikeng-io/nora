@@ -13,7 +13,6 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
-from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
@@ -59,6 +58,7 @@ from nora.domain.ports import (
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.self_presence import Presence
 from nora.domain.subagents_context import SubagentsView
+from nora.domain.values import now_utc
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.portal_records import portal_owners, with_card
@@ -134,7 +134,7 @@ class TranscriptInjection:
         # The graph's one clock (`build_dependencies`' `clock`), so a harness
         # at a fixed instant ranks and dates the pre-fetch at that instant.
         # `None` is the wall clock.
-        self._clock = clock or local_now
+        self._clock = clock or now_utc
         # A past-time subject's clock stops the history read at the turn's instant and shows a
         # replayed trigger once, since its database holds later rows and the recorded original.
         # Production passes `None` and reads exactly as before.

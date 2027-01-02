@@ -39,7 +39,7 @@ from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import _maintenance, sandbox_database
 from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
-from nora.subject.story import load_story
+from nora.subject.story import ZONE, load_story
 from nora.subject.story_places import Phones, Whereabouts
 from nora.subject.story_unit import identity_toml, policy_toml
 from tests.fixtures.story_pair import MARK, write_pair
@@ -108,7 +108,8 @@ def _runner(tmp_path, story, source, saved, model, config, **overrides):
         subject=SubjectSpec(
             config=config, database_url="", workdir=tmp_path / "unused",
             policy=policy_toml(story), identity=identity_toml(story),
-            overrides={"heartbeat.enabled": True, "memory.index.embed": False,
+            overrides={"cognition.timezone": ZONE,
+                       "heartbeat.enabled": True, "memory.index.embed": False,
                        "search.enabled": True, "search.provider": "tavily", **overrides}),
         model=model, judge_model=JUDGE, rubrics=rubrics(tmp_path),
         budget=RunBudget(max_requests=99, max_output_tokens=40_000_000),

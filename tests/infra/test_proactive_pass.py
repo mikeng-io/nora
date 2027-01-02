@@ -148,7 +148,7 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
     turn = ProactiveFire(room, agent, wire.pass_assembler(
         scenario.engine, access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG), claims, acts,
         wire.delivery_arbitration(scenario.engine, policy, access), clock,
-        asks_clearance(room, lineage))
+        asks_clearance(room, lineage), zone=HONG_KONG)
     poller = ProactivePoller(
         claims, slots() if room_slots is None else room_slots,
         ProactiveLanding(scenario.policy, access, {sender.platform}), turn, clock,

@@ -280,7 +280,7 @@ def render_messages(
     timestamp: Callable[[Row], int | None],
     replying_to: Callable[[Row], int | None] = lambda _: None,
     tag: str = "m",
-    now: datetime | None = None,
+    now: datetime,
     edited: Callable[[Row], int | None] = lambda _: None,
     was: Callable[[Row], str | None] = lambda _: None,
     turn: Callable[[Row], str | None] = lambda _: None,
@@ -292,7 +292,6 @@ def render_messages(
 ) -> str:
     """Delimit messages with escaped elements so embedded newlines cannot forge
     another message."""
-    clock = now or datetime.now().astimezone()
     stamps = [timestamp(r) for r in rows]
 
     def _edited_after(i: int, changed: int) -> str | None:
@@ -307,11 +306,11 @@ def render_messages(
         changed = edited(row)
         return (
             ("n", str(i)),
-            ("at", event_time(ts, clock) if ts is not None else None),
+            ("at", event_time(ts, now) if ts is not None else None),
             ("s", one_line(speaker(row))),
             ("turn", turn(row)),
             ("to", None if parent is None else str(parent)),
-            ("e", event_time(changed, clock) if changed is not None else None),
+            ("e", event_time(changed, now) if changed is not None else None),
             ("after", _edited_after(i, changed) if changed is not None else None),
             ("was", was(row) if changed is not None else None),
             ("reactions", reactions(row)),

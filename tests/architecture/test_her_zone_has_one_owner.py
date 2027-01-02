@@ -17,15 +17,7 @@ _CONSTANTS = frozenset({"HER_ZONE", "HKT", "_HKT", "LOCAL_TZ"})
 
 #: What each file still has of each kind. It only shrinks, and nothing of memory comes in.
 _STANDING = {
-    "nora/agent/clock.py": {"process zone": 1},
-    "nora/agent/runtime_tools.py": {"process zone": 1},
-    "nora/app/fire.py": {"process zone": 1},
-    "nora/app/proactive_fire.py": {"process zone": 1},
     "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting, its one fallback
-    "nora/domain/blocks.py": {"process zone": 1},
-    "nora/domain/framing.py": {"process zone": 1},
-    "nora/engagement/live.py": {"process zone": 1},
-    "nora/engagement/pipeline.py": {"process zone": 1},
     "nora/subject/story.py": {"named zone": 1},
 }
 

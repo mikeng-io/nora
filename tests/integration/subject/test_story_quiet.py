@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime
 
 import pytest
@@ -19,22 +18,11 @@ from nora.infra.sql.bridge_store import WORK_UNFINISHED
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
-from nora.subject.story import ZONE
 from nora.subject.story_quiet import QuietRooms
 from tests.integration.subject.eval_runner_support import GeneratedModel, evidence_run
 from tests.integration.subject.test_story_play import _cases, _runner, _shown
 from tests.integration.subject.test_story_play import _credentials as _credentials
 from tests.integration.subject.test_story_play import empty as empty
-
-
-@pytest.fixture(autouse=True)
-def _zone(monkeypatch):
-    """The story's own zone, wherever the test runs: Nora reads the process's."""
-    with monkeypatch.context() as patched:
-        patched.setenv("TZ", ZONE)
-        time.tzset()
-        yield
-    time.tzset()
 
 
 @pytest.mark.parametrize("on", [True, False], ids=["switch on", "switch off"])

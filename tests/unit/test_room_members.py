@@ -14,6 +14,7 @@ from nora.domain.models import NormalizedMessage
 from nora.engagement.context import TranscriptInjection
 from nora.persons import load_persons
 from nora.policy import load_policy
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 
 IDENTITY = """
@@ -143,6 +144,7 @@ async def test_the_fire_path_fills_room_members_through_build_context(tmp_path):
         runner=None, adapters={}, registry=None,  # type: ignore[arg-type]
         canary="c", display_name="Nora", ai_peer="nora", context_window=40,
         limits={}, timeout_seconds=120.0, clock=lambda: datetime(2026, 9, 28, tzinfo=UTC),
+        zone=HONG_KONG,
         policy=load_policy(tmp_path / "p2.toml"),
     )
     ctx = await path.build_context(_job_occasion(requester_person_id="miles_novak"))

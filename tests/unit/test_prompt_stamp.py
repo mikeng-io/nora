@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+from nora.app.fire import proactive_occasion
 from nora.domain.prompt import stamp
+from tests.unit.test_fire_path import _proactive_row
 
 HKT = timezone(timedelta(hours=8), "HKT")
 NOW = datetime(2026, 9, 25, 10, 0, tzinfo=HKT)   # a Friday morning
@@ -33,3 +36,10 @@ def test_stamps_do_not_age_with_the_read():
                  timedelta(hours=30), timedelta(days=5)):
         ts = _ms(NOW - back)
         assert stamp(ts, NOW) == stamp(ts, NOW + timedelta(days=1))
+
+
+def test_a_proactive_turn_dates_its_note_in_the_zone_it_is_given():
+    row = _proactive_row(created_at=datetime(2026, 9, 1, 2, tzinfo=UTC),
+                         due_at=datetime(2026, 9, 1, 14, tzinfo=UTC))
+    event = proactive_occasion([row], ZoneInfo("America/Sao_Paulo"))
+    assert "decided 31 Aug 23:00, for 1 Sep 11:00" in event.header(None, row.due_at)

@@ -46,7 +46,7 @@ from ..language.documents_render import render_documents
 from ..language.presence_render import render_presence
 from ..language.subagents_render import render_subagents
 from ..memory import graph_handles
-from .clock import local_now, state_time
+from .clock import state_time
 from .egress import mask_coordinates
 
 # Keep framing strings together in the domain so all prompts share one vocabulary.
@@ -56,13 +56,10 @@ def _message(role: str, text: str) -> dict:
     return {"role": role, "content": [{"text": text}]}
 
 
-def _now_line(now: datetime | None, view: ComputerView | None = None) -> str:
+def _now_line(now: datetime, view: ComputerView | None = None) -> str:
     """Supply local time every turn so relative dates need no optional tool call."""
-    if now is None:
-        now = local_now()
     if view and view.instance:
-        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="minutes")
-                   if view.state_at else "unavailable")
+        read_at = evidence_time(view.state_at, now) if view.state_at else "unavailable"
         return ClockLine(state_time(now), view.revision, read_at).render()
     return ClockLine(state_time(now)).render()
 

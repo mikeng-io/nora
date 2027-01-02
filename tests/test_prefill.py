@@ -23,6 +23,7 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import escape_attr
 from nora.domain.subagents_context import SubagentLine, SubagentsView
+from tests.builders import HONG_KONG
 
 _NOW = datetime(2026, 10, 7, tzinfo=UTC)
 
@@ -349,7 +350,7 @@ def test_engagement_prefill_closes_as_the_assistant():
 def test_a_due_intention_has_no_shared_instruction_that_requires_a_reply():
     from nora.domain.framing import ProactiveHeader
 
-    header, closing = engagement_prefill(ProactiveHeader(()).render())
+    header, closing = engagement_prefill(ProactiveHeader((), HONG_KONG).render())
     tag = _tag(_ctx(_rows("hi"), body=""))
     assert "silence is a complete answer" in header["content"][0]["text"]
     assert "reply" not in closing["content"][0]["text"]
@@ -403,9 +404,7 @@ def test_the_prefill_states_the_current_time():
 
 
 def test_the_clock_line_names_its_zone_and_the_place_it_is_named_for():
-    from zoneinfo import ZoneInfo
-
-    now = datetime(2026, 9, 23, 23, 7, tzinfo=ZoneInfo("Asia/Hong_Kong"))
+    now = datetime(2026, 9, 23, 23, 7, tzinfo=HONG_KONG)
     assert "Wed 2026-09-23T23:07+08:00 (Asia/Hong_Kong)" in _body(_ctx(), now=now)
 
 

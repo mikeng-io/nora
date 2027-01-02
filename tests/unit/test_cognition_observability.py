@@ -564,7 +564,7 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
     )
     fire = ProactiveFire(
         room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), _Acts(), _Recheck(),
-        lambda: _NOW, ANYBODY,
+        lambda: _NOW, ANYBODY, zone=HONG_KONG,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
@@ -672,7 +672,7 @@ async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence
     )
     fire = ProactiveFire(
         room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), acts, _Recheck(),
-        lambda: _NOW, ANYBODY,
+        lambda: _NOW, ANYBODY, zone=HONG_KONG,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,

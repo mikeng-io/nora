@@ -423,6 +423,7 @@ async def compose_fire_and_proactive(
             capabilities.revisions, core.tool_call_log_store, core.reasoning_strip_store,
         ),
         capabilities.graph_assembler, capabilities.sending,
+        zone=cfg.cognition.zone,
     )
     job_results = compute_poller(
         allowlist=core.allowlist, background=platforms.background, blobs=platforms.blobs,

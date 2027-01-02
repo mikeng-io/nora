@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.sent import SentKind
+from nora.domain.values import ensure_utc
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
@@ -62,6 +63,9 @@ class GraphReadTime:
             raise ValueError("graph read time must be timezone-aware")
         if self.event_ceiling is not None and self.system_at is not None:
             raise ValueError("graph read takes one time domain")
+        # In UTC, so that what is counted back from it is that long over a clock change too.
+        for name, at in zip(("clock", "event_ceiling", "system_at"), times, strict=True):
+            object.__setattr__(self, name, None if at is None else ensure_utc(at))
 
     @property
     def seed_end(self) -> datetime | None:

@@ -7,6 +7,7 @@ import pytest
 
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.framing import ProactiveHeader
+from tests.builders import HONG_KONG
 
 # All room audiences share the same rules.
 AUTHORED = (
@@ -126,7 +127,7 @@ def test_no_audience_of_hers_is_degenerate(doctrine_store, audience: str):
 
 
 def test_a_proactive_turn_can_stay_silent(doctrine_store):
-    text = " ".join(ProactiveHeader(rows=()).render().split())
+    text = " ".join(ProactiveHeader(rows=(), zone=HONG_KONG).render().split())
     assert "silence is a complete answer here, not a failure" in text
     assert "most turns like this one end that way" in text
     for audience in ("tag", "heartbeat", "proactive", "live"):
