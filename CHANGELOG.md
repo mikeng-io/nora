@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.150](https://github.com/mikeng-io/nora/compare/v8.0.149...v8.0.150) (2027-01-02)
+
+
+### Bug Fixes
+
+* **agent:** let an interval end on the last date there is ([9573310](https://github.com/mikeng-io/nora/commit/957331056bdbba8dbd3a137de04627d092aacd30))
+* **app:** let the one setting reach every part that takes her zone ([24a4a8c](https://github.com/mikeng-io/nora/commit/24a4a8c34a343bc5fcb03431714a9a94752beffc))
+* **config:** let one setting decide her zone ([d611513](https://github.com/mikeng-io/nora/commit/d611513b814d88f70c69adb9b1e8bfea1d074115))
+* **engagement:** tell turns and fires the time in her own zone ([b27f0f6](https://github.com/mikeng-io/nora/commit/b27f0f65d52e11582a54cc147335fa403e6a9c98))
+
 ## [8.0.149](https://github.com/mikeng-io/nora/compare/v8.0.148...v8.0.149) (2027-01-02)
 
 
