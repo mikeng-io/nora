@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.148](https://github.com/mikeng-io/nora/compare/v8.0.147...v8.0.148) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** keep what is written on the zone of the graph's reads ([1d66a29](https://github.com/mikeng-io/nora/commit/1d66a291707ec698989b7edd7d88ab1b23cbfac1))
+
 ## [8.0.147](https://github.com/mikeng-io/nora/compare/v8.0.146...v8.0.147) (2027-01-02)
 
 
