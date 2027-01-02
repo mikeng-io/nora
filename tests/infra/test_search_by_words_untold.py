@@ -30,6 +30,7 @@ from nora.memory.adapters.query_engine_search import _talks
 from nora.memory.domain.query_engine import SeedWindow
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -177,7 +178,8 @@ async def _shown(scenario) -> tuple[list[str], list[str], list[str], str]:
     # and whether more is said to lie outside the time.
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG)
     time = GraphReadTime(AT, seed_window=SeedWindow(AT - timedelta(days=1), AT))
     async with engine.open_audience(
         READ, frozenset(), time, GraphReadBudget(20, 128, 20, 40, 12),
@@ -253,7 +255,8 @@ async def _reading(scenario, reader, time):
     """A read for `reader`, and by its id what each talk is called."""
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG)
     x = GRAPH_EXCHANGE.c
     async with engine.open_audience(
         reader, frozenset(), time, GraphReadBudget(20, 128, 20, 40, 12),

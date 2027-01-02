@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.memory.wire import memory_intake
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_disputes import _OTHER, _claim, _visible
 from tests.infra.test_item_registration import (
@@ -56,7 +57,8 @@ def _dispute(engine, *, speaker: str = _PERSON):
             ),
             collaborators=ToolCollaborators(
                 memory=MemoryDeps(
-                    graph_retrieval=object(), memory_intake=memory_intake(engine, _registration())
+                    graph_retrieval=object(), memory_intake=memory_intake(engine, _registration(),
+                                                                          zone=HONG_KONG)
                 ),
             ),
         ),

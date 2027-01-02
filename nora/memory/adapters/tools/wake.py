@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from functools import partial
 from types import SimpleNamespace
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from pydantic import PlainSerializer, WrapValidator
 
@@ -198,10 +199,10 @@ GradeStage = Callable[[list[Proposal | Refusal], set[str]], Awaitable[list[Grade
 _NONE_KEPT = "No earlier grade for this claim is kept. Send the grade again to have one stored."
 
 
-def _grade_result(check: GradeCheck, raw: Any) -> dict:
+def _grade_result(check: GradeCheck, raw: Any, zone: ZoneInfo) -> dict:
     """One proposed grade's outcome, with what the judge can do about a refusal."""
     if check.problem is not None:
-        result = _grade_problem(check.problem, raw)
+        result = _grade_problem(check.problem, raw, zone)
         if check.dropped:
             result["note"] += f" {_NONE_KEPT}"
         return result
@@ -213,8 +214,8 @@ def _grade_result(check: GradeCheck, raw: Any) -> dict:
     return {"status": "ok", "note": "Kept for admission when the review ends."}
 
 
-def _grade_problem(outcome: Refusal | Unavailable, raw: Any) -> dict:
-    result = _entry(outcome, raw, claim=True)
+def _grade_problem(outcome: Refusal | Unavailable, raw: Any, zone: ZoneInfo) -> dict:
+    result = _entry(outcome, raw, zone, claim=True)
     if not isinstance(outcome, Refusal):
         return result
     expired = isinstance(raw, Mapping) and raw.get("grade") == "expired"
@@ -235,13 +236,14 @@ def _grade_problem(outcome: Refusal | Unavailable, raw: Any) -> dict:
     return result
 
 
-def _grade_answer(checks: list[GradeCheck], operations: list) -> dict:
+def _grade_answer(checks: list[GradeCheck], operations: list, zone: ZoneInfo) -> dict:
     status, note = "ok", "Proposals staged for admission after the review ends."
     if any(isinstance(check.problem, Unavailable) for check in checks):
         status, note = "unavailable", "Some grades could not be checked. Send them again."
     elif any(check.problem is not None for check in checks):
         status, note = "refused", "Use the operation results to repair individual refusals."
-    results = [_grade_result(check, raw) for check, raw in zip(checks, operations, strict=True)]
+    results = [_grade_result(check, raw, zone)
+               for check, raw in zip(checks, operations, strict=True)]
     return {"status": status, "operations": results, "note": note}
 
 
@@ -395,9 +397,10 @@ class WakeToolSurface:
             if stage is None or context is None or shown is None:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
-            resolved = [resolve_operation_handles(raw) for raw in operations]
-            checks = await stage(self._parse_graph(resolved, context), shown)
-            answer = _grade_answer(checks, operations)
+            zone = self._admission.zone
+            resolved = [resolve_operation_handles(raw, zone) for raw in operations]
+            checks = await stage(self._parse_graph(resolved, context, zone), shown)
+            answer = _grade_answer(checks, operations, zone)
             _record(self._metrics, "graph_propose", answer["status"])
             return answer
 
@@ -413,7 +416,9 @@ class WakeToolSurface:
             _describe_inputs(name, tools[name].tool_spec["inputSchema"]["json"])
         return list(tools.values())
 
-    def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
+    def _parse_graph(
+        self, operations: list, context: PassContext, zone: ZoneInfo,
+    ) -> list[Proposal | Refusal]:
         refs = operation_refs(operations, self._allowed_operations)
         parsed: list[Proposal | Refusal] = []
         for raw in operations:
@@ -425,13 +430,14 @@ class WakeToolSurface:
             if isinstance(raw, Mapping) and unknown_attribute(raw):
                 self._metrics.inc("nora_claim_attribute_unknown_total", writer="reflection")
             parsed.append(parse_graph_operation(
-                raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
+                raw, context, self._allowed_operations, refs, zone=zone,
+                parts=self._allowed_parts,
             ))
         return parsed
 
 
 def _parse_wake_commit(
-    operations: list, context: PassContext, *, events: bool = False,
+    operations: list, context: PassContext, zone: ZoneInfo, *, events: bool = False,
 ) -> list[Proposal | Refusal]:
     topics = operation_refs(operations, _TOPIC_OPERATION)
     parsed: list[Proposal | Refusal] = []
@@ -439,12 +445,14 @@ def _parse_wake_commit(
         if context.occasion == "wake" and isinstance(raw, Mapping):
             op = raw.get("op")
             if op == "create_entity":
-                parsed.append(parse_graph_operation(raw, context, _TOPIC_OPERATION, topics))
+                parsed.append(parse_graph_operation(
+                    raw, context, _TOPIC_OPERATION, topics, zone=zone))
                 continue
             if op == "answer_deed":
                 deed = raw.get("deed")
                 default_rev = pass_deed_revision(deed) if isinstance(deed, str) else None
                 parsed.append(parse_answer_deed(raw, context, default_revision=default_rev))
                 continue
-        parsed.append(parse_intention_operation(raw, context, topics=topics, events=events))
+        parsed.append(parse_intention_operation(
+            raw, context, zone=zone, topics=topics, events=events))
     return parsed

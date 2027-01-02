@@ -23,6 +23,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import (
     AT,
     DM,
@@ -47,7 +48,7 @@ def reader(scenario: Scenario) -> SqlPassAnchors:
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return SqlPassAnchors(scenario.engine, access, LineagePolicy.from_policy(
         scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
-    ))
+    ), zone=HONG_KONG)
 
 
 async def pointers(scenario: Scenario) -> None:

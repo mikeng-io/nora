@@ -20,6 +20,7 @@ from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput,
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_shapes import (
     COMMON_REVIEW_TERM,
     REVIEW_PROBE_NOW,
@@ -159,14 +160,14 @@ async def called_graph_assembler(scenario, access, *, seed=True, model="fixture-
             ).values(embedding=vector, embedding_model=model))
     embedder = FakeQueryEmbedder({"An addressing message": vector})
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    return wire.pass_assembler(scenario.engine, access, lineage, embedder, model)
+    return wire.pass_assembler(scenario.engine, access, lineage, embedder, model, zone=HONG_KONG)
 
 
 async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
-    adapter = SqlRetrieval(scenario.engine, access, lineage, None)
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
+    adapter = SqlRetrieval(scenario.engine, access, lineage, None, zone=HONG_KONG)
     term = "Synthetic orbital calibration announcement"
     if cut is None:
         await scenario.claim("measure-prior")
@@ -273,7 +274,7 @@ async def _timed_background_passes(scenario, *, seed):
 async def _timed_adversarial_searches(scenario, *, vector_seeded, seed, real_unit_growth=False):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     time = GraphReadTime(REVIEW_PROBE_NOW)
     budget = GraphReadBudget(12, 12, 12, 12, 12)
     query = [1.0, *([0.0] * 2047)]

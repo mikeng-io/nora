@@ -50,6 +50,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
     InMemoryActStore,
 )
+from tests.builders import HONG_KONG
 from tests.hang_guard import ends
 
 _SECRET = b"unit-test-signing-secret-32bytes"
@@ -712,7 +713,7 @@ async def test_a_follow_outcome_rendered_from_the_graph_names_no_account_id(
             close_when={}, distance=None, already_shown=False,
         ) for source, image in images.items()
     ], now=_NOW, reading_room=RoomFacts("signal", frozenset({_ROOM}), _UNIT, None),
-        dm_rooms=frozenset())
+        dm_rooms=frozenset(), zone=HONG_KONG)
     assert "Verdict done" in rendered and shown in rendered
     assert not _RAW.search(rendered)
 

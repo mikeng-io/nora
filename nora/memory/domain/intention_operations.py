@@ -3,6 +3,7 @@
 from collections.abc import Collection, Mapping
 from typing import Literal, NotRequired
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from typing_extensions import TypedDict
 
@@ -346,8 +347,8 @@ _KEYS = {
 
 
 def parse_intention_operation(
-    raw: object, context: PassContext, *, topics: Mapping[str, str] | None = None,
-    events: bool = False,
+    raw: object, context: PassContext, *, zone: ZoneInfo,
+    topics: Mapping[str, str] | None = None, events: bool = False,
 ) -> IntentionProposal | Refusal:
     """Return a proposal or the field the model needs to repair. An `event` is taken only where
     `events` are."""
@@ -380,7 +381,7 @@ def parse_intention_operation(
                 id=_id(), basis="committed", scope=Scope(context.unit, exposure=None),
                 base=_string(raw, "base"), ending="dropped", citations=_ids(raw, "citations"),
             )
-        intention = _intention(raw, context, topics or {})
+        intention = _intention(raw, context, topics or {}, zone)
         if op == "revise":
             return Revise(base=_string(raw, "base"), replacement=intention)
         return intention
@@ -477,7 +478,7 @@ def _principal(raw: Mapping[str, object], field: str, context: PassContext) -> s
 
 
 def _intention(
-    raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str],
+    raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str], zone: ZoneInfo,
 ) -> CreateIntention:
     content = without_row_header(_string(raw, "content"))
     form = raw.get("form")
@@ -544,7 +545,7 @@ def _intention(
         delivery_mode=str(mode), trigger=trigger, citations=_ids(raw, "citations"),
         links=(*links, *about_links(raw, graph_id, topics)),
         rooms=rooms, replace_about="about" in raw,
-        event=parse_event(raw["event"]) if "event" in raw else None,
+        event=parse_event(raw["event"], zone) if "event" in raw else None,
     )
 
 

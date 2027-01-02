@@ -37,6 +37,7 @@ from nora.policy import Policy
 from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
 
 JPEG = "image/jpeg"
@@ -108,7 +109,7 @@ class Rooms:
         """The picture as memory opens it by its id for whoever is in `room`."""
         w = self.world
         found = await wire.retrieval(
-            w.engine, w.access, w.lineage(), FakeQueryEmbedder(), None,
+            w.engine, w.access, w.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG,
         ).retrieve(room or w.reading(), RetrievalAnchors(graph_ids=(await self.item(message),)),
                    declaration("wake").bounds(await w.clock()))
         rows = [row for row in found.rows if row.source == "media_item"]
@@ -118,7 +119,7 @@ class Rooms:
         """What memory gives whoever is in the picture's room and asks for the name itself."""
         w = self.world
         return (await wire.retrieval(
-            w.engine, w.access, w.lineage(), FakeQueryEmbedder(), None,
+            w.engine, w.access, w.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG,
         ).retrieve(w.reading(), RetrievalAnchors(graph_ids=(claim,)),
                    declaration("wake").bounds(await w.clock()))).rows
 
@@ -205,6 +206,7 @@ async def test_only_who_may_see_the_picture_is_told_who_is_in_it(rooms: Rooms) -
     assert await rooms.opened(message, elsewhere) is None
     found = await wire.retrieval(
         rooms.world.engine, rooms.world.access, rooms.world.lineage(), FakeQueryEmbedder(), None,
+        zone=HONG_KONG,
     ).retrieve(elsewhere, RetrievalAnchors(graph_ids=(await rooms.claim(message),)),
                declaration("wake").bounds(await rooms.world.clock()))
     assert found.rows == ()
@@ -250,7 +252,7 @@ async def _not_me(rooms: Rooms, message: int) -> None:
 
 
 async def _disputed(rooms: Rooms, message: int) -> None:
-    await wire.memory_intake(rooms.world.engine).forget(
+    await wire.memory_intake(rooms.world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="bea", targets=(await rooms.claim(message),),
         at=await rooms.world.clock())
 
@@ -259,7 +261,7 @@ async def _forgotten(rooms: Rooms, message: int) -> None:
     async with rooms.world.engine.connect() as conn:
         graph_id = await conn.scalar(
             sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message))
-    await wire.memory_intake(rooms.world.engine).forget(
+    await wire.memory_intake(rooms.world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="ada", targets=(graph_id,), at=await rooms.world.clock())
 
 

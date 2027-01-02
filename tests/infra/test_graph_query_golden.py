@@ -40,6 +40,7 @@ from nora.memory.domain.query_engine import (
 )
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.policy import Conversation
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import cluster_foreground_vectors, seed_ann_probe
@@ -228,7 +229,7 @@ async def test_warm_live_route_template_honours_a_forget_between_reads(scenario)
     await scenario.item(key)
     reader = scenario.service()._reader
     assert isinstance(reader, SqlRetrieval)
-    intake = wire.memory_intake(scenario.engine, _registration())
+    intake = wire.memory_intake(scenario.engine, _registration(), zone=HONG_KONG)
     args = READ, frozenset(), None, BOUNDS, AT
     async with reader.open_retrieval(*args) as read:
         assert (await read.resolve_exact_seeds((key,))).ids == (key,)
@@ -276,7 +277,7 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
         await cluster_foreground_vectors(conn, UNIT, total=total)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    graph = wire.graph_query_engine(scenario.engine, access, lineage)
+    graph = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(20, 128, 20, 1, 12)
     async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         with (

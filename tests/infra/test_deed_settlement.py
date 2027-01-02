@@ -31,6 +31,7 @@ from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.infra.test_deeds import (
     _all_deeds,
     _assemble_called,
@@ -60,7 +61,7 @@ async def test_a_late_result_never_brings_back_a_deed_whose_folded_row_was_forgo
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     receipt = next(item for item in deed["items"] if item not in (deed["started_by"],))
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=(receipt,), at=AT)
     before = await _deed_stimuli(scenario)
 
@@ -249,6 +250,6 @@ async def test_a_recovered_deed_that_stored_nothing_else_keeps_its_cause(scenari
             )))
 
     assert not await withheld()
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("evidence-msg",), at=AT)
     assert await withheld()

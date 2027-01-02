@@ -21,6 +21,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from typing import Any, Literal, TypeVar
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -105,6 +106,7 @@ class _MemberSession(SqlGraphRead):
         time: GraphReadTime,
         budget: GraphReadBudget,
         deadline: float,
+        zone: ZoneInfo,
     ) -> None:
         if time.system_at is not None or time.event_ceiling is not None:
             raise RetrievalUnavailableError("member_history_unavailable")
@@ -112,6 +114,7 @@ class _MemberSession(SqlGraphRead):
         self.scope = scope
         self._clearance = scope.clearance
         self.snapshot = snapshot
+        self.zone = zone
         self._identity = access
         self._unsent: set[str] = set()
         self._asked: set[str] = set()
@@ -286,8 +289,8 @@ class _MemberSession(SqlGraphRead):
         try:
             async with asyncio.timeout_at(self._deadline):
                 kinds = await open_anchor_ids(
-                    self._conn, self._unit, self._time.clock, cap + 1, refs, roomless=room is None,
-                    with_event=with_event,
+                    self._conn, self._unit, self._time.clock, cap + 1, refs, zone=self.zone,
+                    roomless=room is None, with_event=with_event,
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
@@ -582,6 +585,7 @@ class SqlMemberRead:
         self._session = session
         self.scope = session.scope
         self.snapshot = session.snapshot
+        self.zone = session.zone
 
     async def open_rows(
         self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",
@@ -710,9 +714,10 @@ class SqlMemberRead:
 
 def member_read(
     conn: Any, scope: MemberScope, snapshot: MemberScopeSnapshot, access: IdentityAccess,
-    time: GraphReadTime, budget: GraphReadBudget, deadline: float,
+    time: GraphReadTime, budget: GraphReadBudget, deadline: float, zone: ZoneInfo,
 ) -> SqlMemberRead:
-    return SqlMemberRead(_MemberSession(conn, scope, snapshot, access, time, budget, deadline))
+    return SqlMemberRead(_MemberSession(
+        conn, scope, snapshot, access, time, budget, deadline, zone))
 
 
 def _capped(result: GraphReadResult[_T], over: bool, operation: Any) -> GraphReadResult[_T]:

@@ -41,6 +41,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (
@@ -124,7 +125,8 @@ class _World:
                                                         ),
                                                         collaborators=ToolCollaborators(
                                                             memory=MemoryDeps(graph_retrieval=wire.graph_read_tools(
-                self.scenario.engine, self.access, _LINEAGE, FakeQueryEmbedder(), None)),
+                self.scenario.engine, self.access, _LINEAGE, FakeQueryEmbedder(), None,
+                zone=HONG_KONG)),
                                                             runtime=RuntimeDeps(clock=lambda: NOW),
                                                         ),
                                                     ),
@@ -301,7 +303,7 @@ async def test_a_search_gives_up_on_an_answer_that_never_comes(world, monkeypatc
 
 @pytest.fixture
 def engine(world):
-    return wire.graph_query_engine(world.scenario.engine, world.access, _LINEAGE)
+    return wire.graph_query_engine(world.scenario.engine, world.access, _LINEAGE, zone=HONG_KONG)
 
 
 HERE = ReadingRoom("signal", ROOM, LiveRoom(frozenset({STAYS, LEAVES})))

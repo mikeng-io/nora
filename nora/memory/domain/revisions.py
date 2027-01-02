@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
-from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import CreateClaim, Proposal, Revise, RowFacts
 from nora.memory.domain.claim_parts import is_a_day
 from nora.memory.domain.events import EventPlace, places_from_json
@@ -28,7 +28,9 @@ def read_revision(raw: Mapping[str, object]) -> tuple[dict[str, object], frozens
             if said != "" or name not in ("valid_from", "valid_to")}, unnamed
 
 
-def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Proposal:
+def with_what_it_keeps(
+    proposal: Proposal, rows: Mapping[str, RowFacts], zone: ZoneInfo,
+) -> Proposal:
     """The proposal with what its writer left out, as the claim it revises has it; what is named
     stands as named. Its `unnamed` are then what the writer is told of: a name it lacks, and a
     value that was kept."""
@@ -40,14 +42,14 @@ def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Prop
     places = places_from_json(base.parts.get("places"))
     held = {**base.parts, "places": places}
     kept: dict[str, Any] = {name: held.get(name) for name in claim.unnamed.intersection(KEPT)}
-    if "valid_from" not in kept and _begins_anew(claim.valid_from, held):
+    if "valid_from" not in kept and _begins_anew(claim.valid_from, held, zone):
         for name in ("valid_to", "part_of_day"):
             kept.pop(name, None)
     claim = replace(claim, **kept)
     claim = replace(claim, places=_as_found(claim.places, places))
     if claim.value is None or claim.attribute is None:  # neither says anything alone
         claim = replace(claim, attribute=None, value=None)
-    if not is_a_day(claim.valid_from):
+    if not is_a_day(claim.valid_from, zone):
         claim = replace(claim, part_of_day=None)
     told = {name for name in NAMES if getattr(claim, name) is None and held.get(name) is not None}
     if "value" in kept and claim.value is not None:
@@ -95,15 +97,15 @@ def _as_found(
                  and place.town in (None, was.town) else place for place in named)
 
 
-def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
+def _begins_anew(begins: datetime | None, held: Mapping[str, Any], zone: ZoneInfo) -> bool:
     """Whether a named beginning is of another day than the held one, or past the held end."""
     began, ended = held.get("valid_from"), held.get("valid_to")
-    if began is not None and _day(begins) != _day(began):
+    if began is not None and _day(begins, zone) != _day(began, zone):
         return True
     if begins is None or ended is None or (began is not None and ended < began):
         return False  # called off before its day, which naming that day again does not change
     return begins > ended
 
 
-def _day(at: datetime | None) -> object:
-    return at and at.astimezone(HKT).date()
+def _day(at: datetime | None, zone: ZoneInfo) -> object:
+    return at and at.astimezone(zone).date()

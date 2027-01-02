@@ -26,6 +26,7 @@ from nora.memory.domain.matters import (
     stated_sort,
     worn,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 12, 20, 4, tzinfo=UTC)
 ZONE = ZoneInfo("Asia/Hong_Kong")
@@ -47,7 +48,7 @@ def _matter(id_: str, *, people=("ann",), rooms=("group",), direct=(), parts=0) 
 def test_a_situation_is_a_matter_by_its_sort_and_without_one_by_what_is_ahead(
     sort, begins, ends, held, matter,
 ):
-    assert is_matter(sort, begins, ends, NOW, held=held) is matter
+    assert is_matter(sort, begins, ends, NOW, held=held, zone=HONG_KONG) is matter
 
 
 @pytest.mark.parametrize(("begins", "ends", "silent", "held", "shown"), [
@@ -60,7 +61,8 @@ def test_a_situation_is_a_matter_by_its_sort_and_without_one_by_what_is_ahead(
 def test_a_matter_is_listed_until_its_end_or_a_month_after_its_day_and_the_last_word(
     begins, ends, silent, held, shown,
 ):
-    assert on_list(begins, ends, NOW - timedelta(days=silent), NOW, held=held) is shown
+    assert on_list(begins, ends, NOW - timedelta(days=silent), NOW, held=held,
+                   zone=HONG_KONG) is shown
 
 
 @pytest.mark.parametrize(("one", "other", "alike"), [

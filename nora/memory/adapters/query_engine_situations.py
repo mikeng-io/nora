@@ -105,7 +105,7 @@ async def _batch(
         c.origin_room.in_(session.searched(room)) | (
             c.origin_room.is_(None) if room is None else sa.false()))
     if not quiet:
-        found = found.where(listed(c, now, ties(unit, now)))
+        found = found.where(listed(c, now, ties(unit, now), session.zone))
     if people:
         found = found.where(c.identities.overlap(list(people)))
     if versions is not None:

@@ -7,6 +7,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, get_args
+from zoneinfo import ZoneInfo
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.sent import SentKind
@@ -360,6 +361,7 @@ class MemberGraphRead(Protocol):
 
     scope: MemberScope
     snapshot: Any
+    zone: ZoneInfo
 
     async def open_rows(
         self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",

@@ -49,6 +49,7 @@ from nora.people import ViewerScopes
 from nora.persons import Life360Membership, Persons
 from nora.policy import Policy
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_graph_propose import BASIS, WAKE, about, claim_payload, surface
 from tests.infra.test_pass_anchors import NOW, SCOPE
@@ -197,7 +198,7 @@ async def on_carls_page(scenario, id_):
 
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
-        viewer_access=ask)
+        viewer_access=ask, zone=HONG_KONG)
     budget = GraphReadBudget(
         anchors=5, candidates=5, edges=5, rows=5, seconds=10)
     async with engine.open_member(UNIT, CARL, GraphReadTime(datetime.now(UTC)), budget) as read:

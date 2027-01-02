@@ -35,6 +35,7 @@ from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 from nora.memory.wire import claim_support, intention_verifier
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.conftest import _pg_database
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.infra.test_cognitive_graph_admission import PASS
@@ -372,7 +373,7 @@ async def _support_head(record, table):
     at = datetime(2026, 1, 1, tzinfo=UTC)
     later = at + timedelta(days=1)
     await _evidence(record.engine, [("signal", at, "first"), ("discord", later, "second")])
-    builder = claim_support(record.engine)
+    builder = claim_support(record.engine, zone=HONG_KONG)
     assert await builder.rebuild(unit=record.unit, claim_id="generated-claim", at=later) == 2
     async with record.engine.begin() as conn:
         assert await tombstone_items(conn, MESSAGES, MESSAGES.c.body == "second")

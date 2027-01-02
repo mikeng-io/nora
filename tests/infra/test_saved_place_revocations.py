@@ -32,7 +32,7 @@ from nora.persons import Life360Membership
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.infra.test_item_registration import _AT, _FixedRevisions
 from tests.test_whereis import (
     CIRCLE,
@@ -131,7 +131,7 @@ async def test_saved_place_revocation_never_substitutes_other_units_copy(
             cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
         assert set(copies) == set(_ROLES.values())
         assert await _tool_sees_place(store, persons, registration, "room-a", tool_name)
-        intake = SqlMemoryIntake(engine, registration, graph)
+        intake = SqlMemoryIntake(engine, registration, graph, zone=HONG_KONG)
         await intake.forget(
             unit="unit-a", author="miles_novak", targets=(copies["unit-a"],), at=_AT,
         )
@@ -181,7 +181,7 @@ async def test_unplaced_saved_place_requires_unique_unit_and_current_visibility(
             graph_id = await conn.scalar(sa.select(PRESENCE_PLACES.c.graph_id).where(
                 PRESENCE_PLACES.c.unit == "unit-a",
             ))
-        await SqlMemoryIntake(engine, registration, graph).forget(
+        await SqlMemoryIntake(engine, registration, graph, zone=HONG_KONG).forget(
             unit="unit-a", author="miles_novak", targets=(graph_id,), at=_AT,
         )
         async with sandbox_as_of(
@@ -293,7 +293,8 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
         await _assert_mobility_place(left, left_route, first_name, 1.0)
         async with engine.connect() as conn:
             cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                              zone=HONG_KONG).forget(
             unit="unit-a", author="grant_carver", targets=(graph_id,), at=_AT,
         )
         await _assert_mobility_withheld(left, first_name, second_name)
@@ -367,7 +368,8 @@ async def test_mobility_refusal_uses_only_request_boundaries(
             request_end = request_start.replace(hour=23)
         before = await left[tool](**params)
         assert before["status"] == "ok" and before["people"], before
-        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                              zone=HONG_KONG).forget(
             unit="unit-a", author="grant_carver", targets=(forgotten.graph_id,), at=at,
         )
         answer = await left[tool](**params)

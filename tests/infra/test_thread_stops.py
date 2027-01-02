@@ -36,6 +36,7 @@ from nora.memory.domain.acts import ActIdentity
 from nora.memory.domain.operations import MemoryOperationIn
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import memory_intake, thread_stops
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_threads import (
     DM_A,
     A,
@@ -65,7 +66,7 @@ class _Stops:
         registration = world.acts._registration
         self.effect = thread_stops(self.engine, registration)
         self.use = ThreadStops(
-            store=memory_intake(self.engine, registration), stopping=self.effect,
+            store=memory_intake(self.engine, registration, zone=HONG_KONG), stopping=self.effect,
             graph=self.graph.engine, bindings=_Bindings(),  # type: ignore[arg-type]
             viewer_access=self.graph.ask,
         )

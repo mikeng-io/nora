@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.memory import (
     REVISIONS_FOLLOWED,
@@ -29,10 +30,11 @@ class FakeMemberRead:
 
     def __init__(
         self, scope: MemberScope, snapshot: Any, rows: tuple[GraphRow, ...],
-        revoked: frozenset[str], budget: GraphReadBudget,
+        revoked: frozenset[str], budget: GraphReadBudget, zone: ZoneInfo,
     ) -> None:
         self.scope = scope
         self.snapshot = snapshot
+        self.zone = zone
         self._rows = {row.graph_id: row for row in rows}
         self._revoked = revoked
         self._budget = budget

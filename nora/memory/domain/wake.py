@@ -113,7 +113,7 @@ class WakePolicy:
     sweep_seconds: float = 86_400.0  # a small batch waits at most this long
     source_rules: Mapping[str, SourceWakeRule] = field(default_factory=dict)
     emission: EmissionPolicy = field(default_factory=EmissionPolicy)
-    zone: tzinfo = UTC  # whose midnight resets a daily wake cap
+    zone: tzinfo = field(kw_only=True)  # whose midnight resets a daily wake cap
     # A forecast resolves every pending stimulus at every instant; the few names repeat.
     _resolved: dict[tuple[str, str | None, str | None], tuple[str, SourceWakeRule]] = field(
         default_factory=dict, init=False, repr=False, compare=False,

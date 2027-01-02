@@ -69,7 +69,7 @@ NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 LEFT, BACK = NOW - timedelta(days=9), NOW - timedelta(hours=1)
 POLICY = WakePolicy(
     quiet_seconds=1, cue_quiet_seconds=1, batch_max=4, max_age_seconds=120, cooldown_seconds=0,
-    max_concurrent_sessions=3, backoff_max_seconds=0)
+    max_concurrent_sessions=3, backoff_max_seconds=0, zone=UTC)
 
 
 @pytest.fixture

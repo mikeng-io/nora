@@ -12,6 +12,7 @@ from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphStop, SeedWindow
 from nora.memory.domain.retrieval import RetrievalAnchors
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_shapes import COMMON_REVIEW_TERM, REVIEW_PROBE_NOW
 from tests.fixtures.graph_query_vector_probe import _ROOMS, _time_vector, time_retrieval_vector
@@ -51,15 +52,16 @@ async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
 def _readers(world):
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
-    return SqlRetrieval(world.engine, access, lineage, None), wire.graph_query_engine(
-        world.engine, access, lineage,
+    return SqlRetrieval(world.engine, access, lineage, None,
+                        zone=HONG_KONG), wire.graph_query_engine(
+        world.engine, access, lineage, zone=HONG_KONG,
     )
 
 
 def axis1_consumer_vector_requests(world):
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
-    retrieval = SqlRetrieval(world.engine, access, lineage, "fixture-model")
+    retrieval = SqlRetrieval(world.engine, access, lineage, "fixture-model", zone=HONG_KONG)
     called = declaration("called").bounds(NOW, clock=NOW)
     wake = declaration("wake").bounds(NOW)
 

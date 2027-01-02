@@ -56,6 +56,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 from tests.fakes import nobody_is_linked
 from tests.infra.test_item_registration import (
     _UNIT,
@@ -206,7 +207,7 @@ async def make_world(
     await make_claim(engine, "claim-bob", about=("bob",))
     reader = claims_reader(engine, bindings=bindings, authority=authority, topology=topology)
     claims = Interleave(reader)
-    intake = memory_intake(engine, _registration(also=("alice", "bob")))
+    intake = memory_intake(engine, _registration(also=("alice", "bob")), zone=HONG_KONG)
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,
               "authority": authority}
     app = build_public_door(
@@ -354,7 +355,8 @@ async def test_an_operation_that_cannot_be_linked_to_its_person_is_refused_and_c
     engine: Any, aiohttp_client: Any, kind: str,
 ) -> None:
     # The registration knows neither alice nor bob.
-    world = await make_world(engine, aiohttp_client, memory_intake(engine, _registration()))
+    world = await make_world(engine, aiohttp_client, memory_intake(engine, _registration(),
+                                                                   zone=HONG_KONG))
     before = await effects(engine)
 
     status, body, _ = await send(world, "claim-1", kind=kind)

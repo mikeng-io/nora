@@ -26,6 +26,7 @@ from nora.media import is_media_blob_key
 from nora.media import wire as media_wire
 from nora.memory import ReleaseGuard, wire
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, still
 from tests.infra.recognition_world import MEMBERS, _Revisions
 
@@ -135,7 +136,7 @@ class RoomsWorld(GalleryWorld):
         async with self.engine.connect() as conn:
             graph_id = await conn.scalar(
                 sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message))
-        await wire.memory_intake(self.engine).forget(
+        await wire.memory_intake(self.engine, zone=HONG_KONG).forget(
             unit=FRIENDS, author="bea", targets=(graph_id,), at=await self.world.clock())
 
     async def expired(self, message: int) -> None:

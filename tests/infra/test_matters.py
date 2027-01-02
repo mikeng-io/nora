@@ -12,6 +12,7 @@ from nora.app.join_matters_cli import apply
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.memory import wire
 from nora.memory.adapters.matters import open_matters
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import NOW, about, claim_payload, propose, wake_scope
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -40,7 +41,8 @@ async def _hanging(scenario) -> set[tuple[str, str]]:
 
 async def _named(scenario) -> list[str]:
     async with scenario.engine.connect() as conn:
-        return [one.id for one in await open_matters(conn, UNIT, AT + timedelta(hours=1), 50)]
+        return [one.id for one in await open_matters(conn, UNIT, AT + timedelta(hours=1), 50,
+                                                     zone=HONG_KONG)]
 
 
 async def test_a_second_plan_for_the_same_day_and_people_is_refused_with_the_one_held(scenario):
@@ -127,7 +129,7 @@ async def test_a_part_hangs_under_its_matter_stays_there_and_can_be_taken_off(
     await scenario.claim("direct", **{**SHOWN, "origin_room": f"signal:{DM}"}, sort="question",
                          title="A private question")
     await scenario.claim("reels", **SHOWN, sort="noticed")
-    alone = await wire.SqlMattersToJoin(scenario.engine).standing_alone(AT)
+    alone = await wire.SqlMattersToJoin(scenario.engine, zone=HONG_KONG).standing_alone(AT)
     assert [one.id for one in alone[UNIT]] == ["dinner", "direct", "names"]
     assert [bool(one.direct) for one in alone[UNIT]] == [False, True, False]
     plan = tmp_path / "joins.json"
@@ -139,7 +141,7 @@ async def test_a_part_hangs_under_its_matter_stays_there_and_can_be_taken_off(
     said = capsys.readouterr().out
     assert "1 written" in said and "1 refused" in said and "Dinner" not in said
     assert await _hanging(scenario) == {("names", "dinner")}
-    alone = await wire.SqlMattersToJoin(scenario.engine).standing_alone(AT)
+    alone = await wire.SqlMattersToJoin(scenario.engine, zone=HONG_KONG).standing_alone(AT)
     assert {one.id for one in alone[UNIT]} == {"dinner", "direct"}
 
     with wake_scope("observed-source", "names"):

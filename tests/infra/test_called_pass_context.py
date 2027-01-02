@@ -34,6 +34,7 @@ from nora.persons import Life360Membership
 from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_anchors import pointers, reader
 from tests.infra.test_pass_assembly import (
     CountedRetrieval,
@@ -68,7 +69,7 @@ def elements(rendered):
 
 def message_graph_ids(scenario, access):
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    return wire.message_graph_ids(scenario.engine, access, lineage)
+    return wire.message_graph_ids(scenario.engine, access, lineage, zone=HONG_KONG)
 
 
 async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue="", room=None):
@@ -312,7 +313,7 @@ async def test_a_learned_skill_reaches_a_conversation_only_through_its_catalogue
             return result
 
     assembler = PassAssembler(reader(scenario), Walk(CountedRetrieval(scenario),
-                                                     FakeQueryEmbedder()))
+                                                     FakeQueryEmbedder()), zone=HONG_KONG)
 
     _, rendered, shown = await _prompt(
         EngagementGraph(access, message_graph_ids(scenario, access), assembler),
@@ -338,7 +339,7 @@ async def test_a_belief_that_cites_a_taken_back_stay_does_not_cost_a_reply_its_m
     lineage = LineagePolicy.from_policy(
         scenario.policy, access=access, circles=circles_from_persons(scenario.persons))
     assembler = wire.pass_assembler(
-        scenario.engine, access, lineage, FakeQueryEmbedder(), None)
+        scenario.engine, access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG)
 
     roster = FakeRosterSource(groups={ROOM: (frozenset({ctx.message.sender_id}),)})
 
@@ -375,7 +376,7 @@ async def test_a_profile_tells_what_another_room_of_everyone_here_said(
     await write_edge(scenario, "other-room-fact", "person-here", "about")
     assembler = wire.pass_assembler(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        FakeQueryEmbedder(), None)
+        FakeQueryEmbedder(), None, zone=HONG_KONG)
     roster = FakeRosterSource(groups={ROOM: (frozenset({ctx.message.sender_id}),)})
 
     _, rendered, _ = await _prompt(

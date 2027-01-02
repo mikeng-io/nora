@@ -15,6 +15,7 @@ from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_growth_pair import shift_search_messages
@@ -91,7 +92,7 @@ async def measure_real_shape(
         cases = {name: requests[name] for name in ("called", "wake", "review")}
         access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
         lineage = LineagePolicy.from_policy(world.policy, access=access)
-        sql = SqlRetrieval(db, access, lineage, _MODEL)
+        sql = SqlRetrieval(db, access, lineage, _MODEL, zone=HONG_KONG)
         svc = RetrievalService(sql, FakeQueryEmbedder({_QUERY: _VECTOR}))
         bounds = declaration("called").bounds(now)
         shifted = None

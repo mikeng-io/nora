@@ -16,6 +16,7 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.wire import graph_clock
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.fakes import FakeClock
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _intention
@@ -140,7 +141,8 @@ async def test_observe_does_not_advance_to_or_evaluate_forgotten_schedules(engin
     async with engine.connect() as conn:
         assert await next_clock_publication(conn, _UNIT) == _INSTANT
 
-    await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
+    await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine),
+                          zone=HONG_KONG).forget(
         unit=_UNIT, author=_PERSON, targets=(_EVENT,), at=_INSTANT,
     )
     async with engine.connect() as conn:

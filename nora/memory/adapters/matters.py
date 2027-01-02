@@ -13,7 +13,6 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import split_room
-from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
@@ -40,10 +39,12 @@ SUMMARY_CHARS = 160
 _C = CLAIM.c
 
 
-def _open(unit: str, at: datetime, tied: sa.CTE) -> tuple[sa.ColumnElement[bool], ...]:
+def _open(
+    unit: str, at: datetime, tied: sa.CTE, zone: ZoneInfo,
+) -> tuple[sa.ColumnElement[bool], ...]:
     return (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
-            _C.asserted_at <= at, matter_at(_C, at, tied), visible_to_reads(CLAIM))
+            _C.asserted_at <= at, matter_at(_C, at, tied, zone), visible_to_reads(CLAIM))
 
 
 def _named(title: str | None, summary: str | None, text: str) -> Named:
@@ -61,11 +62,11 @@ def _hangs(at: datetime) -> sa.ColumnElement[bool]:
              sa.or_(main.valid_to.is_(None), main.valid_to > at)))
 
 
-def _goes_on(unit: str, at: datetime, tied: sa.CTE) -> sa.CTE:
+def _goes_on(unit: str, at: datetime, tied: sa.CTE, zone: ZoneInfo) -> sa.CTE:
     # A link stays with the version it was made to, so each is told by the id of every version.
     older = CLAIM.alias("older")
     first = sa.select(_C.id, _C.replaces).where(
-        *_open(unit, at, tied), listed(_C, at, tied)).cte("goes_on", recursive=True)
+        *_open(unit, at, tied, zone), listed(_C, at, tied, zone)).cte("goes_on", recursive=True)
     return first.union(sa.select(older.c.id, older.c.replaces).select_from(older.join(
         first, sa.and_(older.c.unit == unit, older.c.id == first.c.replaces))))
 
@@ -99,12 +100,12 @@ class OpenMatter:
 
 
 async def open_matters(
-    conn: AsyncConnection, unit: str, at: datetime, limit: int,
+    conn: AsyncConnection, unit: str, at: datetime, limit: int, zone: ZoneInfo,
 ) -> Sequence[OpenMatter]:
     """Those that go on and hang under no other that does: the ones that end first, and then
     those without an end or a day they are due, the newest first."""
     tied, e = ties(unit, at), EDGE.c
-    goes_on = _goes_on(unit, at, tied)
+    goes_on = _goes_on(unit, at, tied, zone)
     inside = sa.exists().where(e.unit == unit, e.src_id == _C.id, e.type == HANGS_BY,
                                e.state == "live", e.dst_id == goes_on.c.id)
     # A part the reviser gave later than `at` is not told of in a read of that moment.
@@ -113,7 +114,7 @@ async def open_matters(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
         _C.origin_room, _C.valid_from, _C.due,
-    ).where(*_open(unit, at, tied), listed(_C, at, tied), ~inside).order_by(
+    ).where(*_open(unit, at, tied, zone), listed(_C, at, tied, zone), ~inside).order_by(
         sa.func.coalesce(_C.valid_to, _C.due).asc().nulls_last(),
         _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
@@ -122,14 +123,14 @@ async def open_matters(
 
 
 async def matters_like(
-    conn: AsyncConnection, unit: str, at: datetime | None, matter: NewMatter,
+    conn: AsyncConnection, unit: str, at: datetime | None, matter: NewMatter, zone: ZoneInfo,
 ) -> tuple[str, ...]:
     """The open matters of a unit that may be the same as a new one: the plans that end on its
     day, and then those that sound like it where not both have an end. As of `at`, or of the
     read's own now."""
     at = at or sql_clock(conn, None) or cast(
         "datetime", await conn.scalar(sa.select(sa.func.now())))
-    day = last_day(matter.valid_to, ZoneInfo(ZONE)) if matter.valid_to else None
+    day = last_day(matter.valid_to, zone) if matter.valid_to else None
     held = (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", _C.asserted_at <= at, visible_to_reads(CLAIM))
     # What is said of a day after it is over still belongs to what was planned for it.
@@ -140,7 +141,7 @@ async def matters_like(
     rows = (await conn.execute(sa.select(
         _C.id, _C.title, _C.summary, _C.content, _C.valid_to, _hangs(at).label("hangs"),
     # One that nobody spoke of for long is no longer shown, but a new word takes it up again.
-    ).where(*held, matter_at(_C, at, ties(unit, at)),
+    ).where(*held, matter_at(_C, at, ties(unit, at), zone),
             sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
             ).order_by(_C.id))).all()
     words = {row.id: _named(row.title, row.summary, _content_text(row.content)) for row in rows}
@@ -154,8 +155,9 @@ async def matters_like(
 class SqlMattersToJoin:
     """The open matters that hang under no other, and the links that hang one under another."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, zone: ZoneInfo) -> None:
         self._engine = engine
+        self._zone = zone
 
     async def standing_alone(self, at: datetime) -> Mapping[str, Sequence[MatterToJoin]]:
         """By unit, in the order they end."""
@@ -166,7 +168,7 @@ class SqlMattersToJoin:
                 rows = (await conn.execute(sa.select(
                     _C.id, _C.sort, _C.title, _C.summary, _C.content, _C.valid_to,
                     _C.identities, _C.origin_room, _C.lineage,
-                ).where(*_open(unit, at, ties(unit, at)), ~_hangs(at)).order_by(
+                ).where(*_open(unit, at, ties(unit, at), self._zone), ~_hangs(at)).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
                 rooms = {row.id: rooms_of(row._mapping) for row in rows}
                 parts = await _parts(conn, unit)

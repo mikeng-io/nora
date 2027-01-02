@@ -30,6 +30,7 @@ from nora.people import AuthorityService
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.web.v1 import build_door
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.integration.record_access import WatchedRecord
 from tests.integration.test_graph_claims_api import _seed_claim, _seed_edge, _seed_message
@@ -168,7 +169,7 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
 
         def graph_of(member: Any) -> Any:
             return memory_wire.graph_query_engine(
-                engine, access, _rooms(access), viewer_access=member)
+                engine, access, _rooms(access), viewer_access=member, zone=HONG_KONG)
 
         claims, sessions = memory_wire.subject_claims(
             engine, access, _rooms(access)), FakeSessionAuthority()
@@ -179,7 +180,7 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
             room_label=lambda _platform, room: f"Name of {room}")
         operations = public_operations(
             **common, fresh_proof_seconds=300, claims=claims, statements=statements,
-            memory_operations=memory_wire.memory_intake(engine, registration),
+            memory_operations=memory_wire.memory_intake(engine, registration, zone=HONG_KONG),
             thread_stops=memory_wire.thread_stops(engine, registration), thread_graph=graph_of)
 
         async def identify(_token: str) -> Any:

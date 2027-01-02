@@ -15,6 +15,7 @@ from nora.config import CognitionConfig
 from nora.domain.usage import usage_unit
 from nora.memory import ClaimToRevise, WakeGroup
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import settle
 
 PAUSE = 60.0
@@ -57,7 +58,8 @@ class _Reviser:
     def __init__(self, count: int) -> None:
         self.now, self.claims, self.model, self.metrics = 0.0, _Claims(count), _Model(), Metrics()
         self.job = ClaimReviser(self.claims, self.model, lambda _: None, self.metrics,
-                                language=_spoken, pause_seconds=PAUSE, mono=lambda: self.now)
+                                language=_spoken, pause_seconds=PAUSE, mono=lambda: self.now,
+                                zone=HONG_KONG)
 
     async def after(self, seconds: float) -> int:
         self.now += seconds

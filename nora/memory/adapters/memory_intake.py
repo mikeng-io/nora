@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -154,12 +155,12 @@ class SqlOperationRecords:
 class SqlMemoryIntake(SqlOperationRecords):
     def __init__(
         self, engine: AsyncEngine, registration: SqlItemRegistration, graph: SqlCognitiveGraph,
-        *, support: SqlClaimSupport | None = None,
+        *, zone: ZoneInfo,
     ) -> None:
         super().__init__(engine)
         self._registration = registration
         self._graph = graph
-        self._support = support or SqlClaimSupport(engine, graph)
+        self._support = SqlClaimSupport(engine, graph, zone=zone)
 
     async def claim_identities(self, *, unit: str, claim_id: str) -> tuple[str, ...] | None:
         """Who a claim of this unit is about, or `None` when the unit holds no such claim."""

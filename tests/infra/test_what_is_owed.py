@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from nora.memory.adapters.matters import open_matters
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
 from tests.infra.test_graph_threads import UNIT, A, B
 from tests.infra.test_graph_threads import scenario as scenario
@@ -92,7 +93,7 @@ async def test_a_pass_is_told_what_is_due_before_what_has_no_day(world):
     await _note(world, "claim:someday", "Some day", "plan", asserted_at=NOW)
     async with world.scenario.engine.connect() as conn:
         told = [(one.title, one.due) for one in await open_matters(
-            conn, UNIT, NOW, 9)]
+            conn, UNIT, NOW, 9, zone=HONG_KONG)]
     assert told == [("Soon", None), ("The slip", DAY), ("Some day", None)]
 
 

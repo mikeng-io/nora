@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.audience import NOTICE_AUDIENCES
 from nora.domain.first_account import PrivateChat
-from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -208,28 +207,30 @@ def ties(unit: str, at: datetime) -> sa.CTE:
         tied, sa.and_(later.c.unit == unit, later.c.replaces == tied.c.id))))
 
 
-def _day_of(at: datetime) -> date:
-    return at.astimezone(ZoneInfo(ZONE)).date()
+def _day_of(at: datetime, zone: ZoneInfo) -> date:
+    return at.astimezone(zone).date()
 
 
-def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+def matter_at(
+    claim: Any, at: datetime, tied: sa.CTE, zone: ZoneInfo,
+) -> sa.ColumnElement[bool]:
     """`is_matter` in SQL, for a claim's columns and the unit's `ties`."""
     return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
-        claim.valid_from > at, claim.valid_to > at, claim.due >= _day_of(at),
+        claim.valid_from > at, claim.valid_to > at, claim.due >= _day_of(at, zone),
         sa.exists().where(tied.c.id == claim.id, tied.c.said == _HELD))))
 
 
-def listed(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+def listed(claim: Any, at: datetime, tied: sa.CTE, zone: ZoneInfo) -> sa.ColumnElement[bool]:
     """`on_list` in SQL, for a matter's columns: a word of one of its parts counts for it."""
     return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
-        claim.valid_from > at - SILENT_FOR, claim.due >= _day_of(at - SILENT_FOR),
+        claim.valid_from > at - SILENT_FOR, claim.due >= _day_of(at - SILENT_FOR, zone),
         sa.func.coalesce(claim.occurred_at, claim.asserted_at) > at - SILENT_FOR,
         sa.exists().where(tied.c.id == claim.id))))
 
 
 async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
-    roomless: bool = True, with_event: bool = False,
+    zone: ZoneInfo, roomless: bool = True, with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Ids of a unit's open intentions and matters not closed at `at`, from `rooms` or `roomless`,
     never internal; `with_event`: only those with a time. What keeps a matter may be hidden from
@@ -243,7 +244,7 @@ async def open_anchor_ids(
     ).order_by(i.id)
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        matter_at(c, at, tied), listed(c, at, tied),
+        matter_at(c, at, tied, zone), listed(c, at, tied, zone),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     if with_event:

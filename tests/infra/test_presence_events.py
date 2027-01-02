@@ -44,6 +44,7 @@ from nora.obs.metrics import Metrics
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.subject.window_presence import mark_presence_events
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.unit.test_presence_collector_synthetic import FakeLife360, member, ok
 
@@ -54,7 +55,7 @@ _THERE = (22.30, 114.20)
 _SCOPE = ("unit", "identities", "exposure", "lineage")
 _WAKE = WakePolicy(
     quiet_seconds=1, cue_quiet_seconds=1, batch_max=16, max_age_seconds=120,
-    cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0,
+    cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0, zone=UTC,
 )
 
 
@@ -566,7 +567,8 @@ async def test_a_presence_change_wakes_the_unit_pass_holding_the_event_and_coloc
     claim = await claims.claim(WakeGroup(record.unit, None), now, _WAKE)
     assert claim is not None
     assert {s.kind for s in claim.stimuli} == {"presence_change"}
-    assembler = wire.pass_assembler(engine, access, lineage, FakeQueryEmbedder(), None)
+    assembler = wire.pass_assembler(engine, access, lineage, FakeQueryEmbedder(), None,
+                                    zone=HONG_KONG)
     reading = ReadingRoom(platform, room, LiveRoom(frozenset(record.people)))
     context = await assembler.assemble(
         "wake", WakeInput(claim.stimuli), (), PassScope(reading, record.unit),
@@ -602,7 +604,7 @@ async def test_a_rebuild_makes_each_arrival_a_replay_input_in_source_order_with_
     assert [row for row in ready if row[0] == "presence_event"] == queued
     access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
     coverage = await wire.replay_receipts(
-        engine, access, LineagePolicy.from_policy(record.policy, access=access),
+        engine, access, LineagePolicy.from_policy(record.policy, access=access), zone=HONG_KONG,
     ).coverage(record.unit, arrival + timedelta(hours=2))
     assert not coverage.not_observable
     assert [item.source for item, _ in coverage.pending] == [source for source, _ in ready]

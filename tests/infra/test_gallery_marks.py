@@ -18,6 +18,7 @@ from nora.domain.faces import FaceResult
 from nora.infra.sql.metadata import METADATA
 from nora.media.app.one_look import OneLook
 from nora.memory import wire
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import (
     FAMILY,
     FRIENDS,
@@ -185,7 +186,7 @@ async def _refused(world: GalleryWorld) -> None:
 
 async def _name_disputed(world: GalleryWorld) -> None:
     await world.name("dinner", "bea")
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author="bea", claim_id=await world.sighting("bea"),
         at=await world.world.clock())
 

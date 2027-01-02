@@ -28,6 +28,7 @@ from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_axis1 import axis1_requests_from_template
 from tests.fixtures.graph_query_cases import (
     request_cases,
@@ -135,7 +136,7 @@ async def test_graph_query_templates_reuse_matching_data_and_isolate_clones(pg_u
 async def test_common_term_search_p95(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(12, 12, 12, 12, 12)
     await scenario.exchange("talk", COMMON_REVIEW_TERM)
 
@@ -179,8 +180,8 @@ def _oracle_recall(oracle, plan):
 async def test_distinguishable_dense_recall_at_retrieval_budget(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
-    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL)
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
+    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL, zone=HONG_KONG)
     async with scenario.engine.begin() as conn:
         definition = await _remove_vector_index(conn)
         queries = await seed_distinguishable_recall(conn, UNIT)
@@ -383,8 +384,8 @@ def _summarize_recall(reads):
 async def test_dense_half_precision_tie_uses_the_best_examined_candidate(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
-    retrieval = SqlRetrieval(scenario.engine, access, lineage, "fixture-model")
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
+    retrieval = SqlRetrieval(scenario.engine, access, lineage, "fixture-model", zone=HONG_KONG)
     vector = [1.0, *([0.0] * 2047)]
     async with scenario.engine.begin() as conn:
         await seed_ann_probe(conn, UNIT, total=DENSE_FIXTURE_ROWS, embeddings=False)
@@ -460,8 +461,8 @@ async def _vector_storage(engine):
 async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = graph_query_engine(scenario.engine, access, lineage)
-    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL)
+    store = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
+    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL, zone=HONG_KONG)
     measured, oracles, vacuum_seconds = {}, {}, {}
     for size in (DENSE_FIXTURE_ROWS, 10 * DENSE_FIXTURE_ROWS):
         async with scenario.engine.begin() as conn:
@@ -540,7 +541,7 @@ async def test_approximate_vector_cost_does_not_follow_scope_size(scenario, reco
 async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = graph_query_engine(scenario.engine, access, lineage)
+    store = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     async with scenario.engine.begin() as conn:
         definition = await _remove_vector_index(conn)
     await seed_request_history(scenario.engine, UNIT, "small", multiplier=10, vectors=True)

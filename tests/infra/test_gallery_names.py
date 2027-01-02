@@ -26,6 +26,7 @@ from nora.infra.sql.schema import MESSAGES, SOCIAL_ITEM
 from nora.memory import HoldingChangeAudience, posts_view, wire
 from nora.memory.adapters import query_engine_member
 from nora.memory.domain.query_engine import GraphReadResult
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import (
     FAMILY,
     FRIENDS,
@@ -59,13 +60,13 @@ async def _left(world: GalleryWorld) -> None:
 
 
 async def _disputed(world: GalleryWorld) -> None:
-    await wire.memory_intake(world.engine).dispute(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).dispute(
         unit=FRIENDS, author="bea", claim_id=await world.sighting(),
         at=await world.world.clock())
 
 
 async def _sighting_forgotten(world: GalleryWorld) -> None:
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="bea", targets=(await world.sighting(),),
         at=await world.world.clock())
 
@@ -382,7 +383,7 @@ async def _source_hidden(world: GalleryWorld, sha: str) -> None:
 
 
 async def _post_forgotten(world: GalleryWorld, sha: str) -> None:
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="bea", targets=(await world.world.graph_id("dinner"),),
         at=await world.world.clock())
 
@@ -405,7 +406,7 @@ async def _same_picture_hidden(world: GalleryWorld, sha: str) -> None:
 
 async def _same_picture_forgotten(world: GalleryWorld, sha: str) -> None:
     await _message_with(world, sha)
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="cy", targets=("line:picture",), at=await world.world.clock())
 
 

@@ -32,6 +32,7 @@ from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS
 from tests.infra.test_item_registration import _registration
@@ -66,7 +67,7 @@ def specs(
         roster_source=FakeRosterSource(groups={room_id: roster}), tagger=None, self_ids=frozenset(),
     )
     graph_retrieval = wire.graph_read_tools(
-        scenario.engine, access, lineage, embedder or FakeQueryEmbedder(), model,
+        scenario.engine, access, lineage, embedder or FakeQueryEmbedder(), model, zone=HONG_KONG,
     ) if graph else None
     turn = TurnDeps(store=None, conversation_id=room_id, conversation_type="group", room=room,
                     persons=people, deliverer=SinkSender(), metrics=metrics or Metrics(),
@@ -116,7 +117,7 @@ async def test_person_search_holds_the_pointer_and_content_on_one_snapshot(scena
     await pointers(scenario)
     await scenario.claim("claim:on-person")
     await write_edge(scenario, "claim:on-person", "person-here", "about")
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     existing_open = SqlGraphQueryEngine.open_audience
     committed = False
 
@@ -267,7 +268,7 @@ async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(sc
         guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
         service = wire.admission(
             scenario.engine, scenario.persons, scenario.policy, guard,
-            room_slots=FakeRoomSlots({}), content_checks=False,
+            room_slots=FakeRoomSlots({}), content_checks=False, zone=HONG_KONG,
         )
         proposals = tuple(replace(
             CLAIM_PROPOSAL, id=key, scope=Scope(UNIT), citations=(item,),
@@ -469,7 +470,7 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
 
 def _managed_tools(scenario, access, roster):
     reader = wire.graph_read_tools(
-        scenario.engine, access, _MANAGED_LINEAGE, FakeQueryEmbedder(), None,
+        scenario.engine, access, _MANAGED_LINEAGE, FakeQueryEmbedder(), None, zone=HONG_KONG,
     )
     room = Room(
         platform="signal", conversation_id=ROOM, access=access, persons=access.persons_view(),
@@ -714,7 +715,7 @@ async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget
         "transcript-unmapped", unmapped, at=old + timedelta(seconds=3),
         person="generated-unmapped-person", sender_name="Chi Ming",
     )
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("transcript-forgotten",), at=AT)
     search = specs(scenario)["transcript_search"]
 

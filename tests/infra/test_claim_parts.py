@@ -11,6 +11,7 @@ from nora.infra.sql.migrations_runner import alembic_config
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.claim_parts import ClaimParts
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_propose import (
     about,
@@ -85,7 +86,7 @@ async def test_a_forgotten_claim_takes_its_name_and_value_with_it(scenario):
     await scenario.claim("erased", **SHOWN, **PARTS)
     await scenario.claim("plan", **SHOWN, part="situation", places=[{"name": "Cedar Hall"}])
     assert {row["title"] for row in (await _read(scenario)).values()} == {"Bakery job", None}
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("hidden",), at=AT)
     await intake.forget(
         unit=UNIT, author=PERSON, targets=("erased", "plan"), at=AT, delete_now=True)
@@ -109,7 +110,7 @@ async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
     await scenario.claim("retired", **SHOWN, state="retired")
     await scenario.claim("looked-at", **SHOWN, parts_checked_at=AT)
     await scenario.claim("forgotten", **SHOWN)
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
     due = await wire.SqlClaimsToRevise(scenario.engine).to_revise(100)
     found = {claim.id: claim for claim in due}

@@ -26,13 +26,14 @@ from nora.memory.domain.retrieval import (
     RetrievedRow,
     RetrievedSupport,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 11, 2, 12, tzinfo=UTC)
 EARLIER = NOW - timedelta(hours=2)
 GROUP = RoomFacts("signal", frozenset({"room"}), "unit", None)
 DM = RoomFacts("signal", frozenset({"dm", "dm-alias"}), "unit", None)
 DM_ROOMS = frozenset({"dm", "dm-alias", "signal:dm", "signal:dm-alias"})
-RENDER = {"now": NOW, "reading_room": GROUP, "dm_rooms": DM_ROOMS}
+RENDER = {"now": NOW, "zone": HONG_KONG, "reading_room": GROUP, "dm_rooms": DM_ROOMS}
 ITEM = RetrievedRow(
     graph_id="row-1", kind="item", source="messages", basis="observed",
     reasoning=None, confidence=None, occurred_at=EARLIER, asserted_at=NOW,
@@ -123,7 +124,8 @@ def test_stay_backed_claim_is_internal_only_where_location_is_off() -> None:
     for allowed in (True, False):
         room = replace(GROUP, location=allowed)
         with act_event("generated", ActAuthority(room.unit)):
-            line = render_graph_row(claim, now=NOW, reading_room=room, dm_rooms=DM_ROOMS)
+            line = render_graph_row(claim, now=NOW, reading_room=room, dm_rooms=DM_ROOMS,
+                                    zone=HONG_KONG)
             assert claim.content in line
             assert ("Do not share" in line) is not allowed
             assert (claim.content in internal_corpus()) is not allowed
@@ -138,7 +140,8 @@ def test_a_persons_own_note_is_theirs_to_hear_in_their_web_chat_and_no_other_roo
     note = replace(CLAIM, part="fact", origin_room=None, room_id=None, exposure=exposure,
                    content="Lives beside the generated pier, in the house with the green door")
     with act_event("generated-portal", ActAuthority(OWN_CHAT.unit)):
-        line = render_graph_row(note, now=NOW, reading_room=OWN_CHAT, dm_rooms=DM_ROOMS)
+        line = render_graph_row(note, now=NOW, reading_room=OWN_CHAT, dm_rooms=DM_ROOMS,
+                                zone=HONG_KONG)
         assert note.content in line and "Do not share" not in line
         assert note.content not in internal_corpus()
         assert note.content in corpus_kept_from(location=True)
@@ -160,7 +163,7 @@ def test_a_persons_own_note_is_theirs_to_hear_in_their_web_chat_and_no_other_roo
 def test_any_other_restricted_note_keeps_its_mark(change, room):
     note = replace(CLAIM, **({"part": "fact", "origin_room": None, "room_id": None} | change))
     with act_event("generated-kept", ActAuthority(room.unit)):
-        line = render_graph_row(note, now=NOW, reading_room=room, dm_rooms=DM_ROOMS)
+        line = render_graph_row(note, now=NOW, reading_room=room, dm_rooms=DM_ROOMS, zone=HONG_KONG)
         assert "Do not share" in line and note.content in internal_corpus()
 
 
@@ -176,7 +179,7 @@ def test_dm_origin_renders_only_outside_that_dm() -> None:
     claim = replace(CLAIM, origin_room="signal:dm-alias")
     assert "From a private conversation" in render_graph_row(claim, **RENDER)
     assert "From a private conversation" not in render_graph_row(
-        claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS,
+        claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS, zone=HONG_KONG,
     )
 
 
@@ -193,12 +196,13 @@ def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm(scope) -> N
         assert "Do not share." in other_room
         assert claim.content in internal_corpus()
     with act_event("generated-same-dm", ActAuthority(DM.unit)):
-        same_dm = render_graph_row(claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
+        same_dm = render_graph_row(claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS,
+                                   zone=HONG_KONG)
         assert "From a private conversation" not in same_dm
         assert "Do not share" not in same_dm
         web = RoomFacts("portal", frozenset({"fixture-person"}), "unit", None)
         line = render_graph_row(claim, now=NOW, reading_room=web,
-                                dm_rooms=DM_ROOMS | web.references)
+                                dm_rooms=DM_ROOMS | web.references, zone=HONG_KONG)
         assert "From a private conversation" not in line, "the holder's own other chat"
         assert claim.content not in internal_corpus()
 
@@ -214,7 +218,7 @@ def test_a_reference_from_another_dm_is_marked_and_kept_internal() -> None:
         assert "(Generated private reason) from a private conversation, do not share" in line
         assert "Generated private reason" in internal_corpus()
     with act_event("generated-same-dm", ActAuthority(DM.unit)):
-        line = render_graph_row(row, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
+        line = render_graph_row(row, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS, zone=HONG_KONG)
         assert "(Generated private reason)." in line
         assert "Generated private reason" not in internal_corpus()
 
@@ -292,7 +296,7 @@ def test_closing_time_uses_the_readers_clock_and_masks_coordinates():
         "drop_when": {"coordinates": [{"lat": 12.34567}]},
     })
     now = NOW.astimezone(ZoneInfo("Asia/Tokyo"))
-    text = render_graph_row(row, now=now, reading_room=GROUP, dm_rooms=DM_ROOMS)
+    text = render_graph_row(row, now=now, reading_room=GROUP, dm_rooms=DM_ROOMS, zone=HONG_KONG)
     assert "Closes when you deliver it" in text
     assert "Trigger at 2026-11-03T08:00+09:00" in text
     assert "12.34567" not in text and "UTC" not in text and "{" not in text
@@ -460,9 +464,10 @@ def test_ended_series_and_unavailable_publication_stay_distinct():
 def test_a_sighting_its_person_told_reads_like_any_other() -> None:
     sighting = replace(CLAIM, part="sighting", content="Nora recognised fixture-person")
     told, recognised = (
-        _claim(replace(sighting, reasoning=how), NOW) for how in ("told", "abduced"))
+        _claim(replace(sighting, reasoning=how), NOW,
+               zone=HONG_KONG) for how in ("told", "abduced"))
     assert told == recognised
-    assert "reported" in _claim(CLAIM, NOW)
+    assert "reported" in _claim(CLAIM, NOW, zone=HONG_KONG)
 
 
 @pytest.mark.parametrize(("begins", "ends", "part", "said"), [
@@ -476,7 +481,7 @@ def test_a_situation_is_told_with_the_day_it_is_on(begins, ends, part, said):
     begins = datetime.fromisoformat(begins) if begins else None
     row = replace(CLAIM, part="situation", valid_from=begins, part_of_day=part,
                   valid_to=datetime.fromisoformat(ends))
-    assert said in _claim(row, NOW), _claim(row, NOW)
+    assert said in _claim(row, NOW, zone=HONG_KONG), _claim(row, NOW, zone=HONG_KONG)
 
 
 def _talk(content: str, *speakers: str | None):

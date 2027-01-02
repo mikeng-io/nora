@@ -35,6 +35,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.unit.test_graph_row_render import CLAIM
 
@@ -75,7 +76,7 @@ class _FixedProfileReader:
     async def read_profiles(self, room, subjects, now, **_kwargs):
         facts = RoomFacts("signal", frozenset({GROUP_ID}), "friends", frozenset({"alice"}),
                           location=self._location)
-        renderer = GraphPresentationBlocks(now, facts, DM_ROOMS)
+        renderer = GraphPresentationBlocks(now, facts, DM_ROOMS, zone=HONG_KONG)
         anchor = EntityAnchor("room-anchor", GROUP_KEY, "room")
         profile = Profile(name=None, parts=(("trait", (self._row,)),), status="ok",
                           limits=(), cause=None)

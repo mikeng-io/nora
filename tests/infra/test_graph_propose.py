@@ -16,6 +16,7 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_assembly import _assembler
@@ -36,7 +37,7 @@ def surface(scenario, **admitting):
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
         service(scenario, slots(scenario), **admitting),
-        wire.graph_read_tools(scenario.engine, access, lineage, None, None),
+        wire.graph_read_tools(scenario.engine, access, lineage, None, None, zone=HONG_KONG),
         lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None, access=access,
         ),
@@ -164,7 +165,7 @@ async def test_graph_propose_refuses_a_real_citation_the_pass_did_not_see(scenar
 async def test_graph_propose_rechecks_a_shown_citation_after_forget(scenario):
     await scenario.item("observed-source")
     await scenario.item("visible-control")
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     with wake_scope("observed-source", "visible-control"):
         await intake.forget(unit=UNIT, author=PERSON, targets=("observed-source",), at=AT)
         result = await propose(scenario, [

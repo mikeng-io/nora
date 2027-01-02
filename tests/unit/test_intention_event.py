@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -30,6 +31,7 @@ from nora.memory.domain.events import Event, EventPlace, SetEvent, parse_event
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.operation_fields import InvalidFieldError
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_leftovers import opening
 from tests.unit.test_cognitive_graph_admission import PASS
 
@@ -59,14 +61,15 @@ AT = "2027-03-27T19:00:00+00:00"
 ])
 def test_what_cannot_stand_is_refused_by_the_field_to_repair(raw: Any, field: str) -> None:
     with pytest.raises(InvalidFieldError, match=f"^{field}$"):
-        parse_event(raw)
-    told = _repair(Refusal("invalid_field", field), {"op": "open"}, claim=False, events=True)
+        parse_event(raw, zone=HONG_KONG)
+    told = _repair(Refusal("invalid_field", field), {"op": "open"}, claim=False, events=True,
+                   zone=HONG_KONG)
     assert told != _REFUSALS["invalid_field"]
 
 
 def test_a_name_in_any_script_is_taken_as_it_was_said() -> None:
     names = ["Harbour Lane 12", "海旁\u3000茶餐廳", "کتاب\u200cخانه", "👩\u200d🍳 Ada's", "Café Ü"]
-    event = parse_event({"places": names}).event
+    event = parse_event({"places": names}, zone=HONG_KONG).event
     assert event is not None and [place.name for place in event.places] == names
 
 
@@ -91,9 +94,10 @@ def test_a_stored_event_nobody_can_read_raises_one_error(held: object) -> None:
 
 
 def test_a_day_with_no_hour_gets_none_from_the_tool_or_the_store() -> None:
-    raw = resolve_operation_handles({"op": "open", "event": {"since": DAY, "until": DAY}})
+    raw = resolve_operation_handles({"op": "open", "event": {"since": DAY, "until": DAY}},
+                                    zone=HONG_KONG)
     assert raw["event"] == {"since": DAY, "until": DAY}  # type: ignore[index]
-    said = parse_event({"date": DAY, "part_of_day": "evening"}).event
+    said = parse_event({"date": DAY, "part_of_day": "evening"}, zone=HONG_KONG).event
     assert said is not None and (said.since, said.until, said.day) == (
         None, None, date(2027, 3, 27))
     held = json.loads(json.dumps(replace(said, zone="UTC").to_json()))
@@ -114,7 +118,7 @@ def test_a_day_is_as_long_as_the_clocks_make_it() -> None:
 
 def test_an_instant_keeps_its_own_offset_across_a_change_of_clocks() -> None:
     raw = {"since": "2027-03-28T00:30:00+00:00", "until": "2027-03-28T03:30:00+01:00"}
-    event = parse_event(raw).event
+    event = parse_event(raw, zone=HONG_KONG).event
     assert event is not None and event.to_json() == raw
     begins, ends = event.span()  # type: ignore[misc]
     assert (ends - begins).total_seconds() == 2 * 3600
@@ -133,20 +137,21 @@ def test_an_event_is_coming_until_it_ends_or_begins_without_a_known_end() -> Non
 
 def test_an_event_is_taken_only_where_events_are() -> None:
     raw = opening(event={"date": DAY})
-    assert parse_intention_operation(raw, PASS) == Refusal("invalid_field", "event")
-    taken = parse_intention_operation(raw, PASS, events=True)
+    assert parse_intention_operation(raw, PASS, zone=HONG_KONG) == Refusal("invalid_field", "event")
+    taken = parse_intention_operation(raw, PASS, events=True, zone=HONG_KONG)
     assert taken.event == SetEvent(Event(day=date(2027, 3, 27)))  # type: ignore[union-attr]
-    kept = parse_intention_operation(opening(), PASS, events=True)
-    dropped = parse_intention_operation(opening(event=None), PASS, events=True)
+    kept = parse_intention_operation(opening(), PASS, events=True, zone=HONG_KONG)
+    dropped = parse_intention_operation(opening(event=None), PASS, events=True, zone=HONG_KONG)
     assert (kept.event, dropped.event) == (None, SetEvent(None))  # type: ignore[union-attr]
 
 
 def _admission(*, on: bool) -> AdmissionService:
     identity: Any = SimpleNamespace()
-    events = IntentionEvents(identity, SimpleNamespace() if on else None, timezone="UTC")  # type: ignore[arg-type]
+    places: Any = SimpleNamespace() if on else None
+    events = IntentionEvents(identity, places, zone=ZoneInfo("UTC"))
     return AdmissionService(
         SimpleNamespace(), identity, SimpleNamespace(), content_checks=True,  # type: ignore[arg-type]
-        room_slots=SimpleNamespace(), events=events)  # type: ignore[arg-type]
+        room_slots=SimpleNamespace(), events=events, zone=HONG_KONG)  # type: ignore[arg-type]
 
 
 def _engagement(*, on: bool) -> Any:
@@ -201,8 +206,8 @@ async def test_an_event_nobody_offered_is_refused_as_any_unknown_field(
 ])
 def test_each_refusal_of_an_event_has_a_note_of_its_own(reason: Any, field: str, says: str) -> None:
     refusal, raw = Refusal(reason, field), opening(event={"date": DAY})
-    assert _repair(refusal, raw, claim=False, events=True).startswith(says)
-    assert _repair(refusal, raw, claim=False) == _REFUSALS[reason]
+    assert _repair(refusal, raw, claim=False, events=True, zone=HONG_KONG).startswith(says)
+    assert _repair(refusal, raw, claim=False, zone=HONG_KONG) == _REFUSALS[reason]
 
 
 def test_the_tool_says_where_an_event_goes_and_which_ids_it_takes() -> None:

@@ -10,6 +10,7 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from tests.builders import HONG_KONG
 from tests.infra.test_claim_parts import SHOWN
 from tests.infra.test_graph_propose import claim_payload, propose, topic, wake_scope
 from tests.infra.test_item_registration import _registration
@@ -131,7 +132,7 @@ async def test_a_plan_that_is_not_read_is_not_looked_up(scenario):
     async with scenario.engine.begin() as conn:  # before the row itself is cleared
         await conn.execute(sa.update(REGISTRY).where(REGISTRY.c.id == "taken back").values(
             state="tombstoned", tombstoned_at=AT, content_hash="0" * 64))
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
     found = _Map(POINT)
     await _look(scenario, found, times=3)

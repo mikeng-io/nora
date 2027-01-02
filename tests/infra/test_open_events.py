@@ -14,10 +14,11 @@ import sqlalchemy as sa
 from nora.app.assess_dq import cross_room_duplicate_events
 from nora.infra.sql.cognitive_graph_schema import INTENTION, REGISTRY
 from nora.memory.wire import EventsToday
+from tests.builders import HONG_KONG
 from tests.infra.test_condition_matcher import _intention
 from tests.infra.test_item_registration import _PERSON, _UNIT, engine  # noqa: F401
 
-ZONE = "Asia/Hong_Kong"
+ZONE = HONG_KONG.key
 #: 23:30 on 4 March where the unit lives, and still the afternoon of that day in UTC.
 NOW = datetime(2026, 3, 4, 15, 30, tzinfo=UTC)
 DEADLINE = NOW + timedelta(days=30)
@@ -29,7 +30,7 @@ async def _planned(engine: Any, key: str, event: dict[str, Any], **fields: Any) 
 
 
 async def _today(engine: Any, *, person: str = _PERSON, units: tuple[str, ...] = (_UNIT,)) -> bool:
-    return await EventsToday(engine, ZONE)(person, units, NOW)
+    return await EventsToday(engine, HONG_KONG)(person, units, NOW)
 
 
 @pytest.mark.parametrize(("event", "today"), [

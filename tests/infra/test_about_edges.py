@@ -14,6 +14,7 @@ from nora.memory.domain.admission_proposals import AddEdge, Link, Revise, Scope
 from nora.memory.wire import admission
 from nora.policy import Conversation
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_cognitive_graph_admission import (
     CLAIM_PROPOSAL,
@@ -35,6 +36,7 @@ def _service(engine: AsyncEngine) -> AdmissionService:
     persons = replace(persons, by_person={**persons.by_person, OTHER.person_id: OTHER})
     return admission(
         engine, persons, policy, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+        zone=HONG_KONG,
     )
 
 

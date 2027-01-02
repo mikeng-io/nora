@@ -150,7 +150,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
         async with engine.begin() as conn:
             await _registry(conn, "e3")
             await _stimulus(conn, "e3", clock.now)
-        admission = WakePolicy(0, 0, 10, 3600, 100, 2, 1000)
+        admission = WakePolicy(0, 0, 10, 3600, 100, 2, 1000, zone=UTC)
         group = WakeGroup("semantic-unit", None)
         clock.advance(99)
         assert await store.claim(group, clock.now, admission) is None

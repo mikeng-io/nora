@@ -26,6 +26,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import moving_semantic_clock
 from nora.subject.window_run import left_undone, run_window
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
@@ -74,7 +75,7 @@ async def test_the_tenth_failed_turn_parks_the_claim_and_counts_it_once(scenario
 
 
 async def _withdraw(scenario, item):
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(item,), at=NOW)
 
 

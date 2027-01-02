@@ -56,6 +56,7 @@ from nora.people.app.presence_identity import ManagedPresenceAccounts
 from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
 from nora.persons import Persons
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import Scenario
 from tests.web.own_pages import own_chat_tools, own_lineage
 from tests.web.past_days_world import NOW, ROOM, ROOM_SCOPE, UNIT, World, build_world, hour
@@ -265,7 +266,7 @@ class Shown:
         lineage, access = self.lineage, self.lineage._access
         _, clearance = await Readers(access, lineage).clearance_for(
             PORTAL, who, LiveRoom(frozenset({who})))
-        engine = graph_query_engine(self.world.engine, access, lineage)
+        engine = graph_query_engine(self.world.engine, access, lineage, zone=HONG_KONG)
         async with engine.open_audience(
                 ReadingRoom(PORTAL, who, LiveRoom(frozenset({who}))), frozenset(),
                 GraphReadTime(NOW), BUDGET) as read:

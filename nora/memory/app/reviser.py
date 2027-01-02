@@ -18,7 +18,6 @@ from zoneinfo import ZoneInfo
 
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
-from nora.domain.time_text import ZONE
 from nora.domain.token_estimate import estimate_tokens
 from nora.domain.written_language import AS_WRITTEN
 from nora.memory.domain.attributes import ATTRIBUTES
@@ -152,9 +151,9 @@ def batches(claims: Iterable[ClaimToRevise]) -> list[tuple[ClaimToRevise, ...]]:
             for i in range(0, len(held), BATCH)]
 
 
-def render_claims_to_revise(batch: Sequence[ClaimToRevise], language: str) -> str:
-    zone = ZoneInfo(ZONE)
-
+def render_claims_to_revise(
+    batch: Sequence[ClaimToRevise], language: str, zone: ZoneInfo,
+) -> str:
     def attrs(claim: ClaimToRevise, n: int) -> tuple[tuple[str, str], ...]:
         days = (("recorded", claim.told_at), ("until", claim.valid_to))
         return (("n", str(n)), ("part", claim.part), *(
@@ -202,12 +201,12 @@ def screened(parts: ClaimParts, screen: Callable[[str], str | None]) -> ClaimPar
 
 async def revise_batch(
     claims: ClaimsToRevise, asked: Asked, screen: Callable[[str], str | None],
-    batch: Sequence[ClaimToRevise], report: RevisionReport, *, language: str,
+    batch: Sequence[ClaimToRevise], report: RevisionReport, *, language: str, zone: ZoneInfo,
 ) -> bool:
     """Ask about one batch and store what it gives. False when nothing answered, which leaves
     the claims due. What nobody can read or is in the wrong language is asked for once more, claim
     by claim; what is no better then is left out."""
-    prompt = render_claims_to_revise(batch, language)
+    prompt = render_claims_to_revise(batch, language, zone)
     report.calls += 1
     try:
         answer = await asked.complete(system=INSTRUCTION, prompt=prompt)
@@ -224,14 +223,14 @@ async def revise_batch(
         report.output_tokens += answer.output_tokens
     entries = answer_entries(answer, len(batch), key="claims")
     if entries is None and len(batch) > 1:
-        done = [await revise_batch(claims, asked, screen, (claim,), report, language=language)
-                for claim in batch]
+        done = [await revise_batch(claims, asked, screen, (claim,), report, language=language,
+                                   zone=zone) for claim in batch]
         return any(done)
     looked_at: dict[str, ClaimParts] = {}
     again: list[ClaimToRevise] = []
     for n, claim in enumerate(batch, 1):
         entry = (entries or {}).get(n, {})
-        parts = claim_parts(entry, claim.part)
+        parts = claim_parts(entry, claim.part, zone)
         if left_the_language(parts.summary, language):
             if len(batch) > 1:
                 again.append(claim)
@@ -242,15 +241,15 @@ async def revise_batch(
     filled = await claims.fill(batch[0].unit, looked_at) if looked_at else 0
     report.filled += filled
     report.left += len(looked_at) - filled
-    done = [await revise_batch(claims, asked, screen, (claim,), report, language=language)
-            for claim in again]
+    done = [await revise_batch(claims, asked, screen, (claim,), report, language=language,
+                               zone=zone) for claim in again]
     return bool(looked_at) or any(done)
 
 
 async def revise_claims(
     claims: ClaimsToRevise, asked: Asked | None, screen: Callable[[str], str | None], *,
-    language: Callable[[str, str | None], Awaitable[str]], per_minute: float, limit: int,
-    parallel: int = 1,
+    language: Callable[[str, str | None], Awaitable[str]], zone: ZoneInfo, per_minute: float,
+    limit: int, parallel: int = 1,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     progress: Callable[[RevisionReport], None] = lambda _: None,
 ) -> RevisionReport:
@@ -265,7 +264,8 @@ async def revise_claims(
         report.calls, report.estimated = len(work), True
         report.input_tokens = sum(
             estimate_tokens(INSTRUCTION) + estimate_tokens(
-                render_claims_to_revise(batch, spoken[batch[0].unit, batch[0].room]))
+                render_claims_to_revise(
+                    batch, spoken[batch[0].unit, batch[0].room], zone))
             for batch in work)
         report.output_tokens = len(work) * THINKING_TOKENS + len(held) * ANSWER_TOKENS
         return report
@@ -285,7 +285,8 @@ async def revise_claims(
                     return
                 started = True
             answered = await revise_batch(
-                claims, asked, screen, batch, report, language=spoken[batch[0].unit, batch[0].room])
+                claims, asked, screen, batch, report, zone=zone,
+                language=spoken[batch[0].unit, batch[0].room])
             in_a_row = 0 if answered else in_a_row + 1
             report.stopped |= in_a_row >= FAILED_IN_A_ROW
             progress(report)

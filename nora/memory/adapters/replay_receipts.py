@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -29,9 +30,11 @@ class SqlReplayReceipts:
         engine: AsyncEngine,
         access: IdentityAccess,
         lineage: LineagePolicy,
+        *,
+        zone: ZoneInfo,
     ) -> None:
         self._engine = engine
-        self._queries = SqlGraphQueryEngine(engine, access, lineage)
+        self._queries = SqlGraphQueryEngine(engine, access, lineage, zone=zone)
         self._access = RetrievalAccess(access, lineage)
 
     @asynccontextmanager

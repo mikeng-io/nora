@@ -10,6 +10,7 @@ import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.domain.doctrine_check import Tension
 from nora.domain.prompt import one_line
+from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.memory import HeldLesson
 from nora.persons import Persons
@@ -71,6 +72,7 @@ async def retire_lesson(
         operation = uuid4()
         done = await memory.wire.lesson_corrections(
             engine, policy, IdentityAccess.for_files(Persons({}, {}), policy),
+            zone=HER_ZONE,
         ).correct(operation, unit=lesson.unit, subject=lesson.id,
                   revision=memory.lesson_revision(lesson))
     finally:

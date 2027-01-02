@@ -43,6 +43,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.memory.domain.write_engine import WriteContext
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import (
     CLAIM_PROPOSAL,
     PASS,
@@ -67,7 +68,7 @@ async def _write(engine, proposal, *, by=PASS, topics=(), shown=(), graph=None):
     decided = decide_admission(
         proposal, by, seen, rows, ResolvedReferences({}, {}), topics=topics)
     assert isinstance(decided, Admitted), decided
-    writes = SqlGraphWriteEngine(engine, graph or SqlCognitiveGraph(engine))
+    writes = SqlGraphWriteEngine(engine, graph or SqlCognitiveGraph(engine), zone=HONG_KONG)
     return await writes.write(WriteContext.of_pass(by, seen), decided)
 
 
@@ -103,7 +104,7 @@ async def test_what_a_writer_may_not_write_is_refused_and_leaves_nothing(
         "u", frozenset({"item-1"}))
     decided = decide_admission(
         CLAIM_PROPOSAL, PASS, ("item-1",), rows, ResolvedReferences({}, {}))
-    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine))
+    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine), zone=HONG_KONG)
     answer = await writes.write(WriteContext.of_pass(by, shown), decided)
     assert answer == (refusal or Stored("claim-1"))
     assert (await _rows(engine, CLAIM)).keys() == (set() if refusal else {"claim-1"})
@@ -161,7 +162,7 @@ async def test_an_intention_whose_witness_shows_nothing_stays_open(engine) -> No
         "form": "achieve", "done_when_form": "act_event", "done_when": {"act": "generated"},
         "delivery_mode": "when_it_comes_up", "reasoning": None, "confidence": None,
     }, table=INTENTION)
-    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine))
+    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine), zone=HONG_KONG)
     close = CloseIntention(id="open", witness="item-1", basis="committed", scope=Scope("u"))
     answer = await writes.write(WriteContext.of_pass(PASS, ("open", "item-1")), close)
     assert answer == Refusal("closing_evidence_not_met", "closing_evidence")

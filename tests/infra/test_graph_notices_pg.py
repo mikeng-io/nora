@@ -31,6 +31,7 @@ from nora.memory.domain.holdings import LINE_TYPES, SENT_PARTS
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import ChangeStream, notice_frame
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_threads import DM_B, A, B, _Graph, _scopes
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
@@ -114,7 +115,7 @@ def _intake(world: Any) -> SqlMemoryIntake:
     registration = SqlItemRegistration(
         RegistrationScope(scenario.policy, scenario.persons),
         RuntimeRevisions({}, scenario.policy, scenario.persons))
-    return SqlMemoryIntake(scenario.engine, registration, scenario.graph)
+    return SqlMemoryIntake(scenario.engine, registration, scenario.graph, zone=HONG_KONG)
 
 
 def _claim(text: str, cites: tuple[str, ...], *, part: str = "situation",

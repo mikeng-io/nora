@@ -39,6 +39,7 @@ from nora.memory.adapters.graph_search import projected_graph_search_rows, rebui
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.memory.wire import memory_intake, read_media_inputs, retrieval
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_search import MODEL_ID, Clock
 from tests.infra.test_graph_search import llama as graph_llama
 from tests.infra.test_item_registration import (
@@ -350,7 +351,7 @@ async def test_forgetting_the_carrying_message_removes_the_media_index_row(engin
         ))
     assert len(await _media_index_rows(engine)) == 1
 
-    intake = memory_intake(engine, registration)
+    intake = memory_intake(engine, registration, zone=HONG_KONG)
     await intake.forget(
         unit=_UNIT, author=_PERSON, targets=(message_graph,), at=datetime.now(UTC),
     )
@@ -433,7 +434,7 @@ async def test_a_text_query_embedding_hits_an_undescribed_image_and_reads_its_me
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     service = retrieval(
-        scenario.engine, access, lineage, FakeQueryEmbedder({query: vector}), model,
+        scenario.engine, access, lineage, FakeQueryEmbedder({query: vector}), model, zone=HONG_KONG,
     )
 
     result = await service.retrieve(READ, RetrievalAnchors(query=query), BOUNDS, now=AT)
@@ -524,7 +525,7 @@ async def test_a_dm_images_item_keeps_dm_lineage_and_stays_out_of_a_group_room(s
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     service = retrieval(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        FakeQueryEmbedder({query: vector}), model,
+        FakeQueryEmbedder({query: vector}), model, zone=HONG_KONG,
     )
 
     async def found(room: str) -> set[str]:

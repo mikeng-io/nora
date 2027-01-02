@@ -1,5 +1,6 @@
 """The reflection's save tools tell her what a time must look like."""
 
+from tests.builders import HONG_KONG
 from tests.tool_view import _wake_specs
 
 
@@ -31,7 +32,7 @@ def test_a_time_she_writes_is_read_in_the_form_she_reads():
         "condition": {"form": "deadline", "value": "2026-10-04"},
         "trigger": {"kind": "time", "at": "2026-10-02T19:00+08:00"},
         "content": "unchanged 2026-10-02",
-    })
+    }, zone=HONG_KONG)
     assert op["valid_from"] == "2026-10-02T17:45:00+08:00"
     assert op["valid_to"] == "2026-10-03T23:59:59.999999+08:00"
     assert op["window_end"] == "2026-10-02T18:00:00+00:00"
@@ -39,4 +40,4 @@ def test_a_time_she_writes_is_read_in_the_form_she_reads():
     assert op["trigger"] == {"kind": "time", "at": "2026-10-02T19:00:00+08:00",
                              "zone": "Asia/Hong_Kong"}
     assert op["content"] == "unchanged 2026-10-02"
-    assert resolve_operation_handles({"valid_from": "soon"})["valid_from"] == "soon"
+    assert resolve_operation_handles({"valid_from": "soon"}, zone=HONG_KONG)["valid_from"] == "soon"

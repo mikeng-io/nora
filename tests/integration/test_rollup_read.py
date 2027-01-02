@@ -44,6 +44,7 @@ from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import ROWS
@@ -147,7 +148,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
                 ),
                 memory=MemoryDeps(
                     graph_retrieval=wire.graph_read_tools(
-                        engine, access, chosen_lineage, None, None
+                        engine, access, chosen_lineage, None, None, zone=HONG_KONG,
                     )
                     if rollup and lineage
                     else None,
@@ -252,7 +253,7 @@ async def test_called_rollup_omits_a_named_forgotten_aggregate(
     assert _FORGOTTEN_ROLLUP in json.dumps(before) and _CONTROL_ROLLUP in json.dumps(before)
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
     if mode == "restored":
         async with sandbox_as_of(
@@ -286,7 +287,7 @@ async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
     access = IdentityAccess.for_files(people, policy)
     circles = (Circle(circle_id="c1", person_ids=frozenset({"a", "b"})),)
     lineage = LineagePolicy.from_policy(policy, access=access, circles=circles)
-    graph = wire.graph_query_engine(engine, access, lineage)
+    graph = wire.graph_query_engine(engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(4, 4, 4, 4, 10)
     time = GraphReadTime(cut, system_at=cut)
     room = ReadingRoom("signal", "group-1", LiveRoom(frozenset({"a"})))
@@ -294,7 +295,7 @@ async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
         before = await read.open_rows((hidden, control))
         assert before.status == "ok"
         assert {row.graph_id for row in before.values} == {hidden, control}
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=(hidden,), at=cut)
     async with graph.open_audience(room, frozenset(), time, budget) as read:
         after = await read.open_rows((hidden, control))
@@ -331,7 +332,7 @@ async def test_called_location_query_omits_a_named_forgotten_aggregate(
     assert sentinel in json.dumps(before) and control in json.dumps(before), before
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=(graph_id,), at=cut)
     if mode == "restored":
         async with sandbox_as_of(
@@ -386,7 +387,7 @@ async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
     assert "Messages 2." in before[0] and "Messages 1." in before[1], before
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit="friends", author="a", targets=("generated-daybook-input-0",), at=cut)
     if mode == "restored":
         async with sandbox_as_of(

@@ -48,6 +48,7 @@ from nora.testing import FakeRosterSource
 from nora.testing.activity import FakeActivitySource
 from nora.testing.context_blocks import compose_fixture
 from nora.testing.online import FakeVoicePresenceSource
+from tests.builders import HONG_KONG
 from tests.contract.test_steam_presence_contract import (
     _PLAYERS,
     OTHER,
@@ -98,8 +99,9 @@ class World:
         )
         self.access = IdentityAccess.for_files(self.persons, policy)
         self.lineage = lineage = LineagePolicy.from_policy(policy, access=self.access)
-        self.graph = memory.wire.graph_query_engine(engine, self.access, lineage)
-        self.graph_tools = memory.wire.graph_read_tools(engine, self.access, lineage, None, None)
+        self.graph = memory.wire.graph_query_engine(engine, self.access, lineage, zone=HONG_KONG)
+        self.graph_tools = memory.wire.graph_read_tools(engine, self.access, lineage, None, None,
+                                                        zone=HONG_KONG)
         self.now = at(0)
         registration = SqlItemRegistration(
             RegistrationScope(policy, self.persons),
@@ -635,7 +637,7 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
     )
     access = IdentityAccess.for_files(persons, policy)
     lineage = LineagePolicy.from_policy(policy, access=access)
-    graph = memory.wire.graph_query_engine(world.engine, access, lineage)
+    graph = memory.wire.graph_query_engine(world.engine, access, lineage, zone=HONG_KONG)
     registration = SqlItemRegistration(
         RegistrationScope(policy, persons),
         RuntimeRevisions({}, policy, persons),
@@ -677,6 +679,7 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
     assert dm_only not in await suspended_access.direct_addresses("signal")
     suspended_graph = memory.wire.graph_query_engine(
         world.engine, suspended_access, LineagePolicy.from_policy(policy, access=suspended_access),
+        zone=HONG_KONG,
     )
     async with suspended_graph.open_audience(
         memory.ReadingRoom("", "", expected_unit="north", whole_unit=True),

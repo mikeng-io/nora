@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from nora.domain.managed import check_unavailable
 from nora.media.app import gallery
 from nora.memory import wire
+from tests.builders import HONG_KONG
 from tests.infra.gallery_world import (
     CAPTION,
     FAMILY,
@@ -76,7 +77,7 @@ async def _hidden(world: GalleryWorld) -> None:
 
 
 async def _forgotten(world: GalleryWorld) -> None:
-    await wire.memory_intake(world.engine).forget(
+    await wire.memory_intake(world.engine, zone=HONG_KONG).forget(
         unit=FRIENDS, author="ada", targets=(await world.world.graph_id("dinner"),),
         at=await world.world.clock())
 

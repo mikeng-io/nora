@@ -31,6 +31,7 @@ from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Life360Membership
 from nora.policy import Policy
 from nora.testing.records import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, _rows, _service
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_pass_anchors import NOW, pointers
@@ -82,7 +83,7 @@ async def _gathering_wake(scenario, post, *, direct, historical):
     reading = (ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))) if direct else
                ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
     group = WakeGroup(UNIT, f"signal:{DM}") if direct else GROUP
-    anchors = await SqlPassAnchors(scenario.engine, access, lineage).build(
+    anchors = await SqlPassAnchors(scenario.engine, access, lineage, zone=HONG_KONG).build(
         declaration("wake"), WakeInput((post,)), PassScope(reading, UNIT), NOW,
         ceiling=NOW if historical else None,
     )

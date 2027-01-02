@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.graph_registration import may_disclose
@@ -50,8 +51,10 @@ from nora.obs.tracing import annotate, span
 class PassAssembler:
     def __init__(
         self, anchors: SqlPassAnchors, retrieval: RetrievalService,
-        *, metrics: Metrics | None = None, questions: SqlWakeQuestions | None = None,
+        *, zone: ZoneInfo, metrics: Metrics | None = None,
+        questions: SqlWakeQuestions | None = None,
     ) -> None:
+        self._zone = zone
         self._questions = questions
         self._anchors = anchors
         self._retrieval = retrieval
@@ -109,7 +112,7 @@ class PassAssembler:
                 row for row in result.rows if may_disclose(row.exposure, location)
             ))
         renderer = GraphPresentationBlocks(
-            clock or as_of or now, facts, dm_rooms,
+            clock or as_of or now, facts, dm_rooms, self._zone,
         )
         return {
             key: ProfileRead(anchor, profile(
@@ -157,7 +160,7 @@ class PassAssembler:
         result = result.ended_by(*seeds.partial)
         if isinstance(data, WakeInput) and result.status != "unavailable":
             seed_pass_rooms(seeds.room_entities)
-        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
+        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, self._zone)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[GraphStimulus, ...] = ()
         unreadable: tuple[GraphStimulus, ...] = ()
@@ -182,7 +185,7 @@ class PassAssembler:
             )
             floor = (docket, *floor)
         blocks, shown = _presentation_order(
-            choice, seeds, result, floor, now, claims=claims,
+            choice, seeds, result, floor, now, zone=self._zone, claims=claims,
             floor_ids=due_ids,
             due_id=data.intention if isinstance(data, ProactiveInput) else None,
             show_nora_profile=scope.show_nora_profile, records=records,
@@ -308,11 +311,11 @@ def _render_anchors(
 
 def _presentation_order(
     choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
-    floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
+    floor: Sequence[ContextBlock], now: datetime, *, zone: ZoneInfo, claims: RetrievalResult,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
     due_id: str | None = None, records: RetrievalResult | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
-    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
+    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, zone)
     early: list[ContextBlock] = []
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)

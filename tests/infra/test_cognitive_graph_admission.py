@@ -60,6 +60,7 @@ from nora.memory.wire import admission
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 PASS = PassContext(
@@ -134,16 +135,16 @@ def _service(engine: AsyncEngine, *, content_checks: bool = False) -> AdmissionS
         guard,
         content_checks=content_checks,
         room_slots=FakeRoomSlots({("u", "signal:room-1"): "signal:room-1"}),
-        nora_accounts=(("signal", SELF_ACCOUNT),),
+        nora_accounts=(("signal", SELF_ACCOUNT),), zone=HONG_KONG,
     )
 
 
 def _fault_service(engine: AsyncEngine, writer: SqlCognitiveGraph) -> AdmissionService:
     persons, policy, guard = _authority()
     identity = AdmissionIdentity(persons, policy)
-    store = SqlAdmissionStore(SqlAdmissionRows(engine, identity), writer, engine)
+    store = SqlAdmissionStore(SqlAdmissionRows(engine, identity), writer, engine, zone=HONG_KONG)
     return AdmissionService(
-        store, identity, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+        store, identity, guard, content_checks=False, room_slots=FakeRoomSlots({}), zone=HONG_KONG,
     )
 
 
@@ -219,6 +220,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     service = admission(
         engine, persons, Policy((*existing, *rooms)), guard,
         content_checks=destination != f"signal:{ACCOUNT}", room_slots=FakeRoomSlots({}),
+        zone=HONG_KONG,
     )
     at = datetime(2026, 11, 1, tzinfo=UTC)
     async with engine.begin() as conn:
@@ -643,7 +645,7 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
     service = admission(
         engine, None if managed else persons, policy, guard, content_checks=False,
         room_slots=FakeRoomSlots({}),
-        nora_accounts=(("signal", SELF_ACCOUNT),), access=access,
+        nora_accounts=(("signal", SELF_ACCOUNT),), access=access, zone=HONG_KONG,
     )
     async with engine.begin() as conn:
         source_id = await conn.scalar(

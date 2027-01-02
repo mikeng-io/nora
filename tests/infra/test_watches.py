@@ -48,6 +48,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.fakes import FakeClock
 
 _URL = "https://public.example/notice"
@@ -173,6 +174,7 @@ async def world(clean_pg_url: str) -> AsyncIterator[_World]:
         yield _World(
             engine, registration, admission(
                 engine, persons, policy, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+                zone=HONG_KONG,
             )
         )
     finally:
@@ -314,7 +316,8 @@ async def test_observe_never_polls_a_watch_whose_source_was_forgotten(
     retained = await world.watch(retained_url, id="retained-watch")
     async with world.engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    await SqlMemoryIntake(world.engine, world.registration, SqlCognitiveGraph(world.engine)).forget(
+    await SqlMemoryIntake(world.engine, world.registration, SqlCognitiveGraph(world.engine),
+                          zone=HONG_KONG).forget(
         unit="unit-a", author="generated-person", targets=("target",), at=cut,
     )
 

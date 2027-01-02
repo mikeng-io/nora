@@ -25,6 +25,7 @@ from nora.infra.sql.cognitive_graph_store import GraphWriteError
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.graph import StaleBaseError
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 
 _ids = itertools.count()
@@ -184,7 +185,7 @@ async def test_forget_delete_and_claim_revision_take_unit_lock_before_rows(
                 await proceed.wait()
             return await super()._try_delete(conn, unit, graph_id)
 
-    intake = PausedIntake(engine, _registration(), graph)
+    intake = PausedIntake(engine, _registration(), graph, zone=HONG_KONG)
     async with asyncio.timeout(8):
         forget = asyncio.create_task(intake.forget(
             unit="u", author=author, targets=(owned, other), at=datetime.now(UTC), delete_now=True,

@@ -16,6 +16,7 @@ from nora.memory import wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.recognition_world import FAMILY, FRIENDS, World
 from tests.infra.test_recognition_group_pictures import Rooms
 
@@ -62,7 +63,7 @@ async def _dinner(world: World) -> str:
 async def _post(world: World, item: str, room: ReadingRoom | None = None) -> tuple[object, object]:
     """Whom memory says a post shows, and what it says of the look, to whoever is in `room`."""
     found = await wire.retrieval(
-        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None,
+        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG,
     ).retrieve(room or world.reading(), RetrievalAnchors(graph_ids=(item,)),
                declaration("wake").bounds(await world.clock()))
     [content] = [row.content for row in found.rows if row.source == "social_item"]
@@ -74,7 +75,7 @@ async def _searched(world: World) -> bool:
     """Whether a search for the words of a sighting finds one."""
     now = await world.clock()
     found = await wire.retrieval(
-        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None,
+        world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG,
     ).search(world.reading(), RetrievalAnchors(exact_terms=("Nora recognised bea",)),
              declaration("wake").bounds(now), concerns=frozenset(), as_of=None,
              already_shown=frozenset(), now=now)

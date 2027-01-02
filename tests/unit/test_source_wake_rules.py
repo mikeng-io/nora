@@ -27,7 +27,7 @@ CHAT = SourceWakeRule(quiet_seconds=60, batch_min=1)
 POLICY = WakePolicy(
     quiet_seconds=60, cue_quiet_seconds=5, batch_max=3, max_age_seconds=3600,
     cooldown_seconds=0, max_concurrent_sessions=2, backoff_max_seconds=15, batch_min=10,
-    source_rules={"messages": CHAT, "activity_event": GAME},
+    source_rules={"messages": CHAT, "activity_event": GAME}, zone=UTC,
 )
 
 

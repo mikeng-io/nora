@@ -27,6 +27,7 @@ from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.presentations import standing
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalResult
+from tests.builders import HONG_KONG
 from tests.infra.test_act_envelope import PASS, _Revisions
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -106,7 +107,7 @@ async def test_past_deadline_review_or_unpublished_occurrence_is_due(scenario, f
     assert entry.due is True
     rendered = render_open_intention(
         entry, now=NOW, dm_rooms=frozenset(),
-        reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
+        reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None), zone=HONG_KONG,
     )
     assert "Due intention." in rendered
 
@@ -160,7 +161,7 @@ async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
     async def shown(at):
         result = await scenario.service().retrieve(READ, references("series"), BOUNDS, now=at)
         facts = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
-        blocks = GraphPresentationBlocks(at, facts, frozenset({DM}))
+        blocks = GraphPresentationBlocks(at, facts, frozenset({DM}), zone=HONG_KONG)
         block, _ = blocks.standing_block(result, ROOM_KEY, {})
         return block.body.text
 
@@ -376,7 +377,7 @@ async def test_settled_rows_say_that_there_are_more_edges(scenario):
         assert (len(row.references) < 33) == bool(limits)
         (block,), shown = _presentation_order(
             replace(declaration("wake"), presentations=("intentions_and_situations",)), seeds,
-            result, (), NOW, claims=RetrievalResult("ok", result.bounds),
+            result, (), NOW, claims=RetrievalResult("ok", result.bounds), zone=HONG_KONG,
         )
         assert any(key.startswith("premise-") for key in shown)
         assert "denied" not in shown

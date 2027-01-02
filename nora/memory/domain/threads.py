@@ -10,6 +10,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.memory.domain.conditions import IdentityEvent, awaited_person, decode_condition
@@ -48,12 +49,14 @@ def ended_at(row: GraphRow) -> datetime | None:
     return row.valid_to
 
 
-def is_open_matter(row: GraphRow, resting: Iterable[GraphRow], now: datetime) -> bool:
+def is_open_matter(
+    row: GraphRow, resting: Iterable[GraphRow], now: datetime, zone: ZoneInfo,
+) -> bool:
     """An open situation that still wants something or is still to come."""
     image = row.image or {}
     sort = _text(image, "sort")
     return is_open(row) and is_situation(row) and is_matter(
-        sort, aware_instant(image.get("valid_from")), row.valid_to, now,
+        sort, aware_instant(image.get("valid_from")), row.valid_to, now, zone=zone,
         held=any(is_open_intention(source) for source in resting),
         due=stored_day(image.get("due")))
 
@@ -64,65 +67,70 @@ def said_at(row: GraphRow) -> datetime | None:
 
 
 def is_past(
-    row: GraphRow, resting: Iterable[GraphRow], now: datetime, *newer: GraphRow,
+    row: GraphRow, resting: Iterable[GraphRow], now: datetime, zone: ZoneInfo, *newer: GraphRow,
 ) -> bool:
     """Whether a matter is no longer going on, though nobody closed it. `newer` are its parts:
     what was said of one was said of the matter."""
     times = [at for one in (row, *newer) if (at := said_at(one)) is not None]
     image = row.image or {}
     return not on_list(aware_instant(image.get("valid_from")), row.valid_to,
-                       max(times, default=None), now, due=stored_day(image.get("due")),
+                       max(times, default=None), now, zone=zone,
+                       due=stored_day(image.get("due")),
                        held=any(is_open_intention(source) for source in resting))
 
 
 def is_anchor(
     row: GraphRow, parents: Iterable[GraphRow], resting: Iterable[GraphRow], now: datetime,
+    zone: ZoneInfo,
 ) -> bool:
     """Whether an open row is a thread that its own address reaches: an intention that serves no
     open one, or a matter. `parents` and `resting` are what the viewer may see, at their current
     revision."""
     if is_open_intention(row):
         return not any(is_open_intention(parent) for parent in parents)
-    return is_open_matter(row, resting, now)
+    return is_open_matter(row, resting, now, zone)
 
 
 def is_listed(
     row: GraphRow, behind: Iterable[GraphRow], above: Iterable[GraphRow],
     resting: Mapping[str, Iterable[GraphRow]], parts: Mapping[str, Iterable[GraphRow]],
-    now: datetime,
+    now: datetime, zone: ZoneInfo,
 ) -> bool:
     """Whether an open anchor stands in the list by itself: an intention that rests on a matter is
     its next step, and a matter that hangs under another that goes on is a part of it."""
     if is_open_intention(row):
-        return not any(is_open_matter(matter, (row,), now) for matter in behind)
-    return not matters_over(row, above, resting, parts, now)
+        return not any(is_open_matter(matter, (row,), now, zone) for matter in behind)
+    return not matters_over(row, above, resting, parts, now, zone)
 
 
 def matters_over(
     row: GraphRow, matters: Iterable[GraphRow], resting: Mapping[str, Iterable[GraphRow]],
-    parts: Mapping[str, Iterable[GraphRow]], now: datetime,
+    parts: Mapping[str, Iterable[GraphRow]], now: datetime, zone: ZoneInfo,
 ) -> tuple[GraphRow, ...]:
     """The matters that go on among those a step rests on or a part hangs under. A word of any
     of its `parts` keeps one going."""
     return tuple(matter for matter in matters
-                 if is_open_matter(matter, held := (row, *resting.get(matter.graph_id, ())), now)
-                 and not is_past(matter, held, now, row, *parts.get(matter.graph_id, ())))
+                 if is_open_matter(
+                     matter, held := (row, *resting.get(matter.graph_id, ())), now, zone)
+                 and not is_past(matter, held, now, zone, row, *parts.get(matter.graph_id, ())))
 
 
-def is_part(row: GraphRow, now: datetime) -> bool:
+def is_part(row: GraphRow, now: datetime, zone: ZoneInfo) -> bool:
     """Whether what hangs under a matter is told inside it: an open matter, or one that ended."""
-    return is_open_matter(row, (), now) or (
+    return is_open_matter(row, (), now, zone) or (
         is_situation(row) and row.state == "ended" and _text(row.image, "sort") in MATTERS)
 
 
-def earlier_parts(parts: Iterable[GraphRow], now: datetime) -> frozenset[str]:
+def earlier_parts(
+    parts: Iterable[GraphRow], now: datetime, zone: ZoneInfo,
+) -> frozenset[str]:
     """Which of a matter's parts, given newest first, no longer say how it stands: those that are
     over, and those with a newer part of the same sort."""
     said: set[str | None] = set()
     earlier = set()
     for row in parts:
         sort = _text(row.image, "sort")
-        if sort in said or is_past(row, (), now):
+        if sort in said or is_past(row, (), now, zone):
             earlier.add(row.graph_id)
         else:
             said.add(sort)

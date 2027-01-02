@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission import Admitted, Refusal, fields
@@ -41,11 +42,11 @@ class IntentionEvents:
 
     def __init__(
         self, identity: AdmissionIdentity, places: SavedPlaceNames | None = None,
-        *, timezone: str,
+        *, zone: ZoneInfo,
     ) -> None:
         self._identity = identity
         self._places = places
-        self._timezone = timezone
+        self._zone = zone
 
     @property
     def writable(self) -> bool:
@@ -89,7 +90,7 @@ class IntentionEvents:
                 return Refusal("invalid_field", "event.created_by")
             asked_by = named
         event = replace(said, created_by=asked_by,
-                        zone=self._timezone if said.day is not None else None)
+                        zone=self._zone.key if said.day is not None else None)
         settled = _carrying(choice, await self._placed(event, choice.row, self._places))
         return replace(settled, deliveries=tuple([
             _carrying(extra, await self._placed(event, extra.row, self._places))

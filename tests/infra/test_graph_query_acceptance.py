@@ -16,6 +16,7 @@ from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.adapters.query_engine_search import OUTSIDE_SEED_KEYS, _permitted_room_keys
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, LEXICAL_SCOPE_ROWS, SeedWindow
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_axis1 import (
     axis1_lexical_case,
     axis1_requests_from_template,
@@ -76,7 +77,7 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     assert count == searchable
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    graph = wire.graph_query_engine(scenario.engine, access, lineage)
+    graph = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(32, 128, 128, 32, 12)
     terms = {
         "rare": QUERY,

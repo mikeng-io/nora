@@ -31,6 +31,7 @@ from nora.memory.app.admission import Stored
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -72,7 +73,7 @@ class _Told:
         self.bindings = bindings
         self.graph = graph_query_engine(
             scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
-            viewer_access=self.ask)
+            viewer_access=self.ask, zone=HONG_KONG)
         self.reads = LearnedSkillReads(
             graph=self.graph,
             bindings=bindings, viewer_access=self.ask, screen=lambda text: None,

@@ -38,6 +38,7 @@ from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox_registration import RegisteredTemplates
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _AT, _PERSON, _UNIT, _registration, _Writer
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
@@ -580,7 +581,8 @@ async def test_signed_source_cut_uses_the_latest_visible_message(inputs_for, cle
         assert (await run.preflight(args)).plan.source_cut.watermark_ms == forgotten
 
         revoked = item_graph_id("messages", (gone,), _UNIT)
-        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                              zone=HONG_KONG).forget(
             unit=_UNIT, author=_PERSON, targets=(revoked,), at=_AT,
         )
         assert (await read_source_cut(clean_pg_url)).watermark_ms == earlier

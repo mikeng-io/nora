@@ -33,6 +33,7 @@ from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
@@ -57,7 +58,7 @@ def wiring(scenario, *, clock=None):
     service = admission(
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary"),
-        content_checks=False, room_slots=FakeRoomSlots({}),
+        content_checks=False, room_slots=FakeRoomSlots({}), zone=HONG_KONG,
     )
     services = SimpleNamespace(admission=service, metrics=Metrics(),
                                revisions=registration.revisions)

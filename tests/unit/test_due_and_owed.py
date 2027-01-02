@@ -3,6 +3,7 @@ through revisions, on the list, and as Nora reads it."""
 
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -13,6 +14,7 @@ from nora.memory.domain.admission_proposals import CreateClaim, Revise, RowFacts
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.matters import SILENT_FOR, is_matter, on_list, overdue
 from nora.memory.domain.revisions import with_owed
+from tests.builders import HONG_KONG
 from tests.unit.test_graph_row_render import CLAIM, NOW, RENDER
 from tests.unit.test_revisions import CONTEXT, _revised
 
@@ -23,7 +25,8 @@ OWED = {"due": DUE, "owed_by": "ben", "owed_to": "ada"}
 def _said(part: str, **fields: object):
     return parse_graph_operation({
         "op": "create_claim", "part": part, "content": "It stands.", "citations": ["message-1"],
-        "reasoning": "deduced", "confidence": "high", **fields}, CONTEXT, WAKE_OPERATIONS, {})
+        "reasoning": "deduced", "confidence": "high", **fields}, CONTEXT, WAKE_OPERATIONS, {},
+        zone=HONG_KONG)
 
 
 @pytest.mark.parametrize(("said", "held"), [
@@ -73,14 +76,16 @@ def test_whom_a_claim_held_already_it_keeps_when_they_are_known_here_no_more():
 def test_a_day_that_has_passed_ends_nothing_and_leaves_the_list_a_month_later():
     last_moment = datetime(2026, 10, 2, 23, 59, tzinfo=HKT)
     over = last_moment + timedelta(minutes=1)
-    assert not overdue(DUE, last_moment) and overdue(DUE, over) and not overdue(None, over)
+    assert not overdue(DUE, last_moment, HONG_KONG) and overdue(DUE, over, HONG_KONG)
+    assert not overdue(None, over, HONG_KONG)
+    assert not overdue(DUE, over, ZoneInfo("Europe/Lisbon")), "the day is not over there"
     told = over - timedelta(days=90)
     for now, shown in ((over, True), (over + SILENT_FOR - timedelta(minutes=1), True),
                        (over + SILENT_FOR, False)):
-        assert on_list(None, None, told, now, due=DUE) is shown
-    assert not on_list(None, told, told, last_moment, due=DUE), "one that has ended"
-    assert is_matter(None, None, None, last_moment, held=False, due=DUE)
-    assert not is_matter(None, None, None, over, held=False, due=DUE)
+        assert on_list(None, None, told, now, due=DUE, zone=HONG_KONG) is shown
+    assert not on_list(None, told, told, last_moment, due=DUE, zone=HONG_KONG), "one that has ended"
+    assert is_matter(None, None, None, last_moment, held=False, due=DUE, zone=HONG_KONG)
+    assert not is_matter(None, None, None, over, held=False, due=DUE, zone=HONG_KONG)
 
 
 @pytest.mark.parametrize(("changes", "said"), [

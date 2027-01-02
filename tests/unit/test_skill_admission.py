@@ -24,6 +24,7 @@ from nora.memory.domain.skill_admission import (
     skill_inventory_refusal,
     stored_skill,
 )
+from tests.builders import HONG_KONG
 
 AT = datetime(2026, 11, 1, tzinfo=UTC)
 FEED = "https://data.weather.example/api/rain.json"
@@ -261,8 +262,8 @@ def test_every_skill_refusal_gets_a_skill_note_and_never_a_lessons(reason):
     from nora.memory.adapters.tools.intentions import _SKILL_REFUSALS, _repair
     from nora.memory.domain.admission import Refusal
 
-    skill = _repair(Refusal(reason, "content"), {"part": "skill"}, True)
-    lesson = _repair(Refusal(reason, "content"), {"part": "lesson"}, True)
+    skill = _repair(Refusal(reason, "content"), {"part": "skill"}, True, zone=HONG_KONG)
+    lesson = _repair(Refusal(reason, "content"), {"part": "lesson"}, True, zone=HONG_KONG)
     assert "lesson" not in skill.lower() and "operation was refused" not in skill
     if reason in _SKILL_REFUSALS:  # a reason a lesson can also be refused for
         assert skill != lesson

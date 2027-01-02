@@ -9,6 +9,7 @@ import pytest
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.claim_parts import claim_parts
 from nora.memory.domain.row_header import ROLES, without_row_header
+from tests.builders import HONG_KONG
 from tests.unit.test_graph_row_render import CLAIM, RENDER
 
 
@@ -51,5 +52,5 @@ def test_the_words_of_a_note_that_only_sound_like_one_stay(text):
 def test_a_title_and_a_summary_lose_a_copied_header_too():
     said = claim_parts({"title": "Do not share. Dinner on the 27th",
                         "summary": "Do not share. Room room:ee9f4778814f. No place yet."},
-                       "situation")
+                       "situation", zone=HONG_KONG)
     assert (said.title, said.summary) == ("Dinner on the 27th", "No place yet.")

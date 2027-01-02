@@ -28,6 +28,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.subject import sandbox_as_of
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.builders import HONG_KONG
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
@@ -61,10 +62,10 @@ def query_backend(request, scenario):
     if request.param == "sql":
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-        return graph_query_engine(scenario.engine, access, lineage)
+        return graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     return FakeGraphQueryEngine(
         {("signal", room): UNIT for room in (ROOM, OTHER_ROOM, DM)},
-        direct_rooms=frozenset({("signal", DM)}),
+        direct_rooms=frozenset({("signal", DM)}), zone=HONG_KONG,
     )
 
 
@@ -172,7 +173,8 @@ async def test_revocation_snapshot_is_fixed_at_acquisition(query_backend, scenar
         if isinstance(query_backend, FakeGraphQueryEngine):
             query_backend.revocations.add((UNIT, "at-acquisition"))
         else:
-            intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+            intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph,
+                                     zone=HONG_KONG)
             await intake.forget(unit=UNIT, author=PERSON, targets=("at-acquisition",), at=AT)
         held = await read.open_rows(("at-acquisition",))
         assert held.status == "ok"
@@ -459,7 +461,7 @@ async def test_sparse_search_vector(query_backend, scenario):
 async def test_sql_room_lineage_never_removes_an_admitted_search_candidate(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = graph_query_engine(scenario.engine, access, lineage)
+    engine = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     fixtures = {
         "own-bare-room": [["message", None, ROOM]],
         "own-qualified-room": {"row": [["message", None, f"signal:{ROOM}"]]},
@@ -531,7 +533,7 @@ async def test_revocation_structure(query_backend, scenario):
     if isinstance(query_backend, FakeGraphQueryEngine):
         query_backend.revocations.add((UNIT, "forgotten"))
     else:
-        intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+        intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
         await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
     time = GraphReadTime(AT)
     async with query_backend.open_audience(READ, frozenset(), time, _BUDGET) as read:
@@ -611,7 +613,7 @@ async def test_current_claim_revocation_applies_in_all_modes(
         _DEPENDENT,
     }
     predecessor_history = await _revision_history(scenario)
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     if action == "hide-head":
         await intake.dispute(unit=UNIT, author=PERSON, claim_id=_AFTER, at=AT)
     else:
@@ -658,7 +660,7 @@ async def test_revision_appended_after_forgetting_predecessor_inherits_hide(scen
     await scenario.claim(_BEFORE, content=_SENTINEL, identities=[PERSON])
     await _revise(scenario, _BEFORE, _AFTER)
     await scenario.claim(_CONTROL)
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=(_BEFORE,), at=AT)
     appended = "revision-appended"
     await _revise(scenario, _AFTER, appended)

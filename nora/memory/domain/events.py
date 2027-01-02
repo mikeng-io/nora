@@ -267,7 +267,7 @@ class SetEvent:
     event: Event | None
 
 
-def parse_event(raw: object) -> SetEvent:
+def parse_event(raw: object, zone: ZoneInfo) -> SetEvent:
     """The event an operation gives, or the field the model needs to repair."""
     if raw is None:
         return SetEvent(None)
@@ -276,7 +276,7 @@ def parse_event(raw: object) -> SetEvent:
     unexpected = next((key for key in raw if key not in _KEYS), None)
     if unexpected is not None:
         raise InvalidFieldError(f"event.{unexpected}")
-    since, until = _said_instant(raw, "since"), _said_instant(raw, "until")
+    since, until = (_said_instant(raw, field, zone) for field in ("since", "until"))
     if until is not None and (since is None or until <= since):
         raise InvalidFieldError("event.until")
     day = _said_day(raw["date"]) if "date" in raw else None
@@ -292,11 +292,11 @@ def parse_event(raw: object) -> SetEvent:
     return SetEvent(event)
 
 
-def _said_instant(raw: Mapping[str, object], field: str) -> datetime | None:
+def _said_instant(raw: Mapping[str, object], field: str, zone: ZoneInfo) -> datetime | None:
     if field not in raw:
         return None
     # A day alone has no hour, and none is made up for it: `date` holds it.
-    at = None if _said_day(raw[field]) is not None else read_time(raw[field])
+    at = None if _said_day(raw[field]) is not None else read_time(raw[field], zone)
     if at is None or not _countable(at):
         raise InvalidFieldError(f"event.{field}")
     return at

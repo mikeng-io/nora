@@ -29,6 +29,7 @@ from nora.memory.domain.query_engine import (
     GraphReadBudget,
     GraphReadTime,
 )
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_retrieval_scope import AT, DM, READ, ROOM, SPOKEN, UNIT, write_edge
@@ -44,7 +45,8 @@ KEPT_BACK = Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json()
 async def _reading(scenario, time=None, budget=BUDGET):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = SqlGraphQueryEngine(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG)
     async with engine.open_audience(READ, frozenset(), time or GraphReadTime(NOW), budget) as read:
         yield read
 

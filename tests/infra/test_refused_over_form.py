@@ -33,6 +33,7 @@ from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import WAKE, surface
 from tests.infra.test_item_registration import _PERSON, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as engine
@@ -219,7 +220,7 @@ async def test_a_plan_of_her_own_ends_when_sent_and_comes_back_at_its_review(wor
 
 async def test_in_a_chat_a_reminder_without_a_time_is_still_asked_for(world):
     called = replace(REFLECTION, occasion="called", writer="engagement")
-    refused = parse_intention_operation(plan(), called)
+    refused = parse_intention_operation(plan(), called, zone=HONG_KONG)
     assert (refused.reason, refused.field) == ("invalid_field", "condition")
 
 
@@ -366,7 +367,8 @@ async def test_a_plan_nobody_moves_ends_and_closing_it_again_is_no_refusal(world
     with reflecting(SAID, opened["id"]):
         [again] = (await service(world, slots(world), metrics=metrics).admit((
             parse_intention_operation({
-                "op": "close", "base": opened["id"], "closing_evidence": SAID}, REFLECTION),
+                "op": "close", "base": opened["id"], "closing_evidence": SAID}, REFLECTION,
+                zone=HONG_KONG),
         ), REFLECTION, (SAID, opened["id"]))).outcomes
     assert again.reason == "not_open"
     assert metrics.get("nora_cognition_admission_total",
@@ -377,7 +379,7 @@ async def test_a_plan_nobody_moves_ends_and_closing_it_again_is_no_refusal(world
 @pytest.mark.parametrize(("owed_to", "ends"), [("nora", True), (PERSON, False)])
 async def test_in_a_chat_only_her_own_plan_is_given_an_end(world, owed_to, ends):
     asked = parse_intention_operation(plan(owed_to=owed_to, citations=[SAID], condition={
-        "form": "act_event", "value": {"own_delivery": True}}), CHAT)
+        "form": "act_event", "value": {"own_delivery": True}}), CHAT, zone=HONG_KONG)
     [stored] = (await service(world, slots(world)).admit((asked,), CHAT, (SAID,))).outcomes
     async with world.engine.connect() as conn:
         [deadline] = await conn.scalars(sa.select(INTENTION.c.deadline).where(
@@ -460,7 +462,7 @@ async def test_a_talk_of_somebody_nobody_knows_any_more_is_not_told(world):
 
 
 async def test_no_rooms_is_passed_over_only_in_a_revision():
-    refused = [parse_intention_operation(raw, REFLECTION) for raw in (
+    refused = [parse_intention_operation(raw, REFLECTION, zone=HONG_KONG) for raw in (
         ask(rooms=[]), {"op": "drop", "base": "intention:one", "rooms": []})]
     assert [(entry.reason, entry.field) for entry in refused] == [("invalid_field", "rooms")] * 2
 

@@ -328,7 +328,8 @@ class SituationReads:
             on_it = tuple(hung[row.graph_id][key] for key in sorted(hung[row.graph_id]))
             resting = tuple(one for one in on_it if is_open_intention(one))
             drafts.append(_Draft(row, resting, is_past(
-                row, resting, now, *(one for one in on_it if is_part(one, now))),
+                row, resting, now, read.zone,
+                *(one for one in on_it if is_part(one, now, read.zone))),
                 () if read.from_direct_room(row) else read.snapshot.rooms,
                 _places(row, walk)))
         return tuple(drafts)

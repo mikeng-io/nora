@@ -63,6 +63,7 @@ from nora.subject.obtain import SubjectSpec, default_policy
 from nora.subject.past_reflections import play_reflection
 from nora.subject.sandbox import sandbox_database
 from nora.subject.trial_time_gate import _TEXT_CLOCKS
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import (
     _AT,
     _AUTHOR,
@@ -259,7 +260,7 @@ async def _holds_then(driver) -> tuple[tuple[str, ...], list[str]]:
     """The plans held like a new one, and whom the links are about, as the replay tells it."""
     async with driver.engine.connect() as conn:
         plans = await matters_like(conn, _UNIT, None, NewMatter(
-            "plan", "Generated regatta", "Generated regatta.", None))
+            "plan", "Generated regatta", "Generated regatta.", None), zone=HONG_KONG)
     links = await driver.subject.deps.access.acquaintance_links(_UNIT)
     return plans, [link.acquaintance for link in links]
 

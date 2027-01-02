@@ -26,6 +26,7 @@ from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievedRow
 from nora.persons import Life360Membership
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_clock_projection import _held_since, _read
 from tests.infra.test_pass_anchors import NOW, pointers, reader
 from tests.infra.test_retrieval_scope import (
@@ -120,7 +121,7 @@ async def stay(
 
 def lines(rows: tuple[RetrievedRow, ...]) -> dict[str, str]:
     rendered = render_graph_rows(
-        rows, now=AT, reading_room=ROOM_FACTS, dm_rooms=frozenset(),
+        rows, now=AT, reading_room=ROOM_FACTS, dm_rooms=frozenset(), zone=HONG_KONG,
     )
     return {row.graph_id: line for row, line in zip(rows, rendered.splitlines(), strict=True)}
 
@@ -292,7 +293,7 @@ async def test_a_room_wake_prefetches_places_only_where_the_room_may_place_peopl
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     anchors = SqlPassAnchors(scenario.engine, access, LineagePolicy.from_policy(
         scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
-    ))
+    ), zone=HONG_KONG)
 
     read = await anchors.build(declaration("wake"), WakeInput((own,)), PassScope(READ, UNIT), NOW)
 

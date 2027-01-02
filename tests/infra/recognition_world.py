@@ -51,6 +51,7 @@ from nora.testing.media import FakeMediaInterpreter
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.records import FakeRosterSource
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.unit.face_fixtures import Album
 
 FRIENDS, FAMILY = "friends", "family"
@@ -187,7 +188,7 @@ class World:
         return wire.sightings(self.engine, wire.admission(
             self.engine, self.persons, self.policy, guard, access=self.access,
             room_slots=FakeRoomSlots({}), content_checks=False, metrics=self.metrics,
-            consent=consent,
+            consent=consent, zone=HONG_KONG,
         ))
 
     @property
@@ -334,7 +335,7 @@ class World:
         [stimulus] = [s for s in await self._claimable(unit)
                       if s.graph_id == graph_id and s.occurrence == "media_reading"]
         assembler = wire.pass_assembler(
-            self.engine, self.access, self.lineage(), FakeQueryEmbedder(), None)
+            self.engine, self.access, self.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG)
         assembled = await assembler.assemble(
             "wake", WakeInput((stimulus,)), (), PassScope(self.reading(unit), unit),
             await self.clock(),

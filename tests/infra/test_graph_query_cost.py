@@ -34,6 +34,7 @@ from nora.memory.domain.query_engine import (
 )
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_cases import called_graph_assembler
 from tests.fixtures.graph_query_measurements import (
     _LEXICAL_INDEX,
@@ -175,6 +176,7 @@ async def test_a_day_is_listed_from_the_index_of_the_rooms_and_the_time(scenario
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
     async with scenario.engine.begin() as conn:
         await seed_review_probe(conn, UNIT, 1, 3000)
@@ -200,6 +202,7 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
     budget = GraphReadBudget(12, 12, 12, 12, 12)
     await scenario.exchange("talk", COMMON_REVIEW_TERM)
@@ -232,7 +235,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(scenario.engine, access, LineagePolicy.from_policy(
         scenario.policy, access=access,
-    ))
+    ), zone=HONG_KONG)
     budget = GraphReadBudget(12, 12, 12, 12, 12)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
@@ -258,7 +261,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
 async def test_keyed_open_work_ignores_unrelated_history(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = wire.graph_query_engine(scenario.engine, access, lineage)
+    store = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(12, 12, 12, 12, 10)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
@@ -316,7 +319,7 @@ async def test_replay_coverage_cost_ignores_receipted_history(scenario, record_p
 async def test_live_vector_search_uses_ann_index(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL)
+    retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL, zone=HONG_KONG)
     # The test server defaults to async commits. Flush fixture WAL before the
     # preparation vacuum needs to mark these pages all-visible.
     async with scenario.engine.begin() as conn:
@@ -455,7 +458,7 @@ def test_portable_growth_reports_pages_and_enforces_executed_work():
 async def test_missing_vector_index_refuses_approximate_work_with_a_typed_cause(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    engine = wire.graph_query_engine(scenario.engine, access, lineage)
+    engine = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     async with scenario.engine.begin() as conn:
         await conn.exec_driver_sql("DROP INDEX idx_graph_search_embedding_256")
         vector, *_ = await seed_distinguishable_recall(conn, UNIT)
@@ -476,7 +479,7 @@ async def test_missing_vector_index_refuses_approximate_work_with_a_typed_cause(
 async def test_vector_seed_returns_exact_visible_neighbour(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = wire.graph_query_engine(scenario.engine, access, lineage)
+    store = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     async with scenario.engine.begin() as conn:
         await seed_ann_probe(conn, UNIT)
         eligible = (await conn.execute(sa.text("""
@@ -500,7 +503,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     db = scenario.engine
-    store = wire.graph_query_engine(db, access, lineage)
+    store = wire.graph_query_engine(db, access, lineage, zone=HONG_KONG)
     current_model = "fixture-model"
     old_model = "fixture-previous-model"
     vector = [1.0, *([0.0] * 2047)]
@@ -542,7 +545,8 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     assert grown["status"] == "ok", grown
     assert grown["stop"] == {"operation": "vector", "bound": "candidates"}, grown
 
-    service = wire.retrieval(db, access, lineage, FakeQueryEmbedder({term: vector}), current_model)
+    service = wire.retrieval(db, access, lineage, FakeQueryEmbedder({term: vector}), current_model,
+                             zone=HONG_KONG)
     result = await service.retrieve(
         READ, RetrievalAnchors(query=term), BOUNDS, now=REVIEW_PROBE_NOW,
     )
@@ -569,7 +573,7 @@ async def test_vector_scope_budget_counts_keys_before_admission(scenario, record
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     db = scenario.engine
-    store = wire.graph_query_engine(db, access, lineage)
+    store = wire.graph_query_engine(db, access, lineage, zone=HONG_KONG)
     model = "fixture-model"
     async with db.begin() as conn:
         await seed_ann_probe(conn, UNIT, nearer=0, total=1)
@@ -632,7 +636,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = wire.graph_query_engine(scenario.engine, access, lineage)
+    store = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(20, 12, 20, 1, 10)
     vector = [1.0, *([0.0] * 2047)]
     work = []
@@ -665,7 +669,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
 async def test_vector_search_excludes_more_neighbours_than_initial_breadth(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = wire.graph_query_engine(scenario.engine, access, lineage)
+    store = wire.graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     scope_denials = tuple(f"fixture-guess:{index}" for index in range(2, 202))
     room_denials = tuple(f"fixture-guess:{index}" for index in range(202, 207))
     hides = tuple(f"fixture-guess:{index}" for index in range(207, 227))

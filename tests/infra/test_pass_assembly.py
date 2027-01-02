@@ -44,6 +44,7 @@ from nora.testing import FakeAdapter, FakeAgentRunner, FakeRecordStore
 from nora.testing.context_blocks import compose_fixture
 from nora.testing.query_embedder import FakeQueryEmbedder
 from tests import limits
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
@@ -71,7 +72,7 @@ class CountedRetrieval(SqlRetrieval):
     def __init__(self, scenario: Scenario) -> None:
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-        super().__init__(scenario.engine, access, lineage, None)
+        super().__init__(scenario.engine, access, lineage, None, zone=HONG_KONG)
         self.reads = []
         self.follows_links = []
 
@@ -87,14 +88,14 @@ def _assembler(scenario: Scenario) -> PassAssembler:
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.pass_assembler(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        FakeQueryEmbedder(), None,
+        FakeQueryEmbedder(), None, zone=HONG_KONG,
     )
 
 
 def _counted(scenario: Scenario) -> tuple[PassAssembler, CountedRetrieval]:
     retrieval = CountedRetrieval(scenario)
     service = RetrievalService(retrieval, FakeQueryEmbedder())
-    return PassAssembler(reader(scenario), service), retrieval
+    return PassAssembler(reader(scenario), service, zone=HONG_KONG), retrieval
 
 
 class ControlledClock:
@@ -194,7 +195,7 @@ async def test_the_question_is_embedded_while_the_anchors_are_read(scenario, mon
 
     monkeypatch.setattr(anchors, "build", build_once_asked)
     service = RetrievalService(CountedRetrieval(scenario), embedder)
-    result = await PassAssembler(anchors, service).assemble(
+    result = await PassAssembler(anchors, service, zone=HONG_KONG).assemble(
         "called", data, _floor(), SCOPE, NOW)
     assert result.status != "unavailable"
     assert embedder.calls == ["Could you read this fixture?"]
@@ -353,7 +354,7 @@ async def test_called_room_list_omits_forgotten_message_activity(
 
     before, other = await activity(scenario.engine)
     assert before[:2] == (2, 2) and other[count] == 1
-    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("forgotten-room-activity",), at=NOW,
     )
     if mode == "restored":
@@ -392,7 +393,7 @@ async def test_room_list_bounds_profiles_to_the_graph_read_budget(
     await _trait(scenario, "room-culture", "room-here", "Room observation")
     retrieval = CountedRetrieval(scenario)
     assembler = PassAssembler(
-        reader(scenario), DelayedRetrieval(retrieval, delay * limits.LONGER))
+        reader(scenario), DelayedRetrieval(retrieval, delay * limits.LONGER), zone=HONG_KONG)
     result = await _room_list(scenario, assembler=assembler)()
     assert result["status"] == "ok"
     assert len(retrieval.reads) == 1
@@ -584,7 +585,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         policy=scenario.policy,
         graph=EngagementGraph(
             IdentityAccess.for_files(scenario.persons, scenario.policy),
-            assembler=PassAssembler(reader(scenario), retrieval),
+            assembler=PassAssembler(reader(scenario), retrieval, zone=HONG_KONG),
             timeout=retrieval_clock.timeout,
         ),
         clock=lambda: NOW,

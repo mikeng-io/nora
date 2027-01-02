@@ -10,6 +10,7 @@ import pytest
 from nora.memory.domain.presentations import EntityAnchor, profile
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.wire import claim_support
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -87,7 +88,7 @@ async def test_trait_order_uses_last_evidenced_time_and_keeps_unknowns_last(scen
     ):
         await about(scenario, key, anchor.graph_id, part="trait",
                     asserted_at=AT + timedelta(hours=asserted_hours))
-    support = claim_support(scenario.engine)
+    support = claim_support(scenario.engine, zone=HONG_KONG)
     for hours, key in ((4, "old-evidence"), (8, "recent-evidence")):
         at = AT + timedelta(hours=hours)
         await scenario.item(f"item-{key}", at=at)

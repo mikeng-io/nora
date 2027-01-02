@@ -92,7 +92,7 @@ def _make_offer_create(deps):
             asked=deps.message.body if deps.message is not None else "",
         ):
             return _refused("There is something in those words this room may not hear.")
-        now, closes = deps.now_fn(), read_time(until, end_of_day=True)
+        now, closes = deps.now_fn(), read_time(until, admission.zone, end_of_day=True)
         if until is not None and (closes is None or not now < closes <= now + OPEN_AT_MOST):
             return _refused("Give until as a time within the next 30 days.")
         try:

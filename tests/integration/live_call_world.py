@@ -29,6 +29,7 @@ from nora.memory import wire as memory_wire
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.obs.metrics import Metrics
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.integration.portal_world import (
     PERSON,
     UNIT,
@@ -72,7 +73,8 @@ async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
     metrics, access, records = Metrics(), world.access(), world.record_store()
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     reads = (access, lineage)
-    tools = memory_wire.graph_read_tools(world.engine, *reads, FakeQueryEmbedder(), None)
+    tools = memory_wire.graph_read_tools(world.engine, *reads, FakeQueryEmbedder(), None,
+                                         zone=HONG_KONG)
     history = SqlTranscriptHistory(world.engine)
     running = process(world, Echo())
     may: dict[str, bool | None] = {PERSON: True}
@@ -83,9 +85,10 @@ async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
     yield Calls(world, LivePasses(
         access=access, policy=world.policy,
         assembler=running.runner._engagement._context,
-        graph=EngagementGraph(access, memory_wire.message_graph_ids(world.engine, *reads),
+        graph=EngagementGraph(access, memory_wire.message_graph_ids(world.engine, *reads,
+                                                                    zone=HONG_KONG),
                               memory_wire.pass_assembler(
-                                  world.engine, *reads, FakeQueryEmbedder(), None)),
+                                  world.engine, *reads, FakeQueryEmbedder(), None, zone=HONG_KONG)),
         registry=ToolRegistry(
                     collaborators=ToolCollaborators(
                         memory=MemoryDeps(graph_retrieval=tools, engagement_graph_retrieval=tools),

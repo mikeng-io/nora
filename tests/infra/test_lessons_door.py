@@ -25,6 +25,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_lesson_admission import BODY, admit, verdicts
 from tests.infra.test_lesson_admission import lesson_setup as lesson_setup
@@ -70,7 +71,7 @@ async def door(scenario: Any, aiohttp_client: Any) -> Door:
     lessons, units = wire.SqlLessons(scenario.engine), scenario.policy.named_units
     corrections = wire.lesson_corrections(
         scenario.engine, scenario.policy,
-        IdentityAccess.for_files(Persons({}, {}), scenario.policy))
+        IdentityAccess.for_files(Persons({}, {}), scenario.policy), zone=HONG_KONG)
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}), record_store=FakeRecordStore(),
         doctrine_store=None, operator=OperatorParts(

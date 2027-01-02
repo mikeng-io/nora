@@ -22,6 +22,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import ActivityReads, activity_route
 from nora.persons import Persons
 from nora.web.v1 import build_door
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_digital_activity import DIRECT, GAME, ROOMS, World, at, observation
 
@@ -77,7 +78,8 @@ async def page(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[Page]:
                 units=frozenset(mine.values()), rooms=frozenset(mine), direct_units=frozenset(),
                 room_units=MappingProxyType(mine))
 
-        graph = memory.wire.graph_query_engine(engine, access, lineage, viewer_access=viewed)
+        graph = memory.wire.graph_query_engine(engine, access, lineage, viewer_access=viewed,
+                                               zone=HONG_KONG)
         made = Page(world, bindings, access._authority, graph)
         reads = ActivityReads(
             readings=DigitalActivity(

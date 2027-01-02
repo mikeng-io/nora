@@ -33,6 +33,7 @@ from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_threads import DM_A, A, B, _dump, _Graph, _reads, record_lines, said_in
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT, Scenario
 from tests.infra.test_situation_staleness import intention
@@ -199,7 +200,7 @@ async def test_a_file_backed_access_is_refused(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        viewer_access=_granted(_Graph(scenario)).ask,
+        viewer_access=_granted(_Graph(scenario)).ask, zone=HONG_KONG,
     )
     with pytest.raises(RetrievalUnavailableError, match="member_access_unavailable"):
         async with engine.open_member(UNIT, A, LATER, BUDGET):

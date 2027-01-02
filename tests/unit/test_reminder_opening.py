@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -20,6 +21,7 @@ from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_proposals import CreateIntention, Revise
 from nora.memory.domain.time_trigger import missed_field
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_cognitive_graph_admission import PASS
 
 _CALLED = replace(PASS, occasion="called")
@@ -39,7 +41,7 @@ def _reminder(*, drop: tuple[str, ...] = (), **changes: object) -> dict:
 
 
 def _parsed(raw: dict) -> CreateIntention | Refusal:
-    [entry] = _parse_commit([resolve_operation_handles(raw)], _CALLED)
+    [entry] = _parse_commit([resolve_operation_handles(raw, HONG_KONG)], _CALLED, HONG_KONG)
     assert isinstance(entry, (CreateIntention, Refusal))
     return entry
 
@@ -51,7 +53,7 @@ def _opened(raw: dict) -> CreateIntention:
 
 
 def _note(raw: dict, field: str) -> str:
-    return _repair(Refusal("invalid_field", field), raw, claim=False)
+    return _repair(Refusal("invalid_field", field), raw, claim=False, zone=HONG_KONG)
 
 
 def test_a_timed_reminder_without_a_condition_is_done_when_sent() -> None:
@@ -69,8 +71,8 @@ def test_nothing_else_may_leave_the_condition_out(raw: dict) -> None:
 
 
 def test_a_revision_that_leaves_the_condition_out_does_not_make_one_up() -> None:
-    raw = resolve_operation_handles(_reminder(op="revise", base="intention:a"))
-    [entry] = _parse_commit([raw], _CALLED)
+    raw = resolve_operation_handles(_reminder(op="revise", base="intention:a"), zone=HONG_KONG)
+    [entry] = _parse_commit([raw], _CALLED, zone=HONG_KONG)
     assert isinstance(entry, Revise)
     assert isinstance(entry.replacement, CreateIntention) and entry.replacement.condition is None
 
@@ -92,7 +94,8 @@ def test_a_new_timed_reminder_owed_to_nora_is_for_the_person_named_as_its_owner(
     entry = _opened(swapped)
     assert (entry.owner, entry.owed_to) == ("nora", "author")
     for change in ({"condition": _OWN}, {"op": "revise", "base": "intention:a"}):
-        [parsed] = _parse_commit([resolve_operation_handles({**swapped, **change})], _CALLED)
+        [parsed] = _parse_commit(
+            [resolve_operation_handles({**swapped, **change}, HONG_KONG)], _CALLED, HONG_KONG)
         entry = parsed.replacement if isinstance(parsed, Revise) else parsed
         assert isinstance(entry, CreateIntention) and entry.owner == "author"
 
@@ -131,7 +134,13 @@ def test_a_date_that_is_not_its_weekday_is_refused_with_that_date_named_first() 
 @pytest.mark.parametrize("text", ("Mon 2026-10-05T15:00+08:00", "2026-10-05 Monday 15:00",
                                   "2026-10-05T15:00+08:00"))
 def test_a_time_with_its_own_weekday_or_none_is_read(text: str) -> None:
-    assert read_time(text) == datetime(2026, 10, 5, 7, tzinfo=UTC)
+    assert read_time(text, zone=HONG_KONG) == datetime(2026, 10, 5, 7, tzinfo=UTC)
+
+
+def test_a_time_without_an_offset_is_of_the_zone_that_is_handed_in() -> None:
+    lisbon = ZoneInfo("Europe/Lisbon")
+    read = resolve_operation_handles({"kind": "time", "at": "2026-07-01 09:00"}, lisbon)
+    assert read == {"kind": "time", "at": "2026-07-01T09:00:00+01:00", "zone": "Europe/Lisbon"}
 
 
 def test_the_weekday_of_an_end_or_a_deadline_is_only_read_past() -> None:

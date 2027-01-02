@@ -28,6 +28,7 @@ from nora.memory import ActAuthority, act_pass, parse_intention_operation
 from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.graph import IntentionForm
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import (
     ACCOUNT,
     PASS,
@@ -465,7 +466,7 @@ async def test_a_close_receipt_needs_the_exact_witness(engine):
     base = await _opened(tool)
     await _witness(engine)
     close = {"op": "close", "base": base, "closing_evidence": _WITNESS}
-    proposal = parse_intention_operation(close, PASS)
+    proposal = parse_intention_operation(close, PASS, zone=HONG_KONG)
     service = _service(engine)
     assert not await service.confirmed(PASS, proposal)
     with _pass(base, _WITNESS):
@@ -758,7 +759,7 @@ def test_a_named_answer_room_key_is_normalized(operation, room, with_rooms, fiel
         del value["room"]
     else:
         value["room"] = room
-    parsed = parse_intention_operation(raw, _CONTEXT)
+    parsed = parse_intention_operation(raw, _CONTEXT, zone=HONG_KONG)
     if field is not None:
         assert parsed == Refusal("invalid_field", field)
         return

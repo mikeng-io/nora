@@ -40,6 +40,7 @@ from nora.infra.sql.schema import (
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _FixedRevisions, _registration
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -51,6 +52,7 @@ def receipts(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.replay_receipts(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
 
 
@@ -130,7 +132,7 @@ async def test_replay_ready_bootstrap_never_readmits_a_forgotten_item(scenario):
     await bootstrap_ready(engine)
     async with engine.connect() as conn:
         assert set(await conn.scalars(selected)) == {visible, denied}
-    intake = SqlMemoryIntake(engine, _registration(), graph)
+    intake = SqlMemoryIntake(engine, _registration(), graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=(denied,), at=AT)
     await bootstrap_ready(engine)
     async with engine.connect() as conn:

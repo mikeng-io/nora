@@ -21,6 +21,7 @@ from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_drafts import DRAFTS
 from nora.memory import ActAuthority, act_event, note_looked_up, note_sources
 from nora.memory.adapters.graph_row_render import render_graph_row
+from tests.builders import HONG_KONG
 from tests.infra.test_drafts import ADA, BEN, HERE, T0, THERE, UNIT, WORDS, World, _relay
 from tests.infra.test_drafts import engine as engine
 from tests.infra.test_drafts import world as world
@@ -84,7 +85,7 @@ async def test_the_tool_keeps_from_a_room_what_it_may_not_hear(
     row = replace(CLAIM, content=KEPT, exposure=exposure,
                   origin_room=f"{PORTAL}:{ADA}" if direct else f"signal:{THERE}")
     with act_event("generated-pass", ActAuthority(UNIT)):
-        render_graph_row(row, now=T0, reading_room=here, dm_rooms=rooms)
+        render_graph_row(row, now=T0, reading_room=here, dm_rooms=rooms, zone=HONG_KONG)
         result = await _tool(world, platform=PORTAL, conversation=ADA, asked=asked)(
             room=room_handle(f"signal:{THERE}"), text=f"By the way, {KEPT}.")
         relayed = await _relay(world, KEPT)
@@ -97,7 +98,8 @@ async def test_words_said_aloud_in_a_call_are_not_the_askers_own_writing(world):
     row = replace(CLAIM, content=KEPT, exposure="external", origin_room=f"{PORTAL}:{ADA}")
     here = RoomFacts(PORTAL, frozenset({ADA}), UNIT, None, location=True)
     with act_event("generated-pass", ActAuthority(UNIT)):
-        render_graph_row(row, now=T0, reading_room=here, dm_rooms=frozenset({f"{PORTAL}:{ADA}"}))
+        render_graph_row(row, now=T0, reading_room=here, dm_rooms=frozenset({f"{PORTAL}:{ADA}"}),
+                         zone=HONG_KONG)
         results = [await _tool(
             world, platform=PORTAL, conversation=ADA, asked=f"Tell them: {KEPT}", raw=raw,
         )(room=room_handle(f"signal:{THERE}"), text=f"By the way, {KEPT}.")

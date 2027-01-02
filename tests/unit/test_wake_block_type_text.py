@@ -13,6 +13,7 @@ from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.adapters.wake_blocks import wake_blocks
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult
+from tests.builders import HONG_KONG
 from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 
 PHRASES = [
@@ -50,7 +51,7 @@ def test_agenda_glosses_match_the_rendered_item_attributes(source, body, address
         cues=graph_item_cues(body, addressed=addressed),
     )
     assert stimulus is not None
-    builder = GraphPresentationBlocks(NOW, GROUP, frozenset())
+    builder = GraphPresentationBlocks(NOW, GROUP, frozenset(), zone=HONG_KONG)
     bounds = RetrievalBounds(0, 1, 1, NOW - timedelta(days=1), NOW)
     result = RetrievalResult("ok", bounds, (ITEM,))
     (agenda, outcomes), *_ = wake_blocks(WakeInput((stimulus,)), result, builder, ())

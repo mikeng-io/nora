@@ -26,6 +26,7 @@ from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURCES
 from nora.obs.metrics import Metrics
 from nora.testing.documents import FakeDocumentReaders
+from tests.builders import HONG_KONG
 from tests.fakes import answering
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
@@ -520,7 +521,7 @@ async def test_a_forgotten_intention_is_no_longer_found_by_what_it_says(scenario
         RegistrationScope(scenario.policy, scenario.persons),
         RuntimeRevisions({}, scenario.policy, scenario.persons),
     )
-    intake = SqlMemoryIntake(scenario.engine, registration, scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, registration, scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten-intention",), at=NOW)
 
     after = await search(**filters)

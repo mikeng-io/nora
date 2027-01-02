@@ -63,6 +63,7 @@ from nora.policy import Conversation, Policy
 from nora.testing import FakeMediaObjectStore
 from nora.testing.records import FakeRosterSource
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _ScriptedModel
 from tests.infra.test_media_items import blob, visual_message
@@ -145,7 +146,7 @@ def runner(
     instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
     surface = wire.WakeToolSurface(
         admission or service(scenario, slots(scenario)),
-        wire.graph_read_tools(scenario.engine, access, lineage, None, None),
+        wire.graph_read_tools(scenario.engine, access, lineage, None, None, zone=HONG_KONG),
         room_for, metrics, content_checks=False, offered=offered,
         allowed_operations=wire.WAKE_OPERATIONS,
     )
@@ -155,7 +156,7 @@ def runner(
     )
     return WakePassRunner(
         rooms=rooms if rooms is not None else floor,
-        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None),
+        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None, zone=HONG_KONG),
         surface=surface, agent=DreamerAgentRunner(
             runtime=runtime, metrics=metrics, bound_tool_arguments=True,
         ),

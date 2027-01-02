@@ -23,6 +23,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.pass_inputs import WakeInput
+from tests.builders import HONG_KONG
 from tests.infra.test_a_word_of_its_own import deleted, edited
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_graph_propose import WAKE, about, claim_payload
@@ -66,7 +67,7 @@ def service(scenario, checker):
     return wire.admission(
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary"),
-        content_checks=False, room_slots=slots(scenario), lesson_checker=checker,
+        content_checks=False, room_slots=slots(scenario), lesson_checker=checker, zone=HONG_KONG,
     )
 
 
@@ -74,7 +75,7 @@ def proposal(citations, *, context=WAKE, body=BODY, target="nora-pointer"):
     links = [about(target)] if target is not None else []
     return parse_graph_operation(
         claim_payload(part="lesson", citations=list(citations), content=body, about=links),
-        context, WAKE_OPERATIONS, {},
+        context, WAKE_OPERATIONS, {}, zone=HONG_KONG,
     )
 
 
@@ -224,7 +225,7 @@ async def test_lesson_inventory_does_not_compare_forgotten_lesson_text(scenario,
     await correction(scenario)
     await scenario.claim("held", part="lesson", content=BODY)
     assert await admit(svc, ("correction",)) == Refusal("echoes_lesson", "content")
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("held",), at=AT)
 
     assert isinstance(await admit(svc, ("correction",)), Stored)

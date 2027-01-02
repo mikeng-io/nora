@@ -23,6 +23,7 @@ from nora.memory.domain.admission_proposals import Condition, CreateIntention, S
 from nora.memory.wire import admission
 from nora.policy import Policy
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import PASS, PERSON, _authority
 from tests.infra.test_cognitive_graph_admission import engine as engine
 
@@ -57,7 +58,7 @@ async def _admit_trigger(engine, *, location: bool = True, about: str = PERSON.p
 
     live = LivePolicy(held(not location))
     service = admission(engine, persons, live, guard, content_checks=False,
-                        room_slots=FakeRoomSlots({}))
+                        room_slots=FakeRoomSlots({}), zone=HONG_KONG)
     live.swap(held(location))  # The policy file reloads after start.
     proposal = CreateIntention(
         content="Say hello when they get home.", id="arrival", basis="committed", owner="nora",

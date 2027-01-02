@@ -53,6 +53,7 @@ from nora.subject.sandbox import (
 )
 from nora.subject.sandbox_index import GraphIndexRefusedError, IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import ROWS
 from tests.integration.subject.eval_runner_support import (
@@ -98,7 +99,7 @@ def _sandbox(pg_url, cut, pg_template):
 async def _deferred_forget(url, graph_id=GRAPH_ID):
     engine = create_sql_engine(url)
     try:
-        intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
+        intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine), zone=HONG_KONG)
         await intake.forget(
             unit=UNIT, author="miles_novak", targets=(graph_id,), at=datetime.now(UTC),
         )

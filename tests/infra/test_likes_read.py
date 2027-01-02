@@ -10,6 +10,7 @@ from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.presentations import likes, profile
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support
+from tests.builders import HONG_KONG
 from tests.infra.test_profile_read import about, anchored, pointer
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -29,14 +30,15 @@ async def test_trait_about_person_and_topic_is_selected(scenario) -> None:
     content = {"text": "The fixture avoids the activity."}
     await about(scenario, "trait", person.graph_id, "topic", part="trait", content=content)
     await write_edge(scenario, "trait", "evidence", "cites")
-    await claim_support(scenario.engine).rebuild(unit=UNIT, claim_id="trait", at=AT)
+    await claim_support(scenario.engine, zone=HONG_KONG).rebuild(unit=UNIT, claim_id="trait", at=AT)
     result = await anchored(scenario, person)
     (like,) = likes(result, person)
     assert (like.topic.graph_id, like.claim.content) == ("topic", content)
     assert like.claim.support == RetrievedSupport(1, AT)
     (profile_trait,) = dict(profile(result, person, {}).parts)["trait"]
     room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
-    clock = {"now": AT + timedelta(hours=2), "reading_room": room, "dm_rooms": frozenset()}
+    clock = {"now": AT + timedelta(hours=2), "zone": HONG_KONG, "reading_room": room,
+             "dm_rooms": frozenset()}
     like_line = render_graph_row(like.claim, **clock)
     assert like_line == render_graph_row(profile_trait, **clock)
     assert f"Evidence count 1, latest at {evidence_time(AT, clock['now'])}" in like_line
@@ -94,10 +96,11 @@ async def test_zero_tally_on_like_renders_unknown(scenario) -> None:
     person = await pointer(scenario)
     await scenario.entity("topic")
     await about(scenario, "trait", person.graph_id, "topic", part="trait")
-    assert await claim_support(scenario.engine).rebuild(unit=UNIT, claim_id="trait", at=AT) == 0
+    assert await claim_support(scenario.engine,
+                               zone=HONG_KONG).rebuild(unit=UNIT, claim_id="trait", at=AT) == 0
     (like,) = likes(await anchored(scenario, person), person)
     assert like.claim.support is None
     room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
     assert "Support unknown" in render_graph_row(
-        like.claim, now=AT, reading_room=room, dm_rooms=frozenset(),
+        like.claim, now=AT, reading_room=room, dm_rooms=frozenset(), zone=HONG_KONG,
     )

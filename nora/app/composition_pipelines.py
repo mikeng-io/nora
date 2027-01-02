@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import nora.location as location_area
 from nora.agent.egress import LeakGuard
@@ -129,7 +130,7 @@ def build_graph_admission(
         engine, persons, policy,
         LeakGuard(doctrine_store.get(applies_to="tag"), cfg.doctrine.canary),
         content_checks=content_checks, access=access, room_slots=WakeRoomSlots(policy, slots),
-        timezone=cfg.cognition.timezone,
+        zone=ZoneInfo(cfg.cognition.timezone),
         lesson_checker=build_graph_lesson_check(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),

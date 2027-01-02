@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import chain
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -60,10 +61,10 @@ _PARTS = {"questions": 0.5, "meaning": 0.4, "words": 0.6, "notes": 0.7, "records
 class SqlWakeQuestions:
     def __init__(
         self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, model: str,
-        *, titles: bool = False,
+        *, zone: ZoneInfo, titles: bool = False,
     ) -> None:
         self._titles = titles
-        self._engine = SqlGraphQueryEngine(engine, access, lineage)
+        self._engine = SqlGraphQueryEngine(engine, access, lineage, zone=zone)
         self._model = model
 
     async def add_to(

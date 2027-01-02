@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from nora.memory.app.member_reads import Walk
 from nora.memory.domain.graph import EdgeType
@@ -29,6 +30,7 @@ Rows = tuple[GraphRow, ...]
 
 @dataclass(frozen=True, slots=True)
 class Shape:
+    zone: ZoneInfo
     #: What each intention serves and the situations it rests on, at their current revision.
     parents: Mapping[str, Rows] = field(default_factory=dict)
     behind: Mapping[str, Rows] = field(default_factory=dict)
@@ -42,21 +44,22 @@ class Shape:
     def anchors(self, row: GraphRow, now: datetime) -> bool:
         """Whether the row is, or was when it ended, a thread that its address reaches."""
         key = row.graph_id
-        return (is_anchor(row, self.parents.get(key, ()), self.resting.get(key, ()), now)
+        return (is_anchor(row, self.parents.get(key, ()), self.resting.get(key, ()), now, self.zone)
                 or was_anchor(row, self.parents.get(key, ())))
 
     def listed(self, row: GraphRow, now: datetime) -> bool:
         """Whether it is a thread of its own and no part of another."""
         key = row.graph_id
         return self.anchors(row, now) and is_listed(
-            row, self.behind.get(key, ()), self.above.get(key, ()), self.resting, self.parts, now)
+            row, self.behind.get(key, ()), self.above.get(key, ()), self.resting, self.parts, now,
+            self.zone)
 
     def inside(self, row: GraphRow, now: datetime) -> Rows:
         """The matters that go on and that it is a step or a part of."""
         key = row.graph_id
         return matters_over(
             row, (*self.behind.get(key, ()), *self.above.get(key, ())), self.resting, self.parts,
-            now)
+            now, self.zone)
 
 
 async def with_matters(
@@ -106,7 +109,7 @@ async def shape_of(
     """How `rows`, opened with their content, hang together. `content` also opens the intentions
     around them, which tell when one ended."""
     if not rows:
-        return Shape()
+        return Shape(read.zone)
     known = {row.graph_id: row for row in rows}
     links, ends = await linked(read, walk, known, _SHAPE)
     held: dict[str, list[str]] = {}
@@ -137,14 +140,15 @@ async def shape_of(
         (link for link in tops if link.source in under), "draws_on", await _current(
             read, walk, {link.target for link in tops if link.source in under}, known, False))
     nested = {key for key, matters in higher.items() if any(
-        matter.graph_id != key and is_open_matter(matter, resting.get(matter.graph_id, ()), now)
+        matter.graph_id != key
+        and is_open_matter(matter, resting.get(matter.graph_id, ()), now, read.zone)
         for matter in matters)}
     parts: dict[str, Rows] = {}
     for source, matters in above.items():
         for matter in matters:
             parts[matter.graph_id] = (*parts.get(matter.graph_id, ()), known[source])
     return Shape(
-        parts=parts, parents=ups("serves"), behind=behind, resting=resting,
+        read.zone, parts=parts, parents=ups("serves"), behind=behind, resting=resting,
         above={key: tuple(row for row in rows if row.graph_id not in nested | {key})
                for key, rows in above.items()})
 

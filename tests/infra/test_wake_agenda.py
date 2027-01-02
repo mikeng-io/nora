@@ -16,6 +16,7 @@ from nora.memory.app.act_scope import pass_shown
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
@@ -63,7 +64,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
 
     stimuli_store = SqlGraphStimuli(scenario.engine)
     if case == "dispute_revised":
-        intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+        intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph, zone=HONG_KONG)
         await intake.dispute(
             unit=UNIT, author=PERSON, claim_id=base_id, at=AT + timedelta(seconds=1),
         )
@@ -148,7 +149,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
 
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-        engine = SqlGraphQueryEngine(scenario.engine, access, lineage)
+        engine = SqlGraphQueryEngine(scenario.engine, access, lineage, zone=HONG_KONG)
         budget = GraphReadBudget(16, 16, 32, 16, 12)
         async with engine.open_audience(
             READ, frozenset(), GraphReadTime(await scenario.now()), budget,

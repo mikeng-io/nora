@@ -32,6 +32,7 @@ from nora.memory import (
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import Scenario
 from tests.unit.test_before_sending import ANNA, CARL, DORA, FRIENDS, GAMES, PEOPLE, F, G, _pass
@@ -47,7 +48,7 @@ async def world(clean_pg_url) -> AsyncIterator[Any]:
     world.db = Scenario(engine, world.persons, world.policy)
     world.records = SqlRecordStore(engine)
     world.graph = wire.graph_read_tools(
-        engine, world.access, world.lineage(), FakeQueryEmbedder(), None)
+        engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG)
     for room, body in SAID.items():
         await world.db.item(f"said:{room}", body, unit="unit", room=room.partition(":")[2],
                             origin_room=room, person=ANNA, at=NOW - timedelta(hours=1),
@@ -94,7 +95,7 @@ async def test_the_place_of_a_post_is_told_by_the_tool_where_search_tells_it(wor
             location="the harbour"))
     world.location = frozenset({GAMES})  # Only there do Anna and Ben tell where they are.
     world.graph = wire.graph_read_tools(
-        world.db.engine, world.access, world.lineage(), FakeQueryEmbedder(), None)
+        world.db.engine, world.access, world.lineage(), FakeQueryEmbedder(), None, zone=HONG_KONG)
     for place, told in ((GAMES, True), (FRIENDS, False)):
         read = await world.ask(place, "social_read", **QUESTIONS["social_read"])
         found = await world.ask(place, "graph_search", exact_terms=["picnic"], kind="item")
@@ -133,7 +134,7 @@ async def _opened(world: Any, place: str, *kept: str, guest: bool = False) -> se
     reading = ReadingRoom("signal", place, LiveRoom(
         frozenset(PEOPLE[place]), unnamed=int(guest)), expected_unit="unit")
     async with wire.graph_query_engine(
-        world.db.engine, world.access, world.lineage(),
+        world.db.engine, world.access, world.lineage(), zone=HONG_KONG,
     ).open_audience(reading, frozenset(), GraphReadTime(NOW + timedelta(days=1)),
                     GraphReadBudget(32, 32, 32, 32, 10)) as read:
         page = await read.open_rows(kept)

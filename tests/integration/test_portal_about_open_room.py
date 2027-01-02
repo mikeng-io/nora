@@ -17,6 +17,7 @@ from nora.memory import GraphReadTime
 from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.wire import graph_query_engine
+from tests.builders import HONG_KONG
 from tests.integration.portal_world import GROUP, OTHER, PERSON
 from tests.integration.test_portal_about import (
     OPEN,
@@ -61,7 +62,8 @@ async def test_what_was_said_in_a_room_open_to_anybody_is_found_where_everybody_
     key, both = await about.said("message:about", SAID, room=OPEN), frozenset({PERSON, OTHER})
 
     async def found(live: LiveRoom) -> bool:
-        engine = graph_query_engine(about.world.engine, about.reads.access, about.reads.lineage)
+        engine = graph_query_engine(about.world.engine, about.reads.access, about.reads.lineage,
+                                    zone=HONG_KONG)
         async with engine.open_audience(
                 ReadingRoom("signal", GROUP, live), frozenset(),
                 GraphReadTime(datetime.now(UTC)), HOLDING_BUDGET) as read:

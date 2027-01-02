@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
-from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.domain.time_text import names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.draft_offer import DRAFT_NOW, may_draft
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
@@ -318,11 +318,12 @@ def _make_graph_commit(deps):
 
 
 def _parse_commit(
-    operations: list, context: PassContext, *, events: bool = False,
+    operations: list, context: PassContext, zone: ZoneInfo, *, events: bool = False,
 ) -> list[Proposal | Refusal]:
     authority = active_act_authority()
     delivery = authority.intention if authority is not None else None
-    parsed = [parse_intention_operation(raw, context, events=events) for raw in operations]
+    parsed = [parse_intention_operation(raw, context, zone=zone, events=events)
+              for raw in operations]
     if delivery is not None:
         return [
             entry if isinstance(entry, Refusal) else limit_to_delivery(entry, delivery) or entry
@@ -342,29 +343,30 @@ _DAY_START = frozenset({"at", "review_time", "valid_from"})
 _DAY_END = frozenset({"until", "deadline", "window_end", "valid_to"})
 
 
-def _read_times(raw: dict) -> dict:
+def _read_times(raw: dict, zone: ZoneInfo) -> dict:
     """Her times, shown or ISO, as ISO with an offset; an unreadable one stays for refusal."""
     out = dict(raw)
     for key in _DAY_START | _DAY_END:
-        if (at := read_time(raw.get(key), end_of_day=key in _DAY_END)) is not None and not (
-            key == "at" and _wrong_weekday(raw[key])  # which of the two she means is hers to say
+        if (at := read_time(raw.get(key), zone, end_of_day=key in _DAY_END)) is not None and not (
+            # Which of the two she means is hers to say.
+            key == "at" and _wrong_weekday(raw[key], zone)
         ):
             out[key] = at.isoformat()
     value = raw.get("value")
     if raw.get("form") == "deadline":  # a deadline's day alone means its end
         inner = value.get("at") if isinstance(value, dict) else value
-        if (at := read_time(inner, end_of_day=True)) is not None:
+        if (at := read_time(inner, zone, end_of_day=True)) is not None:
             out["value"] = {**value, "at": at.isoformat()} if isinstance(value, dict) \
                 else at.isoformat()
     if raw.get("kind") == "time" and "zone" not in raw:
-        out["zone"] = ZONE
+        out["zone"] = zone.key
     return out
 
 
-def resolve_operation_handles(raw: object) -> object:
+def resolve_operation_handles(raw: object, zone: ZoneInfo) -> object:
     if not isinstance(raw, dict):
         return raw
-    raw = _read_times(raw)
+    raw = _read_times(raw, zone)
     refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
     lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where"}
     # An item match compares graph IDs: a place, and the entity a watch is about.
@@ -375,9 +377,9 @@ def resolve_operation_handles(raw: object) -> object:
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
-              else resolve_operation_handles(item) for item in value]
+              else resolve_operation_handles(item, zone) for item in value]
         if key in lists and isinstance(value, list)
-        else resolve_operation_handles(value) if isinstance(value, dict) and key != "event"
+        else resolve_operation_handles(value, zone) if isinstance(value, dict) and key != "event"
         else value
         for key, value in raw.items()
     }
@@ -385,7 +387,7 @@ def resolve_operation_handles(raw: object) -> object:
 
 async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
-    parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
+    parse: Callable[[list, PassContext, ZoneInfo], list[Proposal | Refusal]], *,
     rediscover: Callable[[str], Awaitable[dict]] | None = None,
     room_busy: Callable[[], None] | None = None, now: Callable[[], datetime] | None = None,
     weekday: bool = False,
@@ -417,10 +419,11 @@ async def submit_operations(
                          else "No active pass can commit intentions."),
         }
 
-    resolved = [resolve_operation_handles(raw) for raw in operations]
-    parsed = parse(resolved, context)
+    zone = admission.zone
+    resolved = [resolve_operation_handles(raw, zone) for raw in operations]
+    parsed = parse(resolved, context, zone)
     if weekday:
-        parsed = [_without_weekday(entry) if _bare_day(raw) else entry
+        parsed = [_without_weekday(entry) if _bare_day(raw, zone) else entry
                   for raw, entry in zip(operations, parsed, strict=True)]
     proposals = [entry for entry in parsed if not isinstance(entry, Refusal)]
     if writes is None:
@@ -458,9 +461,10 @@ async def submit_operations(
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
         result = _entry(
-            outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
+            outcome, raw, zone, claim=claim, events=takes_events(admission), asked=context.asked)
         if (weekday and isinstance(outcome, Refusal) and outcome.field != "trigger.at"
-                and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
+                and isinstance(raw, dict) and raw.get("op") == "open"
+                and (day := _bare_day(raw, zone))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = what_is_left(outcome) or _admitted_note(
@@ -535,11 +539,11 @@ def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
     return f"{note} {start} on {day(future)}, then {step} {end}."
 
 
-def _bare_day(raw: object) -> str | None:
+def _bare_day(raw: object, zone: ZoneInfo) -> str | None:
     """What to write for a time trigger given without its weekday, or None."""
     trigger = raw.get("trigger") if isinstance(raw, dict) else None
     at = trigger.get("at") if isinstance(trigger, dict) and trigger.get("kind") == "time" else None
-    written = read_time(at)
+    written = read_time(at, zone)
     if written is None or names_weekday(str(at)):
         return None
     return (f"{written:%Y-%m-%d} is a {written:%A}. If that is the day they mean, write "
@@ -557,9 +561,9 @@ _CONTRADICTION = ("when_it_comes_up takes no trigger. To act on this trigger use
                   "trigger out.")
 
 
-def _wrong_weekday(at: object) -> str | None:
+def _wrong_weekday(at: object, zone: ZoneInfo) -> str | None:
     """What to write for a date that is not the weekday it is written with, or None."""
-    written = read_time(at)
+    written = read_time(at, zone)
     if written is None or (day := weekday_apart(str(at), written)) is None:
         return None
     after = written + timedelta(days=(day - written.weekday()) % 7)
@@ -569,7 +573,7 @@ def _wrong_weekday(at: object) -> str | None:
             f"{after:%a %Y-%m-%d}.")
 
 
-def _still_missing(field: str, raw: dict) -> list[str]:
+def _still_missing(field: str, raw: dict, zone: ZoneInfo) -> list[str]:
     """What else this operation needs, at once: each try sends the whole prompt again."""
     condition, trigger = raw.get("condition"), raw.get("trigger")
     form = condition.get("form") if isinstance(condition, dict) else None
@@ -586,7 +590,7 @@ def _still_missing(field: str, raw: dict) -> list[str]:
     if delivery == "choose_moment" and "trigger" not in raw:
         notes.append("Add trigger, which choose_moment needs. For a time: "
                      '{"kind": "time", "at": "Fri 2025-10-03T15:00:00+08:00"}.')
-    if (day := _wrong_weekday(timed.get("at"))) is not None:
+    if (day := _wrong_weekday(timed.get("at"), zone)) is not None:
         notes.append(day)
     return notes
 
@@ -602,11 +606,11 @@ def _series_condition(raw: dict) -> str:
             "stop_after_delivery.")
 
 
-def _ends_early(trigger: dict) -> str | None:
+def _ends_early(trigger: dict, zone: ZoneInfo) -> str | None:
     recurrence = trigger.get("recurrence")
-    end = read_time(recurrence.get("until"), end_of_day=True) if isinstance(recurrence, dict) \
-        else None
-    start = read_time(trigger.get("at"))
+    end = read_time(recurrence.get("until"), zone, end_of_day=True) \
+        if isinstance(recurrence, dict) else None
+    start = read_time(trigger.get("at"), zone)
     if start is None or end is None or start <= end:
         return None
     year = start.year + ((end.month, end.day) < (start.month, start.day))
@@ -614,7 +618,7 @@ def _ends_early(trigger: dict) -> str | None:
             f"{end:%B} {end.day} after that is in {year}.")
 
 
-def _series_faults(raw: dict) -> list[str | None]:
+def _series_faults(raw: dict, zone: ZoneInfo) -> list[str | None]:
     """Whatever keeps a repeating reminder from being set, beside the field that was refused."""
     trigger, condition = raw.get("trigger"), raw.get("condition")
     recurrence = trigger.get("recurrence") if isinstance(trigger, dict) else None
@@ -622,20 +626,21 @@ def _series_faults(raw: dict) -> list[str | None]:
         return []
     awaits = isinstance(condition, dict) and condition.get("form") in (
         "identity_event", "predicate")
-    return [None if recurrence.keys() & {"until", "count"} else _SERIES_END, _ends_early(trigger),
+    return [None if recurrence.keys() & {"until", "count"} else _SERIES_END,
+            _ends_early(trigger, zone),
             _series_condition(raw) if awaits and raw.get("form") == "achieve" else None]
 
 
-def _invalid_field(field: str, raw: dict) -> str:
+def _invalid_field(field: str, raw: dict, zone: ZoneInfo) -> str:
     """The refused field's note, then all else that would refuse the next try."""
     told = (field == "deadline" and raw.get("deadline") is None) or (field == "trigger" and (
         "trigger" in raw) == (raw.get("delivery") == "when_it_comes_up"))
-    own = None if told else _field_note(field, raw)
+    own = None if told else _field_note(field, raw, zone)
     return " Also: ".join(dict.fromkeys(filter(
-        None, (own, *_still_missing(field, raw), *_series_faults(raw)))))
+        None, (own, *_still_missing(field, raw, zone), *_series_faults(raw, zone)))))
 
 
-def _field_note(field: str, raw: dict) -> str:
+def _field_note(field: str, raw: dict, zone: ZoneInfo) -> str:
     if field == "what":
         return ("Say what the entry is for: person for somebody who is no member, place, game, or "
                 "subject for anything else.")
@@ -644,9 +649,9 @@ def _field_note(field: str, raw: dict) -> str:
                 "one member, and nothing else. Make one such fact for each entry.")
     trigger = raw.get("trigger")
     trigger = trigger if isinstance(trigger, dict) else {}
-    if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:
+    if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"), zone)) is not None:
         return day
-    if field == "trigger.at" and read_time(trigger.get("at")) is not None:
+    if field == "trigger.at" and read_time(trigger.get("at"), zone) is not None:
         if trigger.get("recurrence"):
             return "The first time has passed. Start at the first one still to come."
         return ("That time has passed and nothing was set. Do not choose another day or year for "
@@ -659,7 +664,7 @@ def _field_note(field: str, raw: dict) -> str:
         return _SERIES_END
     if field == "trigger.recurrence.day":
         return "Give day from 1 to 31 and start on that day, or on the last of a month without it."
-    if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
+    if field == "trigger.recurrence.until" and (early := _ends_early(trigger, zone)):
         return early
     part, _, leaf = field.partition(".")
     condition = raw.get(part)
@@ -717,7 +722,8 @@ def _field_note(field: str, raw: dict) -> str:
 
 
 def _repair(
-    outcome: Refusal, raw: dict, claim: bool, *, events: bool = False, asked: str | None = None,
+    outcome: Refusal, raw: dict, claim: bool, zone: ZoneInfo, *, events: bool = False,
+    asked: str | None = None,
 ) -> str:
     if events and (note := event_repair(outcome, raw)):
         return note
@@ -730,10 +736,10 @@ def _repair(
                 f"one: {graph_handles({outcome.citation})[outcome.citation]}. Revise it with what "
                 "is new. If yours is another matter, send it again with apart saying what sets it "
                 "apart.")
-    if outcome.reason == "no_weekday" and (day := _bare_day(raw)):
+    if outcome.reason == "no_weekday" and (day := _bare_day(raw, zone)):
         return day
     if outcome.reason == "invalid_field":
-        return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
+        return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {}, zone)
     if claim and outcome.reason == "missing_evidence":
         return "Cite a shown observation or computation that supports the claim."
     if outcome.reason == "scope_widening" and outcome.field == "base":
@@ -762,13 +768,13 @@ def _repair(
 
 
 def _entry(
-    outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
+    outcome: Stored | Refusal | Unavailable, raw: dict, zone: ZoneInfo, *, claim: bool = False,
     events: bool = False, asked: str | None = None,
 ) -> dict:
     if isinstance(outcome, Refusal) and outcome.reason in UNNEEDED:
         return {"status": "unneeded", "reason": outcome.reason, "note": _REFUSALS[outcome.reason]}
     if isinstance(outcome, Refusal):
-        repair = _repair(outcome, raw, claim, events=events, asked=asked)
+        repair = _repair(outcome, raw, claim, zone, events=events, asked=asked)
         return {
             "status": "refused", "reason": outcome.reason,
             "field": outcome.field,

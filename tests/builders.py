@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from PIL import Image
 
@@ -31,6 +32,9 @@ from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
 from nora.policy import Conversation, Policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: The zone that Nora lives in, in a test that names none of its own.
+HONG_KONG = ZoneInfo("Asia/Hong_Kong")
 
 
 def room_lineage(

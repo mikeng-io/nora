@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TypeVar
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -107,8 +108,11 @@ class _Seeds:
 
 
 class SqlPassAnchors:
-    def __init__(self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy) -> None:
-        self._engine = SqlGraphQueryEngine(engine, access, lineage)
+    def __init__(
+        self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
+        zone: ZoneInfo,
+    ) -> None:
+        self._engine = SqlGraphQueryEngine(engine, access, lineage, zone=zone)
         self._authority = RetrievalAccess(access, lineage)
 
     def request_snapshot(self):
@@ -137,7 +141,8 @@ class SqlPassAnchors:
                 if kind == "room" and ref in authority.room_keys
             )
             people = tuple(ref for kind, ref in subjects if kind == "identity")
-            pointers = await _AnchorQueries(read, authority).pointers(rooms, people)
+            pointers = await _AnchorQueries(
+                read, authority, self._engine.zone).pointers(rooms, people)
         anchors = {}
         for kind, ref in subjects:
             canonical = authority.room_keys.get(ref, "") if kind == "room" else ref
@@ -185,7 +190,7 @@ class SqlPassAnchors:
                 if authority.whole_unit:
                     readable, labels = _unit_rooms(audience.target.rooms, authority)
                     names.update(labels)
-                queries = _AnchorQueries(read, authority)
+                queries = _AnchorQueries(read, authority, self._engine.zone)
                 seeds = await queries.build(data, now)
                 people = await self._identity_people(seeds.people, authority)
                 concerns = scope.concerns | frozenset(people)
@@ -318,8 +323,9 @@ def _collective(
 
 
 class _AnchorQueries:
-    def __init__(self, read: SqlGraphRead, scope: RetrievalScope) -> None:
+    def __init__(self, read: SqlGraphRead, scope: RetrievalScope, zone: ZoneInfo) -> None:
         self._read = read
+        self._zone = zone
         self._scope = scope
 
     async def build(self, data: PassInput, now: datetime) -> _Seeds:
@@ -594,7 +600,8 @@ class _AnchorQueries:
 
     async def _matters(self) -> tuple[OpenMatter, ...]:
         held = await open_matters(
-            self._read._conn, self._scope.unit, self._read._time.clock, _ANCHOR_BUDGET.candidates)
+            self._read._conn, self._scope.unit, self._read._time.clock, _ANCHOR_BUDGET.candidates,
+            self._zone)
         shown = await self._read._read_structure(tuple(matter.id for matter in held))
         return tuple(matter for matter in held if matter.id in shown)[:MATTERS_SHOWN + 1]
 

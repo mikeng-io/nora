@@ -17,6 +17,7 @@ from nora.memory.adapters.graph_clock import SqlDueSchedules, next_clock_publica
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Revise, Scope
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import about, claim_payload, propose, topic, wake_scope
 from tests.infra.test_retrieval_scope import AT, OTHER, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -154,7 +155,7 @@ async def test_the_operator_dates_situations_alone(scenario):
     service = wire.admission(
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "", "", 0), ""), content_checks=False,
-        room_slots=FakeRoomSlots({}))
+        room_slots=FakeRoomSlots({}), zone=HONG_KONG)
     revision = Revise(base="held", replacement=CreateClaim(
         id="claim:new", basis="inferred", scope=Scope(UNIT, exposure=None), reasoning="deduced",
         confidence="high", part="fact", content={"text": "held"}, valid_to=OVER))

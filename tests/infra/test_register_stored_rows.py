@@ -25,6 +25,7 @@ from nora.infra.sql.schema import (
 from nora.memory.adapters.stored_row_registration import SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows
 from nora.memory.domain.registration import BACKFILL_AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES
+from tests.builders import HONG_KONG
 from tests.infra.test_aggregate_registration import (
     _CIRCLE,
     _UNITS,
@@ -618,7 +619,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     await _graph_messages(engine, graph_scope, live=False, authors=("reader",))
     access = IdentityAccess(file_persons=persons, file_policy=policy)
     lineage = LineagePolicy.from_policy(policy, access=access)
-    tools = graph_read_tools(engine, access, lineage, None, None)
+    tools = graph_read_tools(engine, access, lineage, None, None, zone=HONG_KONG)
     room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
                 access=access, tagger=persons.by_person["reader"])
     async with engine.connect() as conn:

@@ -30,6 +30,7 @@ from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import claim_payload
 from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_proactive_claims import claim_rows
@@ -204,9 +205,10 @@ async def test_wake_settles_only_confirmed_writes(scenario, tool, fault, retry, 
     graph = InterruptedGraph(engine)
     identity = AdmissionIdentity(scenario.persons, scenario.policy)
     admission = AdmissionService(
-        SqlAdmissionStore(SqlAdmissionRows(engine, identity), graph, engine),
+        SqlAdmissionStore(SqlAdmissionRows(engine, identity), graph, engine, zone=HONG_KONG),
         identity, LeakGuard(Doctrine((), "", "", "", "", 0), "fixture-canary"),
         content_checks=False, room_slots=WakeRoomSlots(scenario.policy, slots(scenario)),
+        zone=HONG_KONG,
     )
     op = opening(citations=["observed-source"]) if tool == "graph_commit" else claim_payload()
     calls = [] if fault == "none" else [(tool, {"operations": [op]})]

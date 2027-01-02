@@ -48,6 +48,7 @@ from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page
 
 UNIT = "retrieval-unit"
@@ -84,7 +85,8 @@ class Scenario:
         lineage = LineagePolicy.from_policy(
             self.policy, access=chosen, circles=circles_from_persons(self.persons),
         )
-        return retrieval(self.engine, chosen, lineage, FakeQueryEmbedder(fail=fail), model)
+        return retrieval(self.engine, chosen, lineage, FakeQueryEmbedder(fail=fail), model,
+                         zone=HONG_KONG)
 
     async def item(
         self, graph_id: str, body: str = "Generated observation", *,
@@ -153,7 +155,7 @@ class Scenario:
         guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
         service = admission(
             self.engine, self.persons, self.policy, guard,
-            room_slots=FakeRoomSlots({}), content_checks=False,
+            room_slots=FakeRoomSlots({}), content_checks=False, zone=HONG_KONG,
         )
         context = PassContext(
             UNIT, None, False, "wake", "fixture", "pass", "trace", "model",
@@ -672,7 +674,7 @@ async def test_portal_memory_omits_revoked_citations(scenario, origin, viewer, r
     assert before_refs.pop(forgotten)["text"] == "Generated words to forget"
     assert before_refs == {ref: {"ref": ref, "kind": "unknown"}
                            for ref in (inaccessible, deleted, expired)}
-    await wire.memory_intake(scenario.engine, registration).forget(
+    await wire.memory_intake(scenario.engine, registration, zone=HONG_KONG).forget(
         unit=UNIT, author=viewer, targets=(forgotten, marker["graph_id"]), at=AT,
     )
 

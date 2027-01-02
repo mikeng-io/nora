@@ -15,6 +15,7 @@ from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.query_engine import NEWER_ITEMS
 from nora.memory.domain.retrieval import ReadingRoom, RetrievedEdge
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -79,6 +80,7 @@ async def test_situation_counts_three_visible_later_room_messages(scenario) -> N
     rendered = render_graph_row(
         row, now=now, dm_rooms=frozenset(),
         reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON})),
+        zone=HONG_KONG,
     )
     assert "3 newer records" in rendered
 
@@ -146,7 +148,8 @@ async def test_failed_count_returns_a_partial_row_and_keeps_the_snapshot_usable(
 def _shown(row) -> str:
     return render_graph_row(
         row, now=AT + timedelta(days=1), dm_rooms=frozenset(),
-        reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON})))
+        reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON})),
+        zone=HONG_KONG)
 
 
 @pytest.mark.parametrize("extra", [0, 1, 200], ids=["a talk's worth", "one more", "a busy room"])

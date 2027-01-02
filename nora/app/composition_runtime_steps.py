@@ -60,6 +60,7 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import MusicBridges
+from nora.domain.time_text import HER_ZONE
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.dropped_history import DroppedHistory
@@ -158,7 +159,8 @@ def _compose_graph_context(
 ) -> tuple[Any, Any, Any, Any, EngagementGraph]:
     """Wire graph context assembly, admission, revisions and engagement graph reader."""
     graph_assembler, graph_reads = memory_area.wire.configured_graph_context(
-        core.engine, core.access, platforms.lineage, embed=cfg.memory.index.embed, metrics=metrics,
+        core.engine, core.access, platforms.lineage, zone=HER_ZONE,
+        embed=cfg.memory.index.embed, metrics=metrics,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model,
         search_titles=cfg.memory.index.search_titles,
     )
@@ -170,7 +172,7 @@ def _compose_graph_context(
     )
     engagement_graph = engagement_graph_cls(
         core.access, memory_area.wire.message_graph_ids(
-            core.engine, core.access, platforms.lineage,
+            core.engine, core.access, platforms.lineage, zone=HER_ZONE,
         ), graph_assembler,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )

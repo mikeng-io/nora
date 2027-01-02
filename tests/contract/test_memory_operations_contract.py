@@ -23,6 +23,7 @@ from nora.infra.sql.schema import MEMORY_OPERATION
 from nora.memory import MemoryCommitUncertainError, MemoryOperationIn
 from nora.memory.wire import memory_intake
 from nora.testing import FakeClaim, FakeMemoryOperations
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import (
     _PERSON,
     _UNIT,
@@ -66,7 +67,7 @@ class _Fake:
 class _Sql:
     def __init__(self, engine: Any) -> None:
         self.engine = engine
-        self.store = memory_intake(engine, _registration())
+        self.store = memory_intake(engine, _registration(), zone=HONG_KONG)
 
     async def claim(
         self, claim_id: str, *, replaces: str | None = None, about: tuple[str, ...] = (_PERSON,),
@@ -245,7 +246,9 @@ async def test_a_commit_whose_answer_is_lost_is_uncertain(world: Any) -> None:
         world.store.lose_commit = True
         store: Any = world.store
     else:
-        store = memory_intake(_DropCommitEngine(world.engine), _registration())  # type: ignore[arg-type]
+        store = memory_intake(
+            _DropCommitEngine(world.engine), _registration(),  # type: ignore[arg-type]
+            zone=HONG_KONG)
     with pytest.raises(MemoryCommitUncertainError):
         await store.apply(_op("claim-1"), at=AT)
 

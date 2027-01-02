@@ -17,6 +17,7 @@ import nora.memory as memory
 from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
+from nora.domain.time_text import HER_ZONE
 from nora.engagement.slots import ConversationSlots
 from nora.memory import Proposal, Refusal, Revise, Unavailable, operator_pass
 from nora.persons import Persons
@@ -85,7 +86,7 @@ async def write_change(
     it."""
     admission = memory.wire.admission(
         engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
-        content_checks=False,
+        content_checks=False, zone=HER_ZONE,
         room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
     [outcome] = (await admission.admit(
         (change,), operator_pass(unit, uuid4()), shown)).outcomes

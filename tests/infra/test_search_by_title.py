@@ -14,6 +14,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory import wire
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import AT, BOUNDS, READ
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -38,7 +39,7 @@ def _reader(scenario, titles: bool):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.retrieval(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        FakeQueryEmbedder(), None, search_titles=titles)
+        FakeQueryEmbedder(), None, search_titles=titles, zone=HONG_KONG)
 
 
 async def _searched(scenario, *, titles: bool, bounds=BOUNDS, **asked) -> list[str]:

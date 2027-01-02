@@ -45,6 +45,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
+from tests.builders import HONG_KONG
 from tests.infra.test_act_envelope import _Revisions
 from tests.infra.test_cognitive_graph_admission import (
     ACCOUNT,
@@ -94,13 +95,14 @@ def _tool(engine, graph=None):
     if graph is None:
         service = admission(
             engine, people, policy, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+            zone=HONG_KONG,
         )
     else:
         identity = AdmissionIdentity(people, policy)
         service = AdmissionService(
-            SqlAdmissionStore(SqlAdmissionRows(engine, identity), graph, engine),
+            SqlAdmissionStore(SqlAdmissionRows(engine, identity), graph, engine, zone=HONG_KONG),
             identity, guard, content_checks=False,
-            room_slots=FakeRoomSlots({}),
+            room_slots=FakeRoomSlots({}), zone=HONG_KONG,
         )
     return _make_graph_commit(SimpleNamespace(intention_admission=service, metrics=Metrics()))
 
@@ -180,7 +182,7 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
     first = await _opened(tool, _scheduled(parent, content=sentinel), shown=(parent,))
     [control] = await _commit(tool, _scheduled(parent), shown=(parent,))
     _duplicate(control, first)
-    due_at = read_time(_TRIGGER["at"])
+    due_at = read_time(_TRIGGER["at"], zone=HONG_KONG)
     await SqlGraphStimuli(engine).append(GraphStimulus(
         PASS.unit, "intention_due", first, due_at, "clock", occurrence=due_at.isoformat(),
     ))
@@ -192,7 +194,7 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
     registration = SqlItemRegistration(RegistrationScope(_policy(), _people()), _Revisions())
-    intake = SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine))
+    intake = SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine), zone=HONG_KONG)
     await intake.forget(unit=PASS.unit, author=PERSON.person_id, targets=(first,), at=cut)
 
     async def check(db):
@@ -532,7 +534,7 @@ async def test_merged_entities_and_revised_parents_keep_one_live_subject(engine)
     _, policy, guard = _authority()
     service = admission(
         engine, _people(), policy, guard, content_checks=False,
-        room_slots=FakeRoomSlots({(PASS.unit, _A): _A}),
+        room_slots=FakeRoomSlots({(PASS.unit, _A): _A}), zone=HONG_KONG,
     )
     tool = _tool(engine)
     parent = await _opened(tool)
@@ -544,8 +546,10 @@ async def test_merged_entities_and_revised_parents_keep_one_live_subject(engine)
             "state": "admitted", "writer": "fixture", "exposure": "external", "name": key,
             "reasoning": "deduced", "confidence": "high",
         })
-    old = parse_intention_operation(resolve_operation_handles(_scheduled(parent)), PASS)
-    new = parse_intention_operation(resolve_operation_handles(_scheduled(new_parent)), PASS)
+    old = parse_intention_operation(
+        resolve_operation_handles(_scheduled(parent), HONG_KONG), PASS, zone=HONG_KONG)
+    new = parse_intention_operation(
+        resolve_operation_handles(_scheduled(new_parent), HONG_KONG), PASS, zone=HONG_KONG)
     assert isinstance(old, CreateIntention) and isinstance(new, CreateIntention)
     merge = MergeEntities(
         id="edge:delivery-merge", source=entity, survivor=survivor,

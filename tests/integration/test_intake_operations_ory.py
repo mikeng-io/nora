@@ -52,6 +52,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _UNIT, _registration
 from tests.integration.managed_ory import kratos_service
 from tests.integration.record_access import WatchedRecord
@@ -148,7 +149,7 @@ async def test_intake_dispute_and_forget_as_the_record_allows(clean_pg_url: str)
                 operations=public_operations(
                     **common, claims=reader, statements=statements, fresh_proof_seconds=300,
                     memory_operations=memory_wire.memory_intake(
-                        engine, _registration(also=("alice", "bob"))),
+                        engine, _registration(also=("alice", "bob")), zone=HONG_KONG),
                     thread_stops=memory_wire.thread_stops(engine, _registration()),
                     thread_graph=lambda _access: None,
                 ),
@@ -241,7 +242,7 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
                     claims=claims_reader(
                         engine, bindings=bindings, authority=authority, topology=topology),
                     memory_operations=memory_wire.memory_intake(
-                        engine, _registration(also=(name,))),
+                        engine, _registration(also=(name,)), zone=HONG_KONG),
                     thread_stops=memory_wire.thread_stops(engine, _registration()),
                     thread_graph=lambda _access: None,
                 ),

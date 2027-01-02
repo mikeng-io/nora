@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any, cast
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -108,14 +109,14 @@ class SqlGraphWriteEngine:
 
     def __init__(
         self, engine: AsyncEngine, graph: SqlCognitiveGraph, *,
-        lesson_checker: LessonChecker | None = None, support: SqlClaimSupport | None = None,
+        zone: ZoneInfo, lesson_checker: LessonChecker | None = None,
         consent: SightingConsent | None = None,
     ) -> None:
         self._engine = engine
         self._graph = graph
         self._lesson_checker = lesson_checker
         self._consent = consent
-        self._support = support or SqlClaimSupport(engine, graph)
+        self._support = SqlClaimSupport(engine, graph, zone=zone)
         self._matcher = ConditionMatcher()
 
     async def write(self, context: WriteContext, write: GraphWrite) -> WriteResult:

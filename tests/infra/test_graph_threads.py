@@ -40,6 +40,7 @@ from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.standings import StandingsOneByOne
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import ScopeViews, managed_member_access
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
@@ -77,7 +78,7 @@ class _Graph:
         self.access = access = access or managed
         self.engine = graph_query_engine(
             scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
-            viewer_access=self.ask,
+            viewer_access=self.ask, zone=HONG_KONG,
         )
         opened = self.engine.open_member
         self.engine.open_member = lambda unit, viewer, time, budget, **how: opened(
@@ -242,16 +243,15 @@ class _World:
         shown = tuple(op.get("rests_on", ())) + tuple(op.get("serves", ()))
         if "base" in op:
             shown += (op["base"],)
-        proposal = parse_intention_operation(opening(**op), self.context(room))
+        proposal = parse_intention_operation(opening(**op), self.context(room), zone=HONG_KONG)
         return await self.admit(proposal, room, shown, clock=clock)
 
     async def close(self, room: str, key: str, evidence: str) -> None:
         proposal = parse_intention_operation(
             {"op": "close", "base": key, "closing_evidence": evidence}, self.context(room),
-        )
+            zone=HONG_KONG)
         result = await self.services.admission.admit(
-            [proposal], self.context(room, pass_id=f"close-{key}"), frozenset({key, evidence}),
-        )
+            [proposal], self.context(room, pass_id=f"close-{key}"), frozenset({key, evidence}))
         assert type(result.outcomes[0]).__name__ == "Stored", result.outcomes
 
     async def deed(self, room: str | None, intention: str, pass_id: str) -> None:

@@ -14,6 +14,7 @@ from nora.infra.sql.migrations_runner import (
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.adapters.query_engine_search import ROOM_KEY_READY
 from nora.memory.wire import graph_query_engine
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_query_cutover import _compatible_insert
 from tests.infra.test_retrieval_scope import AT, READ
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -101,7 +102,7 @@ async def test_unset_search_room_key_makes_both_seeds_unavailable(scenario):
         await conn.exec_driver_sql("UPDATE graph_search SET lineage_room = NULL")
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    store = graph_query_engine(scenario.engine, access, lineage)
+    store = graph_query_engine(scenario.engine, access, lineage, zone=HONG_KONG)
     budget = GraphReadBudget(10, 10, 10, 10, 10)
     async with store.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         for result in (

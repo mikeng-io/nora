@@ -4,6 +4,7 @@ from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.domain.presentations import lessons
 from nora.memory.domain.retrieval import RetrievalAnchors
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import AT, BOUNDS, READ, ROOM, UNIT, references, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
@@ -38,7 +39,7 @@ async def test_each_lesson_renders_its_handle_and_citations(scenario) -> None:
     ]
     line = render_graph_rows(
         rows, now=AT, reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
-        dm_rooms=frozenset(),
+        dm_rooms=frozenset(), zone=HONG_KONG,
     )
     assert line.startswith("[lesson-handle]")
     assert "Lesson, inferred from observations with medium confidence" in line

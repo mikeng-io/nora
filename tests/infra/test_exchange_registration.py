@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _registration, _Writer
 
 
@@ -149,7 +150,8 @@ async def test_exchange_forget_and_prune_remove_text_before_a_rebuild(engine, de
 
     now = datetime.now(UTC)
     if deletion == "forget":
-        outcome = await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        outcome = await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine),
+                                        zone=HONG_KONG).forget(
             unit=unit, author="generated-author", targets=(graph_id,), at=now, delete_now=True,
         )
         assert outcome.tombstoned == (graph_id,)
@@ -191,7 +193,7 @@ async def test_an_edit_forgotten_by_its_own_id_leaves_its_exchanges_text(engine,
                                          .order_by(MESSAGE_EDIT.c.id.desc()).limit(1))).one()
         text = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.text))
     assert f"Generated forgotten words {edits - 1}" in text
-    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine), zone=HONG_KONG).forget(
         unit=unit, author="generated-author", targets=(edit,), at=datetime.now(UTC),
         delete_now=False,
     )

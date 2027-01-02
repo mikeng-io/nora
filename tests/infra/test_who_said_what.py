@@ -20,6 +20,7 @@ from nora.memory.adapters.query_engine_load import _speakers
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from nora.persons import Persons
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _FixedRevisions
 from tests.infra.test_retrieval_scope import READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -63,7 +64,8 @@ class _Talk:
                 0, 1, 5, self.start, now, ceiling), as_of=as_of, now=now,
             claim_subjects=(about,) if about else ())
         return render_graph_rows(result.rows, now=now, dm_rooms=frozenset(),
-                                 reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None))
+                                 reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
+                                 zone=HONG_KONG)
 
 
 @pytest.fixture
@@ -121,7 +123,8 @@ async def test_a_line_that_was_taken_back_shifts_no_other_to_its_speaker(talk, h
         await talk.store.hide_message(
             message_id=gone, now_ms=int(datetime.now(UTC).timestamp() * 1000))
     else:
-        await SqlMemoryIntake(engine, talk.registration, SqlCognitiveGraph(engine)).forget(
+        await SqlMemoryIntake(engine, talk.registration, SqlCognitiveGraph(engine),
+                              zone=HONG_KONG).forget(
             unit=UNIT, author=CAT, targets=(key,), at=datetime.now(UTC), delete_now=True)
 
     shown = await talk.shown()

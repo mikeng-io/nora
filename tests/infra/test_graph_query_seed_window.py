@@ -19,6 +19,7 @@ from nora.memory.domain.query_engine import (
     SeedWindow,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.fixtures.revision_bound import follow_at_most
 from tests.infra.test_item_registration import _registration
@@ -50,6 +51,7 @@ def _engine(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        zone=HONG_KONG,
     )
 
 
@@ -186,7 +188,7 @@ async def test_overflow_without_a_lexical_witness_sets_the_window_limit(scenario
 async def test_forgotten_denied_and_inactive_rows_do_not_witness_older_lexical_matches(scenario):
     await _items(scenario, ("inside",), RECENT)
     await _items(scenario, ("forgotten",), OLDER)
-    intake = wire.memory_intake(scenario.engine, _registration())
+    intake = wire.memory_intake(scenario.engine, _registration(), zone=HONG_KONG)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
     denied_lineage = Lineage.of({ROW: (message("signal:denied-room"),)}).to_json()
     await scenario.exchange("denied", QUERY, at=OLDER, dm=True, room="denied-room",

@@ -13,6 +13,7 @@ from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support, memory_intake
+from tests.builders import HONG_KONG
 from tests.infra.test_graph_propose import BASIS, claim_payload, propose, wake_scope
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_media_items import blob, visual_message
@@ -50,7 +51,8 @@ async def test_retrieves_the_tally_and_last_evidenced_time(scenario) -> None:
     await scenario.claim("trait", part="trait")
     await write_edge(scenario, "trait", "first", "cites")
     await write_edge(scenario, "trait", "second", "cites")
-    assert await claim_support(scenario.engine).rebuild(unit=UNIT, claim_id="trait", at=later) == 2
+    assert await claim_support(scenario.engine,
+                               zone=HONG_KONG).rebuild(unit=UNIT, claim_id="trait", at=later) == 2
     trait = (await _read(scenario, "trait"))["trait"]
     assert trait.part == "trait"
     assert trait.support == RetrievedSupport(2, later)
@@ -77,7 +79,7 @@ async def test_a_trait_counts_a_photo_and_a_trip_then_drops_the_revoked_trip(sce
     assert trait["status"] == "admitted", result
     assert await _stored_support(scenario, trait["id"]) == (2, later)
 
-    await memory_intake(scenario.engine, _registration()).forget(
+    await memory_intake(scenario.engine, _registration(), zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=(trip,), at=later + timedelta(minutes=20),
     )
     assert await _stored_support(scenario, trait["id"]) == (1, AT)
@@ -96,7 +98,7 @@ async def test_exchange_citation_counts_as_support_then_loses_its_revoked_messag
 
     record = SqlRecordStore(
         scenario.engine, registration=_registration(),
-        on_evidence_revoked=claim_support(scenario.engine).rebuild_revoked,
+        on_evidence_revoked=claim_support(scenario.engine, zone=HONG_KONG).rebuild_revoked,
     )
     async with scenario.engine.connect() as conn:
         message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
@@ -135,7 +137,7 @@ async def test_a_touch_stops_counting_when_its_message_is_withdrawn(scenario, to
     await scenario.claim("trait", part="trait")
     await write_edge(scenario, "trait", "generated-touch", "cites")
     await write_edge(scenario, "trait", "other-evidence", "cites")
-    support = claim_support(scenario.engine)
+    support = claim_support(scenario.engine, zone=HONG_KONG)
     assert await support.rebuild(unit=UNIT, claim_id="trait", at=later) == 2
 
     if how == "hidden":
@@ -147,7 +149,7 @@ async def test_a_touch_stops_counting_when_its_message_is_withdrawn(scenario, to
             message_id=message_id, now_ms=int(later.timestamp() * 1000),
         )
     else:
-        result = await memory_intake(scenario.engine, _registration()).forget(
+        result = await memory_intake(scenario.engine, _registration(), zone=HONG_KONG).forget(
             unit=UNIT, author="generated-person", targets=["touched-message"], at=later,
             delete_now=how == "forgotten-and-deleted",
         )
@@ -183,11 +185,11 @@ async def test_rebuilt_tally_of_only_hidden_item_is_unknown(scenario) -> None:
     await scenario.claim("trait", part="trait")
     await scenario.item("evidence")
     await write_edge(scenario, "trait", "evidence", "cites")
-    support = claim_support(scenario.engine)
+    support = claim_support(scenario.engine, zone=HONG_KONG)
     assert await support.rebuild(unit=UNIT, claim_id="trait", at=AT) == 1
     assert (await _read(scenario, "trait"))["trait"].support == RetrievedSupport(1, AT)
 
-    await memory_intake(scenario.engine, _registration()).forget(
+    await memory_intake(scenario.engine, _registration(), zone=HONG_KONG).forget(
         unit=UNIT, author=PERSON, targets=("evidence",), at=AT,
     )
     rows = await _read(scenario, "trait")

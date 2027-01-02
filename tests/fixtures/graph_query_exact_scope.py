@@ -16,6 +16,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
 from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, SeedWindow
+from tests.builders import HONG_KONG
 from tests.fixtures.graph_query_shapes import _seed_request_messages, seed_review_probe
 from tests.fixtures.graph_query_templates import populated_template, retained_template
 from tests.fixtures.graph_query_word_oracle import word_oracle
@@ -115,7 +116,7 @@ async def exact_scope_templates(scenario):
 async def exact_scope_requests(world):
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
-    graph = wire.graph_query_engine(world.engine, access, lineage)
+    graph = wire.graph_query_engine(world.engine, access, lineage, zone=HONG_KONG)
     cases, oracle = {}, {}
     since = AT - timedelta(days=180)
     vector_time = GraphReadTime(AT, event_ceiling=AT, seed_window=SeedWindow(since, AT))

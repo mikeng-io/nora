@@ -31,6 +31,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.contract.test_steam_presence_contract import (
     _PLAYERS,
     ABSENT,
@@ -67,7 +68,7 @@ class Installation:
             RuntimeRevisions({}, policy, persons),
             clock=lambda: datetime.fromtimestamp(at_ms / 1000, UTC))
         graph = memory.wire.graph_query_engine(
-            engine, access, LineagePolicy.from_policy(policy, access=access))
+            engine, access, LineagePolicy.from_policy(policy, access=access), zone=HONG_KONG)
         await DigitalActivity(
             SqlActivityStore(engine, registration), access, graph, (source,)).collect(source)
 

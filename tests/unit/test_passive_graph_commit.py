@@ -12,6 +12,7 @@ from nora.memory.adapters.tools.intentions import _REFUSALS, _entry, _make_graph
 from nora.memory.domain.admission import Refusal, RefusalReason, fields
 from nora.memory.domain.admission_ports import AdmissionResult, Stored
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_cognitive_graph_admission import PASS
 
 _CONTEXT = replace(PASS, occasion="proactive", writer="engagement")
@@ -52,7 +53,7 @@ def tool_and_admission():
 
     admission = AsyncMock(side_effect=admit)
     tool = _make_graph_commit(SimpleNamespace(
-        intention_admission=SimpleNamespace(admit=admission), metrics=Metrics(),
+        intention_admission=SimpleNamespace(admit=admission, zone=HONG_KONG), metrics=Metrics(),
     ))
     return tool, admission
 
@@ -107,13 +108,13 @@ async def test_only_the_creating_pass_can_revise_its_passive_intention(tool_and_
 def test_each_admission_refusal_has_an_actionable_repair_note():
     assert not set(get_args(RefusalReason)).difference(_REFUSALS)
     for reason in get_args(RefusalReason):
-        assert _entry(Refusal(reason, "fixture"), {})["note"] == _REFUSALS[reason]
+        assert _entry(Refusal(reason, "fixture"), {}, zone=HONG_KONG)["note"] == _REFUSALS[reason]
         assert _REFUSALS[reason].strip()
 
 
 def test_a_claim_without_evidence_is_told_what_to_cite():
     refused = Refusal("missing_evidence", "citations")
-    assert _entry(refused, {}, claim=True)["note"] == (
+    assert _entry(refused, {}, claim=True, zone=HONG_KONG)["note"] == (
         "Cite a shown observation or computation that supports the claim."
     )
 

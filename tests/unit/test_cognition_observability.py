@@ -52,6 +52,7 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import TraceIdentityProcessor, build_sampler, span
 from nora.persons import Persons
 from nora.policy import Policy
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 
 _NOW = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
@@ -706,7 +707,7 @@ async def test_admission_emits_span_and_refusal_metrics(traced_spans):
         LeakGuard(
             SimpleNamespace(doctrine_text="doctrine", sections=()), "",  # type: ignore[arg-type]
         ),
-        content_checks=False, room_slots=_NoSlots(), metrics=metrics,
+        content_checks=False, room_slots=_NoSlots(), metrics=metrics, zone=HONG_KONG,
     )
     ctx = PassContext(
         "missing-unit", None, False, "wake", "reflection", "wake:1", "trace:1",
