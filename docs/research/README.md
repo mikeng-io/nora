@@ -80,8 +80,8 @@ baseline; how many tries; the limits; and the questions it opened. Refuted is a 
 ### After two failures
 
 **Two tries towards one goal that failed, or missed the limit written before them, stop the work on that goal.** Another idea, story,
-model or issue for the same goal does not start a new count. Before a third try somebody from outside
-looks at the whole, one of them against it, and Mike is told what failed and rules whether and how it
+model or issue for the same goal does not start a new count. Before a third try two from outside look
+at the whole, one of them to speak against it, and Mike is told what failed and rules whether and how it
 goes on. What may be done meanwhile is to read how the running Nora does.
 
 A new idea is first tried a few times, about eight at most: enough to drop it, never enough to call it
