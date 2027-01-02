@@ -107,6 +107,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
         record_store=record_store, persons=persons, context_window=10, metrics=metrics,
     )
     pipeline = EngagementPipeline(
+        zone=HONG_KONG,
         sending=ANYBODY, adapters={"signal": _FakeAdapter()},
         record_store=record_store, persons=persons,
         doctrine_store=_FakeDoctrineStore(), context_assembler=assembler,

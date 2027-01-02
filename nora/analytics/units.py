@@ -37,7 +37,6 @@ from nora.infra.sql.social_stream import SqlSocialStreamStore
 
 log = logging.getLogger("nora.analytics.units")
 
-_DAY_MS = 86_400_000
 
 @dataclass(frozen=True)
 class UnitConfig:
@@ -245,7 +244,7 @@ class UnitRollups:
                 # Only the run that ends with the day just completed: an
                 # older run was either raised on its day or happened before
                 # the Record could prove anything.
-                if as_of - end <= _DAY_MS:
+                if local_date(end, self._cfg.tz_name) == today:
                     found.append(Deviation(
                         unit=unit, person_id=person, kind="silence",
                         start_ms=start, end_ms=end,

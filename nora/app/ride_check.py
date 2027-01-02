@@ -19,7 +19,6 @@ from nora.config import load
 from nora.domain.mobility import RawFix
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import EventPosition
-from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.schema import ROLLUP_FOLD_STATE
@@ -28,14 +27,14 @@ from nora.location import check_guesses
 _PAGE = 5_000
 
 
-async def past_trips(url: str, days: int) -> list[tuple[list[PresenceFix], bool]]:
+async def past_trips(url: str, days: int, *, tz_name: str) -> list[tuple[list[PresenceFix], bool]]:
     """Every trip of the last days by its positions, and whether the phone said that they drove."""
     engine = create_sql_engine(url)
     now = int(time.time() * 1000)
     begin = max(0, now - days * 86_400_000)
     out = []
     try:
-        store = SqlMobilityStore(engine, tz_name=HER_ZONE.key)
+        store = SqlMobilityStore(engine, tz_name=tz_name)
         async with engine.connect() as conn:
             subjects = (await conn.execute(
                 sa.select(ROLLUP_FOLD_STATE.c.subject_id).distinct())).scalars().all()
@@ -76,6 +75,6 @@ def main() -> None:
     config, *days = sys.argv[1:]
     cfg = load(Path(config), require_secrets=False)
     url = cfg.credentials[cfg.store.database_url_env]
-    trips = asyncio.run(past_trips(url, int((days or ["60"])[0])))
+    trips = asyncio.run(past_trips(url, int((days or ["60"])[0]), tz_name=cfg.analytics.tz_name))
     for name, count in sorted(check_guesses(trips, plugin_rail_lines(cfg)).items()):
         print(name, count)

@@ -56,7 +56,6 @@ from nora.social.app.action_policy import (
 log = logging.getLogger("nora.social.actions")
 
 _EXECUTOR = "social.action"
-#: The day a daily allowance counts over is the members' own.
 #: Every adapter failure as (status, reason). The adapter's own text is never repeated.
 _FAILURES: Mapping[ActionFailureKind, tuple[ActionStatus, str]] = {
     ActionFailureKind.HALT: ("unavailable", "account_halted"),

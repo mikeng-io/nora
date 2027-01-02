@@ -10,6 +10,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TypeVar
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -17,7 +18,6 @@ import nora.memory as memory
 from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
-from nora.domain.time_text import HER_ZONE
 from nora.engagement.slots import ConversationSlots
 from nora.memory import Proposal, Refusal, Revise, Unavailable, operator_pass
 from nora.persons import Persons
@@ -80,13 +80,14 @@ class Written:
 
 
 async def write_change(
-    engine: AsyncEngine, policy: Policy, unit: str, change: Proposal, shown: Iterable[str],
+    engine: AsyncEngine, policy: Policy, unit: str, change: Proposal, shown: Iterable[str], *,
+    zone: ZoneInfo,
 ) -> tuple[str | None, str]:
     """Admit one change as the operator's: the id of the new row when it was, and what became of
     it."""
     admission = memory.wire.admission(
         engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
-        content_checks=False, zone=HER_ZONE,
+        content_checks=False, zone=zone,
         room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
     [outcome] = (await admission.admit(
         (change,), operator_pass(unit, uuid4()), shown)).outcomes

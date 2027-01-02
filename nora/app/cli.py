@@ -599,7 +599,8 @@ async def cmd_lessons_retire(args: argparse.Namespace) -> int:
     cfg = _config(args)
     try:
         return await lessons_cli.retire_lesson(
-            _database_url(cfg), _policy(cfg), args.lesson_id, apply=args.apply, why=args.why,
+            _database_url(cfg), _policy(cfg), args.lesson_id, zone=cfg.cognition.zone,
+            apply=args.apply, why=args.why,
         )
     except lessons_cli.GraphLessonError as exc:
         raise CliError(str(exc)) from exc

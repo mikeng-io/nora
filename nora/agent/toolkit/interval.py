@@ -22,6 +22,13 @@ def _instant(text: str, zone: ZoneInfo) -> tuple[datetime, bool]:
     return moment, False
 
 
+def _end_of(day: datetime) -> int:
+    """Where the next day on the calendar begins: a day with a clock change is no 24 hours."""
+    if day.date() == date.max:  # "until whenever": no day comes after it
+        return _ms(day) + 86_400_000
+    return _ms(day + timedelta(days=1))
+
+
 def parse_interval(text: str, zone: ZoneInfo) -> tuple[int, int]:
     """Return a half-open millisecond interval. A bare end date includes the whole day. Reject
     malformed ranges so they cannot select all history."""
@@ -29,14 +36,13 @@ def parse_interval(text: str, zone: ZoneInfo) -> tuple[int, int]:
     if len(parts) not in (1, 2) or not all(p.strip() for p in parts):
         raise ValueError(text)
     try:
-        # The day after a date is the next on the calendar: one with a clock change is no 24 hours.
         first, bare = _instant(parts[0], zone)
         start = _ms(first)
         if len(parts) == 1:
-            end = _ms(first + timedelta(days=1)) if bare else start + 1
+            end = _end_of(first) if bare else start + 1
         else:
             last, bare = _instant(parts[1], zone)
-            end = _ms(last + timedelta(days=1) if bare else last)
+            end = _end_of(last) if bare else _ms(last)
     except (OverflowError, OSError) as exc:
         raise ValueError(text) from exc
     if end <= start:

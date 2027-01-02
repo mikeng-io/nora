@@ -25,6 +25,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.subject import Knowledge, Message, SubjectSpec, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
 from scripts.snapshot_block_equivalence import OFFLINE_GRAPH_READ_TIMEOUT_SECONDS
+from tests.builders import HONG_KONG
 from tests.sandbox_fixtures import ROOM, Source, offline_subject, seed_source
 
 BEFORE_MS = 1_752_000_000_000
@@ -422,6 +423,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     subject = SimpleNamespace(
         database_url="postgresql:///snap",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="nora"),
+                            cognition=SimpleNamespace(zone=HONG_KONG),
                             store=SimpleNamespace(context_window=50)),
         deps=SimpleNamespace(
             assembler=SimpleNamespace(assemble=AsyncMock(return_value=ctx)),
@@ -433,6 +435,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                             row_id=42)
     kwargs = prompt.await_args.kwargs
     assert kwargs["row_id"] == 42
+    assert kwargs["now"].tzinfo.key == "Asia/Hong_Kong"
     assert isinstance(kwargs["room"]._roster_source, RecordedRosterAt)
 
 

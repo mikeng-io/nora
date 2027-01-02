@@ -1212,7 +1212,6 @@ def test_cognition_ships_with_20s_starting_values(toml_path):
     c = load(toml_path).cognition
     assert (c.quiet_seconds, c.cue_quiet_seconds, c.batch_max, c.max_age_seconds,
             c.cooldown_seconds, c.max_concurrent_sessions) == (1800, 120, 80, 3600, 300, 2)
-    assert c.timezone == "UTC"
 
 
 def test_cognition_config_bare_default_is_1800():
@@ -1246,12 +1245,6 @@ def test_the_retired_cognition_keys_refuse_to_load(toml_path):
         toml_path.write_text(text.replace("[cognition]\n", f"[cognition]\n{retired}\n", 1))
         with pytest.raises(ConfigError, match=retired.split(" ")[0]):
             load(toml_path)
-
-
-def test_an_unknown_zone_refuses_to_start(toml_path):
-    toml_path.write_text(_set_key(toml_path.read_text(), "timezone", '"Mars/Olympus"'))
-    with pytest.raises(ConfigError):
-        load(toml_path)
 
 
 # ── [cognition]: what the wake needs ───────────────────────────────────────

@@ -60,7 +60,6 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import MusicBridges
-from nora.domain.time_text import HER_ZONE
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.dropped_history import DroppedHistory
@@ -159,7 +158,7 @@ def _compose_graph_context(
 ) -> tuple[Any, Any, Any, Any, EngagementGraph]:
     """Wire graph context assembly, admission, revisions and engagement graph reader."""
     graph_assembler, graph_reads = memory_area.wire.configured_graph_context(
-        core.engine, core.access, platforms.lineage, zone=HER_ZONE,
+        core.engine, core.access, platforms.lineage, zone=cfg.cognition.zone,
         embed=cfg.memory.index.embed, metrics=metrics,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model,
         search_titles=cfg.memory.index.search_titles,
@@ -173,7 +172,7 @@ def _compose_graph_context(
     )
     engagement_graph = engagement_graph_cls(
         core.access, memory_area.wire.message_graph_ids(
-            core.engine, core.access, platforms.lineage, zone=HER_ZONE,
+            core.engine, core.access, platforms.lineage, zone=cfg.cognition.zone,
         ), graph_assembler,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
@@ -216,7 +215,7 @@ async def compose_capabilities(
     m_search = media_wire.search(cfg=cfg)
     sc = social_wire.clients(
         allowlist=core.allowlist, cfg=cfg, persons=core.persons_view, metrics=metrics,
-        clock=clock, zone=HER_ZONE, access=core.access,
+        clock=clock, zone=cfg.cognition.zone, access=core.access,
         act_envelope=memory_area.wire.act_envelope(core.engine),
         recorded_items=memory_area.wire.recorded_social_items(core.engine, clock, core.access),
     )
@@ -424,6 +423,7 @@ async def compose_fire_and_proactive(
             capabilities.revisions, core.tool_call_log_store, core.reasoning_strip_store,
         ),
         capabilities.graph_assembler, capabilities.sending,
+        zone=cfg.cognition.zone,
     )
     job_results = compute_poller(
         allowlist=core.allowlist, background=platforms.background, blobs=platforms.blobs,
@@ -599,7 +599,8 @@ def assemble_dependencies(
         dropped_history=DroppedHistory(core.engine),
         graph_observe=graph_observe(
             core.engine, clock, metrics, capabilities.watch_client, operational_clock=op_clock,
-            analytics=cfg.analytics, graph_reads=(core.access, platforms.lineage),
+            analytics=cfg.analytics,
+            graph_reads=(core.access, platforms.lineage, cfg.cognition.zone),
             room_slots=WakeRoomSlots(core.allowlist, capabilities.slots),
             delivery_rooms=capabilities.graph_admission.rooms,
         ),

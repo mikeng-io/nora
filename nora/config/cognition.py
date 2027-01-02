@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
@@ -210,6 +212,21 @@ class ClaimReviserConfig(BaseModel):
     max_tokens: int = Field(default=20000, ge=1000)
 
 
+def _is_a_zone(name: str) -> bool:
+    """Whether the tz database has it; a folder of zones, such as `America`, is none."""
+    try:
+        ZoneInfo(name)
+    except (LookupError, ValueError, OSError):
+        return False
+    return True
+
+
+def _zone_of_the_process() -> str:
+    """What `TZ` names, else Hong Kong: the one fallback for a zone that nobody set."""
+    name = os.environ.get("TZ", "").lstrip(":")
+    return name if _is_a_zone(name) else "Asia/Hong_Kong"
+
+
 class CognitionConfig(BaseModel):
     """Graph wake and review settings. Wake enablement follows the Dreamer."""
 
@@ -226,7 +243,8 @@ class CognitionConfig(BaseModel):
     wake: WakeConfig = Field(default_factory=WakeConfig)
     reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
-    timezone: str = "Asia/Hong_Kong"
+    #: The zone she lives in. `[analytics] tz_name` follows it where that is empty.
+    timezone: str = Field(default_factory=_zone_of_the_process)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     intention_events: bool = False  # An intention may say when and where it takes place.
     # The pass timeout must expire before this deadline. An expired wake releases its
@@ -237,15 +255,16 @@ class CognitionConfig(BaseModel):
     # Prompt budget for Record rows; the oldest messages drop first.
     record_chars: int = Field(default=40000, ge=500)
 
+    @property
+    def zone(self) -> ZoneInfo:
+        """Her zone, as composition hands it on."""
+        return ZoneInfo(self.timezone)
+
     @field_validator("timezone")
     @classmethod
     def _zone_exists(cls, value: str) -> str:
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown timezone {value!r}") from exc
+        if not _is_a_zone(value):
+            raise ValueError(f"unknown timezone {value!r}")
         return value
 
 

@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import nora.memory as memory_area
 from nora.app.composition_readers import (
@@ -173,7 +172,7 @@ def poller(
             blobs=blobs,
             media_objects=media_objects,
             event_today=memory_area.wire.EventsToday(
-                engine, ZoneInfo(cfg.cognition.timezone)),
+                engine, cfg.cognition.zone),
         )
         recognised = recognition(cfg, engine, access, persons, blobs, metrics, admission)
         # Perception needs `[media] comprehension` (`comprehension` is None
@@ -184,7 +183,7 @@ def poller(
             comprehension=comprehension,
             units_of=units_of,
             daily_cap=cfg.social.poll.perception_daily_cap,
-            tz=ZoneInfo(cfg.cognition.timezone),
+            tz=cfg.cognition.zone,
             chunk_seconds=cfg.media.describe.video.chunk_seconds,
             chunk_max=cfg.media.describe.video.chunk_max,
             tick_seconds=cfg.social.poll.tick_seconds,

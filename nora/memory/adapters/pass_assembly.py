@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -275,15 +275,15 @@ class PassAssembler:
         deadline: float,
     ) -> RetrievalResult:
         """What whoever is here may know of what is remembered since yesterday began."""
-        today = bounds.until.astimezone(now.tzinfo).replace(
-            hour=0, minute=0, second=0, microsecond=0)
+        today = bounds.until.astimezone(self._zone).date()
+        since = datetime.combine(today - timedelta(days=1), time.min, self._zone)
         # At most half of what is left, so that a slow read costs the pass its records alone.
         left = deadline - asyncio.get_running_loop().time()
         try:
             async with asyncio.timeout(max(0.0, left / 2)):
                 return await self._retrieval.search(
                     scope.room, RetrievalAnchors(by_time=True),
-                    replace(bounds, since=today - timedelta(days=1)), concerns=seeds.concerns,
+                    replace(bounds, since=since), concerns=seeds.concerns,
                     as_of=scope.as_of, already_shown=frozenset(), now=now,
                 )
         except TimeoutError:

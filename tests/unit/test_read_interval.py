@@ -39,6 +39,11 @@ def test_a_day_with_a_clock_change_is_as_long_as_it_is_there():
         assert end - start == hours * 3_600_000, days
 
 
+def test_the_last_date_there_is_can_end_an_interval():
+    start, end = parse_interval("2026-01-01/9999-12-31", HONG_KONG)
+    assert end > start
+
+
 def test_a_lone_moment_is_that_instant():
     start, end = parse_interval("2026-09-21T18:00:00+08:00", HONG_KONG)
     assert end - start == 1

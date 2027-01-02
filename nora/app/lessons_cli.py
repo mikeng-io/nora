@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.domain.doctrine_check import Tension
 from nora.domain.prompt import one_line
-from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.memory import HeldLesson
 from nora.persons import Persons
@@ -57,7 +57,7 @@ async def show_lesson(url: str, policy: Policy, graph_id: str) -> int:
 
 
 async def retire_lesson(
-    url: str, policy: Policy, graph_id: str, *, apply: bool, why: str,
+    url: str, policy: Policy, graph_id: str, *, zone: ZoneInfo, apply: bool, why: str,
 ) -> int:
     engine = create_sql_engine(url) if apply else create_readonly_sql_engine(url)
     try:
@@ -72,7 +72,7 @@ async def retire_lesson(
         operation = uuid4()
         done = await memory.wire.lesson_corrections(
             engine, policy, IdentityAccess.for_files(Persons({}, {}), policy),
-            zone=HER_ZONE,
+            zone=zone,
         ).correct(operation, unit=lesson.unit, subject=lesson.id,
                   revision=memory.lesson_revision(lesson))
     finally:

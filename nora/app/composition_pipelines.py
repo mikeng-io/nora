@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import nora.location as location_area
 from nora.agent.egress import LeakGuard
@@ -17,7 +16,6 @@ from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
 from nora.app.dispatch import Dispatcher
 from nora.app.wake_rooms import WakeRoomSlots
-from nora.domain.time_text import HER_ZONE
 from nora.engagement.pipeline import EngagementPipeline
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
@@ -132,15 +130,13 @@ def build_graph_admission(
         engine, persons, policy,
         LeakGuard(doctrine_store.get(applies_to="tag"), cfg.doctrine.canary),
         content_checks=content_checks, access=access, room_slots=WakeRoomSlots(policy, slots),
-        # The days of a claim's support and of an event follow the setting already; what is read
-        # and written here follows the graph's reads, until step 4 of nora-work issue 206.
-        zone=HER_ZONE, counted_by=ZoneInfo(cfg.cognition.timezone),
+        zone=cfg.cognition.zone,
         lesson_checker=build_graph_lesson_check(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
-        event_places=(location_area.wire.saved_place_names(engine, tz_name=HER_ZONE.key)
+        event_places=(location_area.wire.saved_place_names(engine, tz_name=cfg.analytics.tz_name)
                       if cfg.cognition.intention_events else None),
         who_is_there=who_is_there,
     )
@@ -191,7 +187,7 @@ def build_engagement(
         rosters=rosters,
         preview_source=preview_source,
         slots=slots,
-        clock=clock,
+        clock=clock, zone=cfg.cognition.zone,
         tool_call_log_store=tool_call_log_store,
         reasoning_strip_store=reasoning_strip_store,
         tag_trace_store=tag_trace_store,

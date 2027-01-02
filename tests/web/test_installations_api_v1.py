@@ -24,7 +24,8 @@ PATH = "/v1/system/installations"
 async def door(tmp_path: Any, aiohttp_client: Any, example_config: Any) -> Any:
     world = await _seeded(tmp_path)
     cfg = override_config(example_config, {
-        "presence": PresenceConfig(enabled=True, retention_days=30)})
+        "presence": PresenceConfig(enabled=True, retention_days=30),
+        "cognition": CognitionConfig(timezone="Europe/Lisbon")})
     return await aiohttp_client(build_public_door(
         routes=public_routes(bindings=world.bindings, sessions=world.sessions,
                              installation=installation_item(cfg)),
@@ -39,7 +40,7 @@ async def test_everyone_signed_in_reads_the_same_one_item_and_nobody_else_does(d
         told[person] = (await response.json())["payload"]
     assert told["spaceadmin"] == told["carol"]
     assert told["carol"]["items"] == [
-        {"id": "installation", "timezone": "UTC", "map_seconds": 30 * 86_400,
+        {"id": "installation", "timezone": "Europe/Lisbon", "map_seconds": 30 * 86_400,
          "notification_key": None, "uploads": None, "apps": [], "features": []}]
     assert told["carol"]["complete"] is True and told["carol"]["next_cursor"] is None
 

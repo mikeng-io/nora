@@ -20,6 +20,7 @@ from nora.memory import (
     mark_social_act,
 )
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 
 class _Doctrine:
@@ -72,7 +73,7 @@ async def test_a_zero_fire_budget_times_out_before_settlement_starts() -> None:
             cast(Any, None), {"signal": cast(Any, adapter)}, {}, None,
         )),
         agent, cast(Any, None), cast(Any, claims), AsyncMock(spec=ActEnvelope),
-        cast(Any, None), lambda: datetime.now(UTC), cast(Any, None),
+        cast(Any, None), lambda: datetime.now(UTC), cast(Any, None), zone=HONG_KONG,
     )
     now = datetime.now(UTC)
     claim = ProactiveClaim(

@@ -12,22 +12,12 @@ from tests.architecture.source_scan import trees
 ZONE = "Asia/Hong_Kong"
 _NAMES = frozenset({"zone", "timezone", "tz", "tz_name"})
 _ENDINGS = ("_zone", "_tz", "_tz_name")
-#: The constants that hold a zone for what does not take one yet.
+#: The constants that held a zone before each part took one.
 _CONSTANTS = frozenset({"HER_ZONE", "HKT", "_HKT", "LOCAL_TZ"})
 
 #: What each file still has of each kind. It only shrinks, and nothing of memory comes in.
 _STANDING = {
-    "nora/agent/clock.py": {"process zone": 1},
-    "nora/agent/runtime_tools.py": {"process zone": 1},
-    "nora/app/fire.py": {"process zone": 1},
-    "nora/app/proactive_fire.py": {"process zone": 1},
-    "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting itself
-    "nora/config/obs.py": {"named zone": 1, "default": 1},
-    "nora/domain/blocks.py": {"process zone": 1},
-    "nora/domain/framing.py": {"process zone": 1},
-    "nora/domain/time_text.py": {"named zone": 1},  # what composition hands on for now
-    "nora/engagement/live.py": {"process zone": 1},
-    "nora/engagement/pipeline.py": {"process zone": 1},
+    "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting, its one fallback
     "nora/subject/story.py": {"named zone": 1},
 }
 
@@ -111,8 +101,7 @@ def _constants(tree: ast.AST) -> set[str]:
         else [node.attr] if isinstance(node, ast.Attribute) else [])} & _CONSTANTS
 
 
-def test_memory_reads_no_constant_that_holds_a_zone() -> None:
+def test_nobody_reads_a_constant_that_holds_a_zone() -> None:
     assert _constants(ast.parse("from nora.domain import time_text\ntime_text.HER_ZONE"))
     named = {path: names for path, tree in trees(*_CONSTANTS) if (names := _constants(tree))}
-    assert "nora/app/operator_plan.py" in named
-    assert not {path: names for path, names in named.items() if path.startswith("nora/memory/")}
+    assert not named

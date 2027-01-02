@@ -13,7 +13,7 @@ import math
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from functools import cache, cached_property
+from functools import cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
@@ -129,7 +129,7 @@ class Setting:
     def path(self) -> tuple[str, ...]:
         return tuple(self.name.split("."))
 
-    @cached_property
+    @property
     def _found(self) -> tuple[FieldInfo, Any]:
         """The config model's field and its default."""
         model: Any = Config

@@ -4,8 +4,6 @@ import re
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
-#: Step 4 of mikeng-io/nora-work issue 206 replaces it with the setting `[cognition] timezone`.
-HER_ZONE = ZoneInfo("Asia/Hong_Kong")
 FOLDED = re.compile(
     r"\((?:just now|[^)]*\bago)\)"
     r"|\b(?:HKT|mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b",

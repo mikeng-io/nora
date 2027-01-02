@@ -113,6 +113,7 @@ def test_the_check_on_past_trips_prints_counts_and_nothing_else(
 
     asyncio.run(seed())
     monkeypatch.setattr(ride_check, "load", lambda path, **_: SimpleNamespace(
+        analytics=SimpleNamespace(tz_name="Asia/Hong_Kong"),
         store=SimpleNamespace(database_url_env="URL"), credentials={"URL": clean_pg_url}))
     monkeypatch.setattr(ride_check, "plugin_rail_lines", lambda cfg: (_LINE,))
     monkeypatch.setattr(sys, "argv", ["-c", "config.toml", "36500"])

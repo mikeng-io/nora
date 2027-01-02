@@ -93,6 +93,7 @@ async def render_tag_blocks(
         tag_id=f"as-of-{uuid.uuid4().hex[:12]}",
     ))
     display_name = subject.cfg.doctrine.display_name
+    now = now.astimezone(subject.cfg.cognition.zone)
     tagger_name = (ctx.tagger.name if ctx.tagger is not None
                    else message.sender_name or sanitize_unmapped(message.sender_id))
     floor = engagement_floor(

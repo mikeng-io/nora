@@ -3,11 +3,13 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast, get_args
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from nora.memory.domain import pass_declarations
 from nora.memory.domain.pass_declarations import PassName, declaration
+from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.retrieval import RetrievalBounds
 
 NOW = datetime(2026, 11, 2, tzinfo=UTC)
@@ -30,6 +32,16 @@ def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:
         assert choice.bounds(NOW) == RetrievalBounds(
             depth, fanout, rows, NOW - timedelta(days=days), NOW,
         ), name
+
+
+def test_a_window_is_as_long_as_declared_over_a_clock_change() -> None:
+    bounds = declaration("called").bounds(NOW.astimezone(ZoneInfo("Europe/Berlin")))
+    assert bounds.until == NOW and bounds.since == NOW - timedelta(days=180)
+
+
+def test_what_is_counted_back_from_a_reads_clock_is_that_long_over_a_clock_change() -> None:
+    clock = GraphReadTime(NOW.astimezone(ZoneInfo("Europe/Berlin"))).clock
+    assert clock == NOW and clock - timedelta(days=14) == NOW - timedelta(days=14)
 
 
 def test_bounds_are_positive_and_provisional() -> None:

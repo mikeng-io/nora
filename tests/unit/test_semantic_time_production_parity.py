@@ -4,6 +4,7 @@ import ast
 import importlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -55,3 +56,15 @@ def test_no_production_config_or_entry_point_sets_the_eval_clock():
     call, = builders
     # The agent passes its boot config and whether she runs her loops, never a clock.
     assert len(call.args) == 1 and [k.arg for k in call.keywords] == ["boot_config", "loops"]
+
+
+def test_a_replay_counts_the_time_that_passes_over_a_clock_change() -> None:
+    """In Berlin the clock went back an hour at three on 25 October 2026."""
+    berlin = ZoneInfo("Europe/Berlin")
+    clock = moving_semantic_clock(datetime(2026, 10, 25, 1, 30, tzinfo=berlin))
+
+    with clock.held():
+        clock.advance(timedelta(hours=2))
+        assert clock() >= datetime(2026, 10, 25, 1, 30, tzinfo=UTC)
+        assert clock().astimezone(berlin).hour == 2
+        assert clock.advance_to(datetime(2026, 10, 25, 4, 30, tzinfo=berlin)) <= timedelta(hours=2)

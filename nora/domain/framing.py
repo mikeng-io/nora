@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from nora.domain.asked_about import AboutMissing
 from nora.domain.compute import DocumentReadBack
@@ -44,11 +45,11 @@ class Header(Protocol):
 # ---- a stamp -----------------------------------------------------------------
 
 
-def stamp(moment: datetime) -> str:
+def stamp(moment: datetime, zone: ZoneInfo) -> str:
     """A due/set time in the reader's own timezone. Local, not UTC: the rest of
     the prompt states time locally (`ClockLine`), and two clocks in one prompt
     is how she answers with the wrong hour."""
-    return moment.astimezone().strftime("%-d %b %H:%M")
+    return moment.astimezone(zone).strftime("%-d %b %H:%M")
 
 
 def _name(person: PersonRef | None) -> str:
@@ -66,6 +67,7 @@ class ProactiveHeader:
     """
 
     rows: tuple[Reminder, ...]
+    zone: ZoneInfo
 
     @staticmethod
     def _about(row: Reminder) -> str:
@@ -77,7 +79,7 @@ class ProactiveHeader:
     def _decided(self) -> str:
         # stamp() writes the reader's own zone, never UTC.
         return "".join(
-            f"- decided {stamp(row.created_at)}, for {stamp(row.due_at)}"
+            f"- decided {stamp(row.created_at, self.zone)}, for {stamp(row.due_at, self.zone)}"
             f"{self._about(row)}\n"
             for row in self.rows
         )

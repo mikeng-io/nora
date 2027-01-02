@@ -16,7 +16,6 @@ from nora.infra.sql.cognitive_graph_store import (
     SqlCognitiveGraph,
 )
 from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
-from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.adapters.first_hand import repeated
 from nora.memory.adapters.matters import matters_like
@@ -49,14 +48,13 @@ class SqlAdmissionStore:
     def __init__(
         self, rows: SqlAdmissionRows, graph: SqlCognitiveGraph, engine: AsyncEngine,
         *, zone: ZoneInfo, lesson_checker: LessonChecker | None = None,
-        consent: SightingConsent | None = None, support: SqlClaimSupport | None = None,
+        consent: SightingConsent | None = None,
     ) -> None:
         self._rows = rows
         self._engine = engine
         self._zone = zone
         self.writes = SqlGraphWriteEngine(
-            engine, graph, zone=zone, lesson_checker=lesson_checker, consent=consent,
-            support=support)
+            engine, graph, zone=zone, lesson_checker=lesson_checker, consent=consent)
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)

@@ -148,7 +148,7 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
     turn = ProactiveFire(room, agent, wire.pass_assembler(
         scenario.engine, access, lineage, FakeQueryEmbedder(), None, zone=HONG_KONG), claims, acts,
         wire.delivery_arbitration(scenario.engine, policy, access), clock,
-        asks_clearance(room, lineage))
+        asks_clearance(room, lineage), zone=HONG_KONG)
     poller = ProactivePoller(
         claims, slots() if room_slots is None else room_slots,
         ProactiveLanding(scenario.policy, access, {sender.platform}), turn, clock,
@@ -212,7 +212,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     order = ("<members", "<lessons", "<profiles", "<intentions_and_situations",
              "<connected_records", "<presence", "<transcript",
              "Generated room text", "<clock", "<intention_due_now ",
-             DUE.astimezone().isoformat(timespec="minutes"),
+             DUE.astimezone(HONG_KONG).isoformat(timespec="minutes"),
              "scheduled", "Generated claim body")
     offsets = []
     for part in order:

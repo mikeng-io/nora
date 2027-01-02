@@ -18,7 +18,6 @@ from nora.conversation import about_names, about_reader
 from nora.domain.asked_about import AboutNames, AboutReads
 from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
-from nora.domain.time_text import HER_ZONE
 from nora.people import AuthorityService, viewer_scopes
 
 
@@ -57,7 +56,7 @@ def turn_reads(
     viewer_access = functools.partial(
         viewer_scopes, topology=managed.topology, authority=managed.authority)
     graph = memory_area.wire.graph_query_engine(
-        engine, access, lineage, zone=HER_ZONE, viewer_access=viewer_access)
+        engine, access, lineage, zone=cfg.cognition.zone, viewer_access=viewer_access)
 
     def primary_unit() -> str | None:
         address = policy.registry.primary_unit()
@@ -89,7 +88,7 @@ def _places(
         engine, positions=location.positions_store(cfg, engine, metrics, access),
         member_units=access.member_units, bindings=managed.bindings,
         current_circles=access.current_circles, clearances=clearances,
-        location_unit=policy.location_unit, tz_name=HER_ZONE.key,
+        location_unit=policy.location_unit, tz_name=cfg.analytics.tz_name,
     ).reads
 
 

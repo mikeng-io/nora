@@ -35,7 +35,8 @@ def add_parser(
         if args.find:
             return await find(cfg, url, args.find, per_minute=args.per_minute, limit=args.limit)
         policy = load_policy(cfg.policy_file)
-        return await apply(url, policy, args.apply or args.undo, back=args.apply is None)
+        return await apply(url, policy, args.apply or args.undo, zone=cfg.cognition.zone,
+                           back=args.apply is None)
 
     ends = commands.add_parser(
         "end-situations", parents=[parent],
@@ -50,7 +51,7 @@ def add_parser(
 async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: int) -> int:
     if (examples := new_files(plan)) is None:
         return 1
-    now, zone = datetime.now(UTC), ZoneInfo(cfg.cognition.timezone)
+    now, zone = datetime.now(UTC), cfg.cognition.zone
     async with asking(cfg, url) as (engine, model):
         found, held = await memory.wire.find_ends(
             memory.wire.SqlOpenSituations(engine), model, now, zone,
@@ -68,7 +69,9 @@ async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: i
     return 1 if found.failed_calls else 0
 
 
-async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
+async def apply(
+    url: str, policy: Policy, plan: Path, *, zone: ZoneInfo, back: bool,
+) -> int:
     """Write each end of the plan as a revision of its situation, or with `back` one that has no
     end again. A situation that changed since it was looked at is left as it is."""
     counts: Counter[str] = Counter()
@@ -87,7 +90,7 @@ async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
                 counts["changed since, left as it is"] += 1
                 continue
             written.note(unit, was, said[0], back=back)
-            _, outcome = await write_change(engine, policy, unit, *said)
+            _, outcome = await write_change(engine, policy, unit, *said, zone=zone)
             counts[outcome] += 1
     finally:
         await engine.dispose()

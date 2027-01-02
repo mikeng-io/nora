@@ -110,13 +110,13 @@ class SqlGraphWriteEngine:
     def __init__(
         self, engine: AsyncEngine, graph: SqlCognitiveGraph, *,
         zone: ZoneInfo, lesson_checker: LessonChecker | None = None,
-        consent: SightingConsent | None = None, support: SqlClaimSupport | None = None,
+        consent: SightingConsent | None = None,
     ) -> None:
         self._engine = engine
         self._graph = graph
         self._lesson_checker = lesson_checker
         self._consent = consent
-        self._support = support or SqlClaimSupport(engine, graph, zone=zone)
+        self._support = SqlClaimSupport(engine, graph, zone=zone)
         self._matcher = ConditionMatcher()
 
     async def write(self, context: WriteContext, write: GraphWrite) -> WriteResult:

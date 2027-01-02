@@ -294,7 +294,8 @@ async def test_operator_retirement_hides_graph_lesson_and_sets_evidence_floor(
     lesson = await admit(svc, ids)
     assert isinstance(lesson, Stored)
 
-    monkeypatch.setattr(cli, "_config", lambda _args: SimpleNamespace())
+    monkeypatch.setattr(cli, "_config", lambda _args: SimpleNamespace(
+        cognition=SimpleNamespace(zone=HONG_KONG)))
     monkeypatch.setattr(cli, "_database_url", lambda _cfg: clean_pg_url)
     monkeypatch.setattr(cli, "_policy", lambda _cfg: scenario.policy)
     listing = Namespace(unit=UNIT, all=False)
@@ -391,7 +392,8 @@ async def test_show_refuses_a_lesson_outside_policy_a_non_lesson_and_an_id_in_tw
     assert {UNIT, "second-unit"} <= set(policy.units())
     await scenario.claim("shared-lesson", part="lesson")
     await scenario.claim("shared-lesson", unit="second-unit", part="lesson")
-    monkeypatch.setattr(cli, "_config", lambda _args: SimpleNamespace())
+    monkeypatch.setattr(cli, "_config", lambda _args: SimpleNamespace(
+        cognition=SimpleNamespace(zone=HONG_KONG)))
     monkeypatch.setattr(cli, "_database_url", lambda _cfg: clean_pg_url)
     monkeypatch.setattr(cli, "_policy", lambda _cfg: policy)
 

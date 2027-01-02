@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -87,23 +86,6 @@ async def test_reflection_gives_a_plan_its_day_and_a_revision_moves_it(scenario)
     row = (await _claims(scenario))[moved["id"]]
     assert (row["valid_from"], row["valid_to"], row["part_of_day"]) == (
         datetime.fromisoformat(hour), _end(NEXT), None)
-
-
-async def test_a_revision_keeps_the_part_of_day_whatever_zone_counts_the_support(scenario):
-    await scenario.item("observed-source")
-    await scenario.entity("entity-ann", pointer_kind="identity", pointer_ref=A)
-    await scenario.claim(
-        "claim:dinner", part="situation", sort="plan", title="Dinner", valid_from=_start(DAY),
-        valid_to=_end(DAY), part_of_day="evening", asserted_at=NOW)
-    with wake_scope("observed-source", "entity-ann", "claim:dinner"):
-        [told] = (await propose(scenario, [{
-            **claim_payload(part="situation", sort="plan", title="Dinner", content="At Ann's.",
-                            about=[about("entity-ann")]),
-            "op": "revise", "base": "claim:dinner"}],
-            counted_by=ZoneInfo("America/New_York")))["operations"]
-        assert told["status"] == "admitted", told
-    row = (await _claims(scenario))[told["id"]]
-    assert (row["valid_from"], row["part_of_day"]) == (_start(DAY), "evening")
 
 
 async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(world):
@@ -276,7 +258,7 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
         "unit": UNIT, "id": key, "valid_from": _start(DAY).isoformat(),
         "valid_to": _end(DAY).isoformat(), "part_of_day": "evening",
         "had_end": _end(DAY).isoformat()} for key in (dinner, "claim:dated")]}))
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     assert "1 changed since, left as it is\n  1 written" in capsys.readouterr().out
     claims = await _claims(scenario)
     [dated] = [row for row in claims.values() if row["replaces"] == dinner]
@@ -291,10 +273,10 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
     assert {name: dated[name] for name in kept} == {name: before[name] for name in kept}
     [thread] = [t for t in await _threads(world) if t.title == "Dinner"]
     assert thread.event.date == DAY and [n.text for n in thread.next] == ["Book a table"]
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     assert len(await _claims(scenario)) == len(claims), "a plan applied again writes nothing"
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=True) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=True) == 0
     [again] = [r for r in (await _claims(scenario)).values() if r["replaces"] == dated["id"]]
     assert (again["valid_from"], again["valid_to"], again["part_of_day"]) == (
         None, _end(DAY), None)
@@ -304,7 +286,7 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
     note = tmp_path / "days.applied.json"
     note.write_text(note.read_text() + json.dumps(
         {"unit": UNIT, "id": "claim:never-written", "was": dinner}) + "\n")
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     [last] = [r for r in (await _claims(scenario)).values() if r["replaces"] == again["id"]]
     assert (last["valid_from"], last["occurred_at"]) == (_start(DAY), told)
 
@@ -323,7 +305,7 @@ async def test_a_stored_plan_is_given_its_place_and_hour_and_keeps_its_place_whe
         "had_begun": _start(DAY).isoformat(), "had_end": _end(DAY).isoformat()}]}))
 
     async def last(back: bool) -> tuple:
-        assert await apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+        assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=back) == 0
         [row] = [row for row in (await _claims(scenario)).values() if row["state"] == "live"]
         return row["id"], row["valid_from"], row["places"]
 
@@ -347,7 +329,8 @@ async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as
     plan.write_text(json.dumps({"ends": [{"unit": UNIT, "id": key, "why": "its day has passed",
         "valid_to": (told + timedelta(days=1)).isoformat()} for key in (question, going)]}))
     for back in (False, True):
-        assert await end_situations_cli.apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+        assert await end_situations_cli.apply(
+            clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=back) == 0
         open_now = {row["title"] for row in (await _claims(scenario)).values()
                     if row["state"] == "live" and row["valid_to"] is None}
         assert open_now == ({"Which soup", "The move"} if back else set())

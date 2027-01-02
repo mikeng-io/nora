@@ -83,7 +83,7 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
         await _wakes(scenario))
     plan = _plan(tmp_path, was)
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     claims = await _claims(scenario)
     [dated] = [row for row in claims.values() if row["replaces"] == was]
     assert claims[was]["state"] == "superseded" and dated["valid_to"] == OVER
@@ -93,7 +93,7 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
     assert (dated["writer"], dated["occasion"]) == ("operator", "operator")
     assert await _open(scenario) == ([], 0)
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     assert len(await _claims(scenario)) == len(claims), "a plan applied again writes nothing"
 
     now = await scenario.now()
@@ -102,7 +102,7 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
         assert await next_clock_publication(conn, UNIT) is None
     assert await _wakes(scenario) == wakes, "no pass is woken to look into what is long over"
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=True) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=True) == 0
     claims = await _claims(scenario)
     [again] = [row for row in claims.values() if row["replaces"] == dated["id"]]
     assert again["valid_to"] is None
@@ -111,7 +111,7 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
     assert await _open(scenario) == ([again["id"]], 0)
     assert "release went out" not in capsys.readouterr().out
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     [last] = [r for r in (await _claims(scenario)).values() if r["replaces"] == again["id"]]
     assert last["valid_to"] == OVER, "what was taken back can be applied again"
 
@@ -130,7 +130,8 @@ async def test_one_an_open_intention_hangs_on_is_left_alone(
     })
     await write_edge(scenario, "follow-up", "earlier", "rests_on")
     assert await _open(scenario) == ([], 1)
-    assert await apply(clean_pg_url, scenario.policy, _plan(tmp_path, "awaited"), back=False) == 0
+    assert await apply(
+        clean_pg_url, scenario.policy, _plan(tmp_path, "awaited"), zone=HONG_KONG, back=False) == 0
     assert "1 changed since, left as it is" in capsys.readouterr().out
     assert (await _claims(scenario))["awaited"]["state"] == "live"
 
