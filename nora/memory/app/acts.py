@@ -174,12 +174,13 @@ class ActEnvelope:
 
     async def record_handoff_note(
         self, authority: ActAuthority, text: str, *, do_not_share: bool = False,
-        started_by: str | None = None, ordinal: int = 0,
+        started_by: str | None = None, ordinal: int = 0, sources: Lineage | None = None,
     ) -> None:
+        """`sources`: all that the pass was shown, for the note is made from that."""
         await self._store.append_pass(authority, "handoff_note", {
             "text": text, "do_not_share": do_not_share, "started_by": started_by,
             "ordinal": ordinal,
-        }, ordinal=ordinal)
+        }, ordinal=ordinal, sources=sources)
 
     async def record_started(self, authority: ActAuthority, graph_id: str | None) -> None:
         await self._store.append_pass(authority, "started", {"by": graph_id})

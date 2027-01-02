@@ -18,6 +18,8 @@ from nora.agent.guards import ToolCallLog
 from nora.agent.lineage import LineagePolicy
 from nora.app.agent_runner import LiveAgentRunner
 from nora.conversation.adapters.tools.replies import _make_message_send
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
     GRAPH_SEARCH,
@@ -53,6 +55,7 @@ from nora.memory.adapters.tools.intentions import submit_operations
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.act_scope import graph_handles
+from nora.memory.app.pass_sources import note_sources
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
@@ -483,6 +486,26 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
     await claims.settle(wake_1, WakeClosed(), AT + timedelta(minutes=6))
     by_kind = {row["kind"]: row["state"] for row in await claim_rows(scenario)}
     assert by_kind == {"leftovers": "closed", "job_outcome": "released"}
+
+
+async def test_a_note_to_herself_is_from_all_the_pass_was_shown(scenario):
+    """A pass in one room read what was said in another: whoever joins later was in neither."""
+    _, store = wiring(scenario, clock=lambda: AT)
+    here, games = f"signal:{ROOM}", "signal:games"
+    with act_pass(_pass_authority("pass-read-elsewhere"), ActEnvelope(store)):
+        note_sources(Lineage.of({ROW: (message(games),)}))
+        assert await record_pass_handoff_note("Ben brings the board game on Friday")
+        await settle_pass()
+
+    async with scenario.engine.connect() as conn:
+        note = await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.lineage).where(
+            NORA_PASS_OUTPUT.c.unit == UNIT, NORA_PASS_OUTPUT.c.output_kind == "handoff_note"))
+    [deed] = await _all_deeds(scenario)
+    for source, lineage in (("nora_pass_output", note), ("graph_deed", deed["lineage"])):
+        was_in_both = Clearance(frozenset({here}), frozenset({here, games}), unit=True)
+        assert was_in_both.permits(lineage, origin=here, source=source)
+        assert not replace(was_in_both, rooms=frozenset({here})).permits(
+            lineage, origin=here, source=source)
 
 
 async def test_handoff_note_absent_from_sent_search_portal_veto_and_forgotten_trigger(scenario):

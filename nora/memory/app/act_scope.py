@@ -18,7 +18,7 @@ from nora.domain.graph_stimuli import WakeKind
 from nora.domain.identity import room_handle
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.memory.app.acts import ActEnvelope
-from nora.memory.app.pass_sources import gather_a_call, gathering
+from nora.memory.app.pass_sources import before_the_model, gather_a_call, gathering
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import (
     Act,
@@ -250,11 +250,13 @@ async def record_pass_handoff_note(text: str) -> bool:
     if active is None or active.envelope is None:
         return False
     started_by = active.started_by or active.authority.intention
+    shown = before_the_model()
     try:
         await active.envelope.record_handoff_note(
             active.authority, text,
             do_not_share=active.saw_do_not_share, started_by=started_by,
             ordinal=active.ordinals["handoff_note"],
+            sources=None if shown is None else _all_of(shown.records),
         )
         active.ordinals["handoff_note"] += 1
     except Exception as exc:  # noqa: BLE001 - its traceback would carry the note
@@ -547,8 +549,8 @@ async def record_pass_tool(
         raise
 
 
-def _all_of(brought: set[Lineage]) -> Lineage:
-    """One answer holds all that its call brought in."""
+def _all_of(brought: Iterable[Lineage]) -> Lineage:
+    """What is made from several things at once has the sources of each."""
     return Lineage.of({ROW: (entry for lineage in brought for _, entries in lineage.sections
                              for entry in entries)})
 
