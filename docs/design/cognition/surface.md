@@ -137,26 +137,31 @@ item of the wake's pass and changes no claim or intention.
 
 ## Admission
 
-Everything a pass proposes is checked by the [write engine](write-engine.md) before it is stored:
+Admission is the check at saving of [the note card](write-engine.md#the-note-card). It compares facts about rows and never judges what a
+text says. A proposal ends in one of three ways:
 
-- its citations resolve to rows the pass was shown or read, and every chain
-  ends in observed or computed rows;
-- an entity a block presents counts as shown even when nothing is known about
-  it yet, so a first claim can be linked to the person it concerns;
-- kind, edge type, endpoints and lifecycle transition are legal;
-- reasoning and confidence are representable, and nothing inferred is promoted
-  to told;
-- its scope narrows but never widens beyond its evidence;
-- credential and doctrine protections run before storage, and the content
-  checks too when their operating mode enables them ([boundaries](boundaries.md));
-- a lesson also passes the independent doctrine check, the citation floor and
-  the unit's lesson budget; a learned skill passes its own
-  [admission](learning.md#learned-skills) and the unit's skill budget;
-- provenance — pass, model, instruction, trace — is stamped by code.
+| | when |
+|---|---|
+| **saved** | its links are good |
+| **saved, put right** | its links are good and its form was not: code corrects what follows from the rows and says what it changed |
+| **not saved** | a link is not good, or there is nothing that can be read as a note card |
 
-A refusal returns a typed reason so the model can repair the proposal. Valid
-siblings are admitted independently. A store failure whose commit state is
-uncertain is unavailable, never proof that nothing was written.
+**A link is good** when the row is in this unit and the pass was shown or read it, and, for a row that is replaced or ended,
+when it is the latest version and still open. What Nora itself said is no source for a belief, but for one about what it did. An entity a block presents counts as shown even when nothing is known about it
+yet. What a pass may not do at all, such as changing a plan while it speaks, is its [class](#tool-classes) and its
+[surface](#surface-per-pass), and no property of the card.
+
+**Form is put right only where the rows leave one reading**: a belief cited as evidence becomes what was drawn on, a message
+given as what a note is about becomes its source, and *told* without a person's own words behind it becomes *deduced*. Anything
+else is not saved, and the answer says what is missing: a weekday that is not that date's, a time that cannot be read, or a
+plan for a chosen moment without one. An alarm is never dropped as a matter of form.
+
+- **The answer always names what to do**, and also tells of a plan where it could not be said as things are.
+- **A part may ask for more, by facts alone**: a [lesson](learning.md) its number of verdicts or a person's correction, a grade its later
+  evidence, a [learned skill](learning.md#learned-skills) its deeds and its own check. Each stands in that part's page with its reason.
+- Provenance, the pass, model, instruction and trace, is stamped by code.
+- Valid siblings are saved independently. A store failure whose commit state is uncertain is unavailable, never proof that
+  nothing was written.
 
 ## Reasoning and authority
 

@@ -209,8 +209,8 @@ through the graph, and each kind of write has one writer:
   cut off before that call leaves none, and its deed says so.
 - **A handoff note is short-lived and carries its limits.** It is evidence of
   what she decided and of nothing else, so text she read cannot become an
-  instruction by passing through it. It is marked with the strictest limit of
-  what the pass was shown, stays out of search and of every member's view, and
+  instruction by passing through it. It keeps the [sources](write-engine.md#the-note-card) of all
+  that the pass was shown, stays out of search and of every member's view, and
   goes when what started the pass is forgotten: its message, or anything its
   intention rests on. Once answered, what reflection wrote stands in its place.
 - **Nothing is dropped in silence.** A wake owes an **answer** to every deed it

@@ -49,7 +49,6 @@ class Told:
 
 _looked: ContextVar[LookedInto | None] = ContextVar("pass_looked_into", default=None)
 _told: ContextVar[Told | None] = ContextVar("read_told_its_sources", default=None)
-_brought: ContextVar[set[Lineage] | None] = ContextVar("call_brought_in", default=None)
 
 
 @contextmanager
@@ -79,13 +78,6 @@ def one_read() -> Iterator[Told]:
         _told.reset(token)
 
 
-def gather_a_call() -> set[Lineage]:
-    """Gather from now on what one tool call brings in, each thing by all of its limits."""
-    brought: set[Lineage] = set()
-    _brought.set(brought)
-    return brought
-
-
 def note_sources(*made_from: Lineage | None) -> None:
     """Note what the pass is given now, each by its sources. None, or a lineage without a section,
     is not known; one whose section is empty rests on nothing."""
@@ -110,11 +102,8 @@ def note_beside(*made_from: Lineage | None) -> None:
 def _note(made_from: Iterable[Lineage | None], *, looked_up: bool) -> None:
     if (held := _looked.get()) is None:
         return
-    brought = _brought.get()
     for lineage in made_from:
         entries, known = _sources(lineage, held.room), _known(lineage, held.room)
-        if brought is not None:
-            brought.add(known)
         held.entries |= entries if looked_up else _rooms(entries, held.room)
         held.untold = held.untold or lineage is None or not lineage.sections
         held.records.add(known)
@@ -175,6 +164,23 @@ def before_the_model() -> BeforeTheModel | None:
     """What this pass was shown; None where nothing gathers it."""
     held = _looked.get()
     return None if held is None else BeforeTheModel(frozenset(held.records), held.untold)
+
+
+def all_shown() -> Lineage | None:
+    """What anything this pass keeps of its own work is made from: its room and all it was shown so
+    far. What was shown unasked and did not say where it is from was told to that room. None for a
+    pass over a whole unit, whose work names no room and is open to no reader."""
+    held = _looked.get()
+    if held is None or held.room is None:
+        return None
+    shown = frozenset[LineageEntry]().union(*map(_entries, held.records))
+    asked = frozenset[LineageEntry]().union(*map(_entries, held.looked_up))
+    told_here = (shown - {unresolved(held.room)}) | {message(held.room)}
+    return Lineage.of({ROW: told_here | asked}).plain()
+
+
+def _entries(lineage: Lineage) -> frozenset[LineageEntry]:
+    return _sources(lineage, None)
 
 
 def looked_up(asked_in: Collection[str] = ()) -> Lineage | None:

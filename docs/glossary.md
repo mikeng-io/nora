@@ -158,7 +158,7 @@
 | due delivery |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | durable record | the private run artifact holding only measurement facts no span carries |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | edit target | the reference by which an edit names the message it edits |  | [design/conversation/README.md](design/conversation/README.md) |
-| egress | anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
+| egress | anything leaving Nora, every delivery passing the common guards: doctrine leak protection always, and content checks when the repository's mode enables them |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | emission policy | the deterministic intake rule that assigns every observed source event a closed disposition (ignore, record-only, ride-along, ordinary or urgent) before any stimulus is written |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | enforced at assembly, not at egress | disclosure is decided when context is built, because by the time text exists it is already authorised and an egress guard cannot catch a roster leak |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | engagement loop | Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
@@ -275,6 +275,7 @@
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
+| note card | the one form of everything Nora writes: code fills in who may know it and when it is from, both read from its links; Nora links what it is from and writes what, how sure and why |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | noticing | telling, of all that landed, what deserves thought: what touches a want, contradicts a prediction, answers something open or keeps coming back with no note |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
@@ -445,7 +446,7 @@
 | telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, hand-over and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | telegram receiver | the process that records what Telegram posts and starts Nora for it, where nothing runs between messages |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | telling | one matter shown row by row in the order it came about, from the words somebody said to what Nora will do next |  | [design/web/graph.md](design/web/graph.md) |
-| tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
+| tension | a learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
 | thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |

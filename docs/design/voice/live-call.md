@@ -205,7 +205,7 @@ heard as they are made, so protection moves to the two places where it can stand
 
 - **Before**: what the room may not show is never put into the live pass's context or its
   looks ([enforced at assembly](../cognition/boundaries.md)). No credential is ever there.
-- **During**: the words of her speech are read by credential and doctrine leak protection as
+- **During**: the words of her speech are read by doctrine leak protection as
   they arrive, and a hit stops the sound. So does speech whose words are late beyond a short
   bound, cannot be read or cannot be checked: sound that nobody can read is not played on.
 

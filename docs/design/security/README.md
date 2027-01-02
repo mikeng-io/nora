@@ -82,7 +82,7 @@ The operator rules all five in scope, none out.
 
 | control | owner |
 |---|---|
-| unit as the read boundary, origin scope, exposure, location consent, credential and doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
+| unit as the read boundary, origin scope, exposure, location consent, doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
 | the three-state tool result | [agent](../agent/tools.md) |
 | deny by default, also when nothing is allowed yet: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |

@@ -218,8 +218,8 @@ the one before it:
 
 Reflection reads what it wrote before, so what is lost in one pass is lost to all that follow. Before a
 claim is stored, code looks for one it may belong to: a fact or a trait of the same subject and
-attribute, whatever its value, or a [matter like it](#one-matter-one-situation). It hands that one
-to the writer, who says whether the new thing belongs to it or what sets it apart. Likeness only asks.
+attribute, whatever its value, or a [matter like it](#one-matter-one-situation). It shows that one
+to the writer, who says whether the new thing belongs to it. It never holds the new one back.
 
 - **What belongs to it and says the same** adds its evidence and changes nothing else.
 - **What belongs to it and says more, or otherwise, is a revision.** The writer gives the belief whole
@@ -239,8 +239,8 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - **What comes from where the held claim may not show is never put into it**, a direct room above all.
   It is a claim of its own, made from its own evidence alone, and says nothing of the held one.
 - **What does not fit goes back to the writer once**, with their own words. If it does not return, it is
-  stored as they wrote it, and the part that did not fit stays empty. A claim refused for its scope, its
-  authority or doctrine stays refused.
+  stored as they wrote it, and the part that did not fit stays empty. A claim refused for its links or its
+  authority stays refused.
 - **Nora is no witness for herself.** A claim cites no claim, and her own message is evidence only of
   what she said or did. A second pass over the same evidence changes nothing.
 

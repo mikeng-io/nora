@@ -118,10 +118,14 @@ async def _in_private(scenario) -> None:
         for table in REGISTRY.metadata.sorted_tables:
             if {"unit", "origin_room", "lineage"} <= set(table.c.keys()):
                 said = table.c.origin_room == f"signal:{DM}"
+                lineage = sa.func.replace(
+                    table.c.lineage.cast(sa.Text), f"signal:{DM}", f"portal:{OTHER}",
+                ).cast(table.c.lineage.type)
+                # No trigger runs here, so what one of them derives is derived by hand.
+                derived = {"lineage_room": sa.func.nora_graph_lineage_room(lineage)} if (
+                    "lineage_room" in table.c) else {}
                 await conn.execute(sa.update(table).where(said).values(
-                    origin_room=f"portal:{OTHER}", lineage=sa.func.replace(
-                        table.c.lineage.cast(sa.Text), f"signal:{DM}", f"portal:{OTHER}",
-                    ).cast(table.c.lineage.type)))
+                    origin_room=f"portal:{OTHER}", lineage=lineage, **derived))
 
 
 async def _learned(scenario, checker, citations, **changes) -> Any:

@@ -71,8 +71,7 @@ Rooms are kept apart when a document is written and whenever it is read.
   way: a revision they may not read makes the document one they may not read. A check that cannot
   be made is unavailable.
 - Evidence with a tighter limit than the document's audience is left out of the text, its
-  revisions, its summary and its reasons for a change. Wording Nora was shown as internal
-  is refused there by code when it is repeated as written.
+  revisions, its summary and its reasons for a change.
 - What code cannot see is a source that was reworded and not named. Not doing that is doctrine, not a
   code guarantee.
 
