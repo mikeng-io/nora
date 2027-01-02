@@ -77,6 +77,17 @@ baseline; how many tries; the limits; and the questions it opened. Refuted is a 
 - Numbers from a model's judgement are held against the same thing judged twice.
 - What was not measured is named as not measured.
 
+### After two failures
+
+**Two tries towards one goal that failed, or missed the limit written before them, stop the work on that goal.** Another idea, story,
+model or issue for the same goal does not start a new count. Before a third try two from outside look
+at the whole, one of them to speak against it, and Mike is told what failed and rules whether and how it
+goes on. What may be done meanwhile is to read how the running Nora does.
+
+A new idea is first tried a few times, about eight at most: enough to drop it, never enough to call it
+safe. What looks good is built as small as it can be and lived through in one story from beginning to
+end. Many tries come once, before it goes live.
+
 ## Findings
 
 An answer becomes a **finding**, one page here, when all three hold. Otherwise it stays in its issue.
