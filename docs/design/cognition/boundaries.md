@@ -3,8 +3,8 @@ class: design
 subject: "the authority of authored text, scope and egress"
 owns:
   - doctrine: "the authored law, seed and practice kept outside the graph and changed only by the operator, which learned content never loosens"
-  - tension: "a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora"
-  - egress: "anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them"
+  - tension: "a learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora"
+  - egress: "anything leaving Nora, every delivery passing the common guards: doctrine leak protection always, and content checks when the repository's mode enables them"
   - canary: "a string planted in the doctrine whose appearance in a reply blocks it, a tripwire and not a watermark"
   - resolve within scope: "a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered"
   - "enforced at assembly, not at egress": "disclosure is decided when context is built, because by the time text exists it is already authorised and an egress guard cannot catch a roster leak"
@@ -29,9 +29,12 @@ authored text, the scope of every row, and what may leave Nora.
 
 - Learned content renders below authored doctrine and never loosens law. A
   learned skill grants no tool, permit or egress ([skills](../agent/skills.md)).
-- A lesson or learned skill that narrows or contradicts law is refused by an
-  independent checker reading the applicable law; the conflict is recorded as
-  a tension with operator exposure. An unreachable verdict refuses the write.
+- **A lesson that contradicts law has no effect, and no code looks for one.** Law stands above
+  every lesson in what a pass reads and says so; a lesson is a [note card](write-engine.md#the-note-card) like any other, and is revised when it
+  proves wrong.
+- A learned skill is carried out with tools, so an independent checker reading the applicable law
+  refuses one that loosens it; the conflict is recorded as a tension with operator exposure.
+  An unreachable verdict refuses the write.
 - Surfaces without a unit have no lessons, learned skills or unit profile; they
   keep an authored minimum of seed and practice.
 
@@ -65,9 +68,10 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   [relay](../identity/rooms.md#addressing-and-relay) and a matter changed on request, below.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach a place where [location is on](../principles.md#what-may-cross-and-only-when-somebody-asks) for everybody they rest on, a private chat
-  included. Shown elsewhere they read as rows that do not exist; a pass that shows nobody reads them. Nora reads
-  internal rows without sharing them, but for the account of a
-  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread).
+  included. Shown elsewhere they read as rows that do not exist; a pass that shows nobody reads them. Internal
+  rows are Nora's own working notes: no page shows them, but for the account of a
+  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread). Nora may speak from one
+  where everybody may know [what it was made from](write-engine.md#the-note-card).
   Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **A revised row is judged at its current revision.** For a read that seeks the
@@ -117,7 +121,13 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   is guarded before by what the pass is given and during by stopping it. The other admitted routes — deterministic notifications and
   public publication, with its own ledger — are the ones in [acts](acts.md),
   through the same common guards. Every act passes the act envelope.
-- Credential and doctrine leak protection always run.
+- Doctrine leak protection always runs: it guards what Nora is instructed with, which is from no room.
+- **A secret somebody told has no guard of its own.** Who may know it is who may know any other thing said there; what an
+  instance hands to its model provider is its operator's to decide. Nora's own [credentials](../system/connections.md#credentials)
+  are never before a model.
+- **What leaves is never compared with what Nora read.** The same words may come from a place everybody
+  here knows, and other words may hide one they do not; only sources tell. Words carried out of a private chat on
+  request are the exception: a [matter changed on request](#scope) and a [draft](../web/cards.md).
 - Content checks — identifier and coordinate filters, place and person-name
   screens — follow
   the repository's content-check operating mode, off by default
