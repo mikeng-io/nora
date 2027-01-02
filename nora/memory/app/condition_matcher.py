@@ -10,6 +10,7 @@ from nora.memory.domain.conditions import (
     ConditionValue,
     Ending,
     IdentityEvent,
+    OwnDelivery,
     Truth,
     decode_condition,
     decode_condition_trigger,
@@ -50,6 +51,12 @@ class IntentionBatch(Protocol):
         self, intention: Mapping[str, object], condition: IdentityEvent, witness_id: str,
     ) -> Witness | None: ...
 
+    async def named_record(
+        self, intention: Mapping[str, object], witness_id: str, *, own: bool,
+    ) -> Witness | None:
+        """What was really said after the intention opened: with `own` only what Nora said, in the
+        intention's room when it names one; else what anybody said."""
+
     async def end(
         self, intention: Mapping[str, object], ending: Ending, witness: Witness,
     ) -> bool:
@@ -83,8 +90,16 @@ class ConditionMatcher:
             return Refusal("stale_base", "base")
         if intention["state"] != "open":
             return Refusal("not_open", "base")
-        if "untyped" in (intention.get("done_when_form"), intention.get("holds_while_form")):
+        if intention.get("holds_while_form") == "untyped":
             return Refusal("untyped_condition", "base")
+        loose = intention.get("done_when_form") == "untyped"
+        if loose or self._said_in_passing(intention):
+            # Code cannot tell by itself, so a pass names the record: reading it is Nora's part,
+            # that it was said is observed.
+            witness = await batch.named_record(intention, witness_id, own=not loose)
+            if witness is None or not await batch.end(intention, "achieved", witness):
+                return Refusal("closing_evidence_not_met", "closing_evidence")
+            return None
         if intention.get("done_when_form") == "identity_event":
             answer = decode_condition("identity_event", intention.get("done_when"))
             if isinstance(answer, IdentityEvent) and answer.text is None:
@@ -98,6 +113,15 @@ class ConditionMatcher:
                 or not await batch.end(intention, ending, witness)):
             return Refusal("closing_evidence_not_met", "closing_evidence")
         return None
+
+    @staticmethod
+    def _said_in_passing(intention: Mapping[str, object]) -> bool:
+        """Done when sent, and never sent by itself: the turn that says it is no delivery of it."""
+        return intention["delivery_mode"] == "when_it_comes_up" and isinstance(
+            decode_condition(
+                "act_event" if intention.get("done_when_form") == "act_event" else None,
+                intention.get("done_when"),
+            ), OwnDelivery)
 
     async def _ending(
         self, batch: IntentionBatch, intention: Mapping[str, object], *, achievable: bool = True,

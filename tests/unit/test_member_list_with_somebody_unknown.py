@@ -721,8 +721,8 @@ async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(un
         return SimpleNamespace(id=room, unit=UNIT.id, is_dm=False, location=True)
 
     admission = object.__new__(AdmissionIdentity)
-    admission._lineage, admission._access, admission.stored_room = (
-        unknown.lineage, unknown.access, stored)
+    admission._lineage, admission._access, admission.stored_room, admission._who_is_there = (
+        unknown.lineage, unknown.access, stored, None)
 
     async def circles():
         return {"circle": {await unknown.id("anna"), await unknown.id("ben")}}
@@ -739,3 +739,32 @@ async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(un
             {ROW: [message("signal:games")]}))
         assert await admission.delivery_permits(
             row, SimpleNamespace(id=f"signal:{room}", is_dm=False)) is passes
+
+
+@pytest.mark.parametrize(("rests_on", "live", "passes"), [
+    ("play", {"unnamed": 1}, False),
+    ("play", {}, True),
+    ("play", {"unnamed": 1, "available": False}, True),
+    (None, {"unnamed": 1}, True),
+], ids=["somebody-unknown", "everybody-known", "nobody-can-say", "only-words-said-there"])
+async def test_a_plan_is_made_by_who_can_read_its_room_now(unknown, rests_on, live, passes):
+    """No stored list has the unknown account of Games, and the turn that says the plan sees it."""
+    async def stored(room, _unit):
+        return SimpleNamespace(id=room, unit=UNIT.id, is_dm=False, location=True)
+
+    there = LiveRoom(frozenset({await unknown.id("anna"), await unknown.id("ben")}), **live)
+
+    async def who_is_there(platform, chat):
+        assert (platform, chat) == GAMES
+        return there
+
+    admission = object.__new__(AdmissionIdentity)
+    admission._lineage, admission._access, admission.stored_room, admission._who_is_there = (
+        unknown.lineage, unknown.access, stored, who_is_there)
+    here = "signal:games"
+    entries = [message(here)]
+    if rests_on is not None:
+        entries.append(LineageEntry(rests_on, await unknown.id("anna")))
+    row = SimpleNamespace(id="generated-plan", kind="intention", unit=UNIT.id, origin_room=here,
+                          lineage=Lineage.of({ROW: entries}))
+    assert await admission.delivery_permits(row, SimpleNamespace(id=here, is_dm=False)) is passes

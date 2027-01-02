@@ -38,7 +38,7 @@ from nora.app.composition_pipelines import (
 )
 from nora.app.composition_platforms import presence_preflight
 from nora.app.composition_proactive import build_proactive
-from nora.app.composition_recognition import before_sending
+from nora.app.composition_recognition import before_sending, people_there
 from nora.app.composition_runtime import build_slots
 from nora.app.composition_social import expiry, poller, summons
 from nora.app.composition_steps import (
@@ -167,6 +167,7 @@ def _compose_graph_context(
         memory_area.wire, platforms.dreamer_instructions, cfg, core.engine, core.access,
         core.persons_view, core.allowlist, content.doctrine_store, content_checks, metrics,
         slots, platforms.model_client_for, skills=platforms.skills,
+        who_is_there=people_there(core.access, platforms.rosters, platforms.registry),
     )
     engagement_graph = engagement_graph_cls(
         core.access, memory_area.wire.message_graph_ids(

@@ -124,6 +124,7 @@ def build_graph_admission(
     access: Any,
     persons: Any, policy: Any, doctrine_store: Any, content_checks: bool,
     metrics: Any, slots: Any, model_client_for: Any, *, skills: SkillCatalogueSource,
+    who_is_there: Any,
 ) -> Any:
     return memory_wire.admission(
         engine, persons, policy,
@@ -137,6 +138,7 @@ def build_graph_admission(
         metrics=metrics, consent=face_references(cfg, engine, access),
         event_places=(location_area.wire.saved_place_names(engine)
                       if cfg.cognition.intention_events else None),
+        who_is_there=who_is_there,
     )
 
 

@@ -36,6 +36,7 @@ from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_items import ITEM_FAMILIES, ItemKey, item_keys
+from nora.memory.adapters.query_engine_ranges import never_sent
 from nora.memory.app.condition_matcher import (
     ConditionMatcher,
     DeliveryAudiences,
@@ -331,17 +332,45 @@ class SqlIntentionBatch:
             sources=sources, identities=identities,
         ))))
 
+    async def named_record(
+        self, intention: Mapping[str, Any], witness_id: str, *, own: bool,
+    ) -> Witness | None:
+        unit, room, opened = intention["unit"], intention["origin_room"], _opened(intention)
+        m = MESSAGES.c
+        said = sa.select(MESSAGES).where(
+            m.unit == unit, m.graph_id == witness_id, m.asserted_at > opened,
+            visible_message_parent(), sa.not_(never_sent(m)),
+            ~sa.exists().where(MESSAGE_DELETE.c.message_id == m.id),
+        )
+        later = NORA_ACT_OUTCOME.alias("later_outcome").c
+        sent = sa.select(NORA_ACT_OUTCOME, _ACT.destination, _ACT.act_kind).join(
+            NORA_ACT, sa.and_(_ACT.id == _OUTCOME.act_id, _ACT.unit == _OUTCOME.unit),
+        ).where(
+            _OUTCOME.unit == unit, _OUTCOME.graph_id == witness_id, ~sa.exists().where(
+                later.unit == unit, later.act_id == _ACT.id, later.id > _OUTCOME.id),
+            _OUTCOME.verdict == "done", _OUTCOME.state == "live", _ACT.state == "live",
+            _ACT.act_kind == "delivery", _ACT.asserted_at > opened,
+            graph_visible(NORA_ACT), graph_visible(NORA_ACT_OUTCOME),
+        )
+        if own:
+            said = said.where(m.is_nora == 1)
+            if room is not None:
+                said = said.where(m.origin_room == room)
+                sent = sent.where(_ACT.destination == room)
+        message = (await self._conn.execute(
+            said.with_for_update(read=True))).mappings().one_or_none()
+        if message is not None:
+            return _witness(message, message["asserted_at"])
+        outcome = (await self._conn.execute(sent)).mappings().one_or_none()
+        if outcome is None:
+            return None
+        return _witness(outcome, outcome["asserted_at"], source=NORA_ACT_OUTCOME.name)
+
     async def named_answer(
         self, intention: Mapping[str, Any], condition: IdentityEvent, witness_id: str,
     ) -> Witness | None:
         unit = intention["unit"]
-        i = INTENTION.c
-        lineage = intention_lineages(unit, sa.select(
-            i.id.label("head"), i.replaces, i.asserted_at,
-        ).where(i.unit == unit, i.id == intention["id"]))
-        opened = sa.select(lineage.c.asserted_at).where(
-            lineage.c.replaces.is_(None),
-        ).scalar_subquery()
+        opened = _opened(intention)
         m, d, r = MESSAGES.c, MESSAGE_DELETE.c, MESSAGE_REACTION.c
         parent = (
             m.unit == unit, m.platform == condition.platform, m.conversation_id == condition.room,
@@ -458,6 +487,15 @@ class SqlIntentionBatch:
             "condition_matcher", intention["origin_room"], intention["owed_to"],
             occurrence=witness.graph_id,
         ))
+
+
+def _opened(intention: Mapping[str, Any]) -> sa.ScalarSelect[datetime]:
+    """When the first version of the intention was opened."""
+    i, unit = INTENTION.c, intention["unit"]
+    lineage = intention_lineages(unit, sa.select(
+        i.id.label("head"), i.replaces, i.asserted_at,
+    ).where(i.unit == unit, i.id == intention["id"]))
+    return sa.select(lineage.c.asserted_at).where(lineage.c.replaces.is_(None)).scalar_subquery()
 
 
 def _covers(scope: Any, value: Any) -> sa.ColumnElement[bool]:
