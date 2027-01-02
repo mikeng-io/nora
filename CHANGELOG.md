@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.0.149](https://github.com/mikeng-io/nora/compare/v8.0.148...v8.0.149) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** give the reflection's search her zone ([df521d2](https://github.com/mikeng-io/nora/commit/df521d2d633b079ffcd8a51d9cdc756dcf0af01d))
+
+## [8.0.148](https://github.com/mikeng-io/nora/compare/v8.0.147...v8.0.148) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** keep what is written on the zone of the graph's reads ([1d66a29](https://github.com/mikeng-io/nora/commit/1d66a291707ec698989b7edd7d88ab1b23cbfac1))
+
+## [8.0.147](https://github.com/mikeng-io/nora/compare/v8.0.146...v8.0.147) (2027-01-02)
+
+
+### Bug Fixes
+
+* **portal:** count down in her own zone ([26621a7](https://github.com/mikeng-io/nora/commit/26621a718e8e57fd7e591b1fea80b4a31115061a))
+
 ## [8.0.146](https://github.com/mikeng-io/nora/compare/v8.0.145...v8.0.146) (2027-01-02)
 
 
