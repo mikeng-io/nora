@@ -39,6 +39,10 @@ _PORTAL_SECRETS = (
     "ORY_KRATOS_SECRET_COOKIE", "ORY_KRATOS_SECRET_PAGINATION", "ORY_KRATOS_SECRET_CIPHER",
     "ORY_HYDRA_DB_PASSWORD", "ORY_HYDRA_SECRET_SYSTEM", "ORY_HYDRA_SECRET_COOKIE",
     "ORY_HYDRA_PAIRWISE_SALT", "NORA_ACCESS_READER_DB_PASSWORD", "NORA_OTP_SECRET")
+#: The states of a connection (nora/domain/connections.py) that are a fault. A pause is a choice.
+FAULTS = ("not_working", "needs_you")
+#: A model that is paused or without a key answers nobody, whoever chose it.
+MUTE = {"not_set_up": "has no key", "paused": "is paused"}
 _MODEL_FILES = ("Qwen3-VL-Embedding-2B.Q4_K_M.gguf", "Qwen3-VL-Embedding-2B.mmproj-f16.gguf")
 
 
@@ -197,8 +201,9 @@ def _parts(compose: Compose, instance: Instance, env: EnvFile, report: Report) -
         if one.get("kind") == "chat" and one.get("id") in profiles_of(env) and (
                 one.get("id") != "signal" and state == "not_set_up"):
             report.warn(f"{name} has no account yet, and hears nothing until it has")
-        elif one.get("kind") in ("chat", "models") and one.get("used") and (
-                state in ("down", "needs_you")):
+        elif one.get("kind") == "models" and one.get("used") and state in MUTE:
+            report.warn(f"{name}, whose model she uses, {MUTE[state]}")
+        elif one.get("kind") in ("chat", "models") and one.get("used") and state in FAULTS:
             why = f" ({one['reason']})" if one.get("reason") else ""
             report.warn(f"{name} does not work: {str(state).replace('_', ' ')}{why}")
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import yaml
@@ -21,8 +22,9 @@ from nora.app import cli, set_up_cli
 from nora.config import load
 from nora.config.settings import SETTINGS
 from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, ContractName, ServiceRegistration
+from nora.domain.connections import Standing
 from nora.domain.resource_registry import unit_address
-from nora.host_cli import credentials, lifecycle, main, settings
+from nora.host_cli import credentials, doctor, lifecycle, main, settings
 from nora.host_cli.docker import Compose, Ended, Host
 from nora.host_cli.files import EnvFile, Instance, compose_template
 from nora.host_cli.init import Present, Wishes, choose
@@ -495,7 +497,9 @@ def test_doctor_finds_nothing_wrong_with_what_init_made(tmp_path, capsys):
     (("", ()), "she has no model, so she answers nobody"),
     (("m", [("Telegram", "chat", "not_set_up", False)]), "Telegram has no account yet"),
     (("m", [("Telegram", "chat", "needs_you", True)]), "Telegram does not work: needs you"),
-    (("m", [("OpenAI", "models", "down", True)]), "OpenAI does not work: down"),
+    (("m", [("OpenAI", "models", "not_working", True)]), "OpenAI does not work: not working"),
+    (("m", [("OpenAI", "models", "not_set_up", True)]), "whose model she uses, has no key"),
+    (("m", [("OpenAI", "models", "paused", True)]), "whose model she uses, is paused"),
 ])
 def test_doctor_tells_what_her_healths_200_leaves_out(tmp_path, capsys, parts, says):
     instance = made(tmp_path / "nora", "--platforms", "telegram", "--portal")
@@ -505,11 +509,16 @@ def test_doctor_tells_what_her_healths_200_leaves_out(tmp_path, capsys, parts, s
     assert code == 1 and says in said
 
 
+def test_doctor_knows_the_states_by_the_names_that_she_gives_them():
+    assert {*doctor.FAULTS, *doctor.MUTE} <= set(get_args(Standing))
+
+
 def test_doctor_is_silent_on_what_is_not_chosen_and_on_what_is_well(tmp_path, capsys):
     instance = made(tmp_path / "nora", "--platforms", "telegram", "--portal")
     host = FakeHost(running={"db", "nora", "telegram-bridge", "bridge-projection",
                              *PORTAL_SERVICES}, parts=("m", [
         ("Telegram", "chat", "connected", True), ("Discord", "chat", "not_set_up", False),
+        ("Signal", "chat", "paused", True),
         ("OpenAI", "models", "unknown", True), ("Google Maps", "maps", "needs_you", True)]))
     assert examined(instance, capsys, host)[0] == 0
 
