@@ -57,7 +57,7 @@ _IDENTIFIER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # Repeat the argument pattern here to avoid a circular import. Check replies because tools can
 # supply coordinates. Even an out-of-range pair can leak.
 _DEC = r"-?[0-9]{1,3}\.[0-9]+"
-_LABEL = r"(?:lat(?:itude)?|lng|lon(?:gitude)?)"
+_LABEL = r"(?:lat(?:itude)?|lng|lon(?:gitude)?|[緯纬經经]度)"
 # A compass letter or a degree sign after a decimal: `22.41N`, `114.12°E`.
 _SUFFIX = r"°?(?:(?-i:[NSEW])(?![A-Za-z]))?"
 # Require three integer or fractional digits on one side to spare times, scores and versions.
@@ -91,47 +91,92 @@ _COORD_BEARING_SINGLE = re.compile(
     r"(?<![0-9])(?<![0-9]\.)-?[0-9]{1,3}\.[0-9]{3,}\s?°\s?[NSEW](?![0-9A-Za-z])"
 )
 
-# One element north or south and one east or west, each with its letter or word before or after the
-# number, near it or apart. With one decimal, `2.5 N, 3.5 E` may be a force or a step on a map.
-_FINE = r"-?[0-9]{1,3}\.[0-9]{2,}"
-_DEGREES = r"[*_~`]*\s?(?:°|degrees?|deg\.?)?\s?[*_~`]*"
+# One element of a position with its compass letter or word, before or after: the number has two
+# decimals or more, or degrees and minutes. Every run is bounded, so the time stays linear.
+_NEAR = r"[\s*_~`]{0,6}"
+_WAY = r"(?:[NSEW]|(?i:north|south|east|west))"
+_MINUTES = (r"[0-9]{1,3}\s?[°º˚]\s?[0-9]{1,2}(?:\.[0-9]{1,6})?\s?['\u2019\u2032]"
+            r"(?:\s?[0-9]{1,2}(?:\.[0-9]{1,6})?\s?(?:[\"\u201d\u2033]|['\u2019\u2032]{2}))?")
+_DEGREE = r"(?:[°º˚]|(?i:degrees?|deg\b\.?))"
 
 
-def _toward(letters: str, words: str) -> str:
-    way = rf"(?:[{letters}]|(?i:{words}))"
-    return (rf"(?:(?<![0-9])(?<![0-9]\.){_FINE}{_DEGREES}{way}(?![0-9A-Za-z])"
-            rf"|(?<![0-9A-Za-z]){way}[*_~`]*\s?[*_~`]*{_FINE}(?![0-9])(?!\.[0-9])°?)")
+def _value(n: int) -> str:
+    return (rf"(?<![0-9])(?<![0-9]\.)(?:(?P<minutes{n}>{_MINUTES})"
+            rf"|-?[0-9]{{1,3}}\.(?P<fine{n}>[0-9]{{2,}}))(?:{_NEAR}(?P<degree{n}>{_DEGREE}))?")
 
 
-_NORTH, _EAST = _toward("NS", "north|south"), _toward("EW", "east|west")
-_APART = r"(?:[\s,;/|()*_~`]|and\b)+"
-_COORD_TOWARD = re.compile(rf"{_NORTH}{_APART}{_EAST}|{_EAST}{_APART}{_NORTH}")
-# Degrees and minutes, and mostly seconds: `22°23'13.6"N`. Nothing else is written so.
-_COORD_MINUTES = re.compile(
-    r"(?<![0-9])[0-9]{1,3}\s?°\s?[0-9]{1,2}(?:\.[0-9]+)?\s?['\u2019\u2032]"
-    r"(?:\s?[0-9]{1,2}(?:\.[0-9]+)?\s?(?:[\"\u201d\u2033]|['\u2019\u2032]{2}))?"
-    r"\s?[NSEW](?![0-9A-Za-z])")
+_ELEMENT = re.compile(
+    rf"(?<![A-Za-z])(?P<way0>{_WAY})(?![A-Za-z]):?{_NEAR}{_value(0)}"
+    rf"|{_value(1)}(?:{_NEAR}(?P<way1>{_WAY})(?![A-Za-z]))?")
+_BETWEEN = re.compile(
+    rf"(?:[\s,;:/|()*_~`.\u00b7\u2013\u2014-]|and\b|by\b|(?P<label>{_LABEL}))*", re.IGNORECASE)
+
+
+class _Bearings:
+    """Two such elements side by side, one north or south and one east or west; or one with
+    minutes and a letter. It answers like a compiled pattern."""
+
+    @staticmethod
+    def _spans(text: str) -> Iterator[tuple[int, int]]:
+        found = [(m, (m["way0"] or m["way1"] or "")[:1].upper(), m["minutes0"] or m["minutes1"])
+                 for m in _ELEMENT.finditer(text)]
+        at = 0
+        while at < len(found):
+            (one, way, minutes), after = found[at], found[at + 1:at + 2]
+            at += 1
+            for two, other, more in after:
+                gap = text[one.end():two.start()]
+                between = _BETWEEN.fullmatch(gap) if len(gap) <= 24 else None
+                in_minutes = minutes and more and (way or other)
+                crossing = way and other and (way in "NS") != (other in "NS")
+                if between and (in_minutes or (crossing and (
+                        between["label"] or _is_exact(one) or _is_exact(two)))):
+                    yield one.start(), two.end()
+                    at += 1
+                    break
+            else:
+                if minutes and way:
+                    yield one.span()
+
+    def search(self, text: str) -> tuple[int, int] | None:
+        return next(self._spans(text), None)
+
+    def sub(self, to: str, text: str) -> str:
+        parts, last = [], 0
+        for start, end in self._spans(text):
+            parts += [text[last:start], to]
+            last = end
+        return "".join((*parts, text[last:]))
+
+
+def _is_exact(element: re.Match[str]) -> bool:
+    """Whether a value with a letter apart is a position: `North 12.50, East 13.00` are scores."""
+    fine = element["fine0"] or element["fine1"] or ""
+    return bool(len(fine) >= 3 or element["minutes0"] or element["minutes1"]
+                or element["degree0"] or element["degree1"])
+
 
 # A labelled decimal on its own: `lat: 22.410`, `LNG = 114.124`.
 _COORD_LABELLED = re.compile(
-    rf"(?<![0-9A-Za-z])(?<![0-9A-Za-z]_){_LABEL}[\s:=/|()\[\]*_~`]*{_DEC}", re.IGNORECASE,
+    rf"(?<![0-9A-Za-z])(?<![0-9A-Za-z]_){_LABEL}[\s:=/|()\[\]*_~`\"'.\u2013\u2014]*{_DEC}",
+    re.IGNORECASE,
 )
 # `long` is not in `_LABEL` (it would take `long: 5.5`, a length, as a coordinate).
-# It is a label only with `:` or `=`, and only a value of three decimals is one.
-_COORD_LONG = re.compile(r"(?<![0-9A-Za-z_])long\s*[:=]\s*-?[0-9]{1,3}\.[0-9]{3,}", re.IGNORECASE)
+# It is a label only with `:`, `=` or `.`, and only a value of three decimals is one.
+_COORD_LONG = re.compile(r"(?<![0-9A-Za-z_])long\s*[:=.]\s*-?[0-9]{1,3}\.[0-9]{3,}", re.IGNORECASE)
 # The Cantonese form: 北緯 (north latitude), 南緯, 東經 (east longitude), 西經. The
 # words name a coordinate, so a decimal after one is not ordinary chat.
-_COORD_HEMISPHERE = re.compile(rf"(?:北緯|南緯|東經|西經)\s*{_DEC}")
+_COORD_HEMISPHERE = re.compile(rf"(?:[北南][緯纬]|[東东西][經经])\s*{_DEC}")
 
 # Tool results may carry coordinates internally. Replies also have to check for coordinate pairs.
 _COORD_PATTERNS = (
-    _COORD_TOWARD, _COORD_MINUTES,
+    _Bearings(),
     _COORD_PAIR, _COORD_PAIR_TWO, _COORD_BEARING_PAIR, _COORD_BEARING_SINGLE,
     _COORD_LABELLED, _COORD_LONG, _COORD_HEMISPHERE,
 )
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
 #: One of these is in all that a coordinate pattern takes, so a text without them needs none.
-_DECIMAL = re.compile(r"[0-9]\.[0-9]|[0-9]\s?°")
+_DECIMAL = re.compile(r"[0-9]\.[0-9]|[0-9]\s?[°º˚]")
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
 _MARKDOWN = str.maketrans("", "", "*_~`#")
@@ -166,7 +211,9 @@ def _seen(ch: str) -> str:
     return str(unicodedata.decimal(ch)) if category == "Nd" else ch
 
 
-def _first_match(text: str, patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> str | None:
+def _first_match(
+    text: str, patterns: tuple[tuple[str, re.Pattern[str] | _Bearings], ...],
+) -> str | None:
     if not text:
         return None
     text = _canonical(text)

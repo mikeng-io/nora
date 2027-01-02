@@ -419,9 +419,10 @@ def test_a_text_without_a_decimal_is_returned_as_it_was_written():
 
 
 def test_every_coordinate_pattern_holds_a_decimal():
-    """The scan leaves these patterns out for a text without one."""
+    """The scan leaves these patterns out for a text without one, or without a degree sign."""
     for pattern in egress._COORD_PATTERNS:
-        assert r"\.[0-9]" in pattern.pattern, pattern.pattern
+        if isinstance(pattern, re.Pattern):
+            assert r"\.[0-9]" in pattern.pattern, pattern.pattern
 
 
 #: A latitude and a longitude that are nobody's, made here so that no position is written down.
@@ -429,23 +430,17 @@ _LAT, _LNG = (_generated("{}.{:04d}", whole, 1_234) for whole in (11, 123))
 
 
 @pytest.mark.parametrize("shape", [
-    "{lat} N {lng} E",
-    "N {lat}, E {lng}",
-    "{lng} E {lat} N",
-    "{lat} north and {lng} east",
-    "{lat} degrees north {lng} degrees east",
-    "**{lat}**, **{lng}**",
-    "*{lat}* *{lng}*",
-    "`{lat}`,`{lng}`",
-    "~~{lat}~~, ~~{lng}~~",
-    "_{lat}_ / _{lng}_",
-    "**{lat} N**, **{lng} E**",
-    "**{lat}** N, **{lng}** E",
-    "**lat** {lat} **lng** {lng}",
-    "**Lat:** {lat}",
-    "11{deg}12'13.6\"N 123{deg}12'13\"E",
-    "11{deg}12\u203213\u2033N",
-    "11{deg} 12' N",
+    "{lat} N {lng} E", "N {lat}, E {lng}", "{lng} E {lat} N", "N: {lat}, E: {lng}",
+    "{lat}N{lng}E", "N{lat}E{lng}", "{lat} N - {lng} E", "{lat}{deg}N \u2014 {lng}{deg}E",
+    "{lat} north and {lng} east", "{lat} degrees north {lng} degrees east",
+    "{lat:.5} N, lon {lng:.6} E",
+    "**{lat}**, **{lng}**", "*{lat}* *{lng}*", "`{lat}`,`{lng}`", "~~{lat}~~, ~~{lng}~~",
+    "_{lat}_ / _{lng}_", "**{lat} N**, **{lng} E**", "**{lat}** N, **{lng}** E",
+    "**lat** {lat} **lng** {lng}", "**Lat:** {lat}", "lat. {lat} long. {lng}",
+    "\u7def\u5ea6: {lat}",
+    "11{deg}12'13.6\"N 123{deg}12'13\"E", "11{deg}12\u203213\u2033N", "11{deg} 12' N",
+    "N 11{deg}12'13\" E 123{deg}12'13\"", "11{deg}12'13\"N, 123{deg}12'13\"",
+    "**11{deg}12'N** **123{deg}12'E**",
 ])
 def test_a_coordinate_is_masked_however_its_bearing_or_markdown_is_written(shape):
     text = shape.format(lat=_LAT, lng=_LNG, deg="°")
@@ -458,7 +453,9 @@ def test_a_coordinate_is_masked_however_its_bearing_or_markdown_is_written(shape
     "{long} * {short}", "{long} ** {short}", "**{price}**, **{price}**",
     "**{score}** and **{score}** points", "up {short} W and {short} E",
     "{score} °C today, {score} °C tomorrow", "{short} north of {short}", "my_lat {score}",
-    "it is 28° in the north", "5'11\" tall", "turn 90° N at the gate", "v1.2.3, **v2.3.4**",
+    "North {price}, East {price}", "{price} N, W {price} J", "N{price} E{price}",
+    "angle 12°30' up", "it is 28° in the north", "5'11\" tall", "turn 90° N at the gate",
+    "v1.2.3, **v2.3.4**",
 ])
 def test_ordinary_numbers_with_marks_degrees_or_letters_stay(shape):
     numbers = {name: f"{whole}.{part}" for name, whole, part in (
@@ -467,7 +464,11 @@ def test_ordinary_numbers_with_marks_degrees_or_letters_stay(shape):
     assert mask_coordinates(text) == text and not has_coordinates(text)
 
 
-def test_a_long_run_of_marks_is_read_in_a_moment():
+@pytest.mark.parametrize("text", [
+    f"{_LAT}{'_' * 50_000}", f"N{'*' * 50_000}{_LAT}", f"{_LAT}{'* _`' * 12_000}x",
+    f" {_LAT} N" * 6_000, f"lat{'=*' * 25_000}", "12°" * 16_000, f"{_LAT}{' ,' * 25_000}q",
+], ids=["rule", "letter", "marks", "elements", "label", "degrees", "separators"])
+def test_a_long_run_is_read_in_a_moment(text):
     began = time.perf_counter()
-    mask_coordinates(f"{_LAT}{'* _`' * 5_000}x{f' {_LAT} N' * 2_000}")
+    mask_coordinates(text)
     assert time.perf_counter() - began < 2
