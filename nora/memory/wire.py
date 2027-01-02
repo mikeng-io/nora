@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import LiveRoom
 from nora.domain.live import LiveSet
 from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
@@ -209,6 +210,7 @@ def bridge_act_envelope(engine: AsyncEngine) -> ActEnvelope:
 def admission(
     engine: AsyncEngine, persons: Persons | None, policy: Policy, leak_guard: LeakGuard, *,
     content_checks: bool, room_slots: RoomSlots, zone: ZoneInfo,
+    counted_by: ZoneInfo | None = None,
     nora_accounts: Iterable[tuple[str, str]] = (),
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
@@ -216,13 +218,16 @@ def admission(
     metrics: Metrics | None = None,
     consent: SightingConsent | None = None,
     event_places: PlaceNames | None = None,
+    who_is_there: Callable[[str, str], Awaitable[LiveRoom]] | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
+        who_is_there=who_is_there,
     )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
         zone=zone, lesson_checker=lesson_checker, consent=consent,
+        support=claim_support(engine, zone=counted_by or zone),
     )
     from nora.infra.sql.tension import SqlTensionStore
 
@@ -232,7 +237,7 @@ def admission(
         zone=zone, watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review,
         skill_rules=skill_rules, metrics=metrics, events=IntentionEvents(
             identity, RoomPlaceNames(identity, event_places) if event_places else None,
-            zone=zone),
+            zone=counted_by or zone),
     )
 
 
