@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.151](https://github.com/mikeng-io/nora/compare/v8.0.150...v8.0.151) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** tell the times in the graph tools' results in her zone ([d840a54](https://github.com/mikeng-io/nora/commit/d840a541503ed0b00cfb23daf7cbc59c609ee552))
+* **memory:** write the graph's blocks in her zone whatever the clock's is ([51fb81d](https://github.com/mikeng-io/nora/commit/51fb81d527c5e1de8c5b94c7b034da2cb00cd851))
+
 ## [8.0.150](https://github.com/mikeng-io/nora/compare/v8.0.149...v8.0.150) (2027-01-02)
 
 
