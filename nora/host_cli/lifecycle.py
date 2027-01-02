@@ -113,11 +113,11 @@ def _applied(instance: Instance) -> Path:
 
 def settings_are_taken_up(instance: Instance) -> bool | None:
     """Whether the settings files are those that the containers were last started with; None where
-    no start got that far."""
-    applied = _applied(instance)
-    if not applied.is_file():
+    no start got that far, or one of them cannot be read."""
+    try:
+        return _applied(instance).read_text(encoding="utf-8").strip() == _digest(instance)
+    except OSError:
         return None
-    return applied.read_text(encoding="utf-8").strip() == _digest(instance)
 
 
 def _digest(instance: Instance) -> str:

@@ -485,6 +485,9 @@ def test_doctor_finds_nothing_wrong_with_what_init_made(tmp_path, capsys):
     running = FakeHost(running={"db", "nora", *PORTAL_SERVICES})
     code, said = examined(instance, capsys, running)
     assert code == 0 and "she runs, and her health answers" in said
+    unasked = FakeHost(running={"db", "nora", *PORTAL_SERVICES},
+                       parts={"model": ("unknown", "not_asked")})
+    assert examined(instance, capsys, unasked)[0] == 0
 
 
 @pytest.mark.parametrize(("parts", "says"), [
@@ -515,6 +518,9 @@ def test_doctor_sees_a_change_that_she_has_not_taken_up(tmp_path, capsys):
     edit(instance.config, r'^text = "nora"$', 'text = "nori"')
     code, said = examined(instance, capsys, host)
     assert code == 1 and "a settings file is not as she last started" in said
+    (instance.folder / "policy.toml").unlink()
+    code, said = examined(instance, capsys, host)
+    assert code == 2 and "policy.toml is missing" in said
 
 
 def test_a_new_instance_has_a_group_and_its_example_of_a_room_is_one(tmp_path):

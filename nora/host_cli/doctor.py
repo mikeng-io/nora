@@ -185,7 +185,8 @@ def _parts(compose: Compose, instance: Instance, env: EnvFile, report: Report) -
         report.warn(f"she does not say how her parts are: {told.why}")
         return
     for name, part in sorted(parts.items()):
-        if part["state"] in ("ok", "disabled"):
+        # Unknown is no fault: a model that nobody asked anything yet is that.
+        if part["state"] in ("ok", "unknown"):
             continue
         if part["reason"] == "no_model":
             report.warn("she has no model, so she answers nobody. Choose one in the web app, or "
@@ -216,7 +217,8 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
     if not runs:
         if left := compose.ask("ps", "--all", "-q").out.split():
             report.warn(f"she does not run, and {len(left)} container(s) of hers are there, so "
-                        f"her last start did not end well. Start her: nora up{instance.named}")
+                        "her last start did not end well, or she was stopped by hand. Start her: "
+                        f"nora up{instance.named}")
         else:
             report.fine(f"she does not run now; to start her: nora up{instance.named}")
         return
