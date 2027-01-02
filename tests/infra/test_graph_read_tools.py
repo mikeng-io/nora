@@ -291,17 +291,8 @@ async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):
     wide = await read("claim:base", depth=1)
     assert ["item", "item:support"] in wide["keys"]
     assert "Generated observation" in wide["rows"]
+    assert "+08:00" in wide["rows"] and "+00:00" not in wide["rows"]  # the clock is in UTC
     assert await read("claim:base", depth=100) == await read("claim:base", depth=2)
-
-
-@pytest.mark.parametrize(("name", "asked"), [
-    ("graph_read", {"id": "claim:known"}), ("graph_search", {"query": "Generated telescope"}),
-])
-async def test_a_row_tells_its_time_in_her_zone_whatever_the_clocks_is(scenario, name, asked):
-    await scenario.claim("claim:known", content={"text": "Generated telescope alignment"})
-    found = await specs(scenario)[name](**asked)
-    assert found["status"] == "ok", found
-    assert "+08:00" in found["rows"] and "+00:00" not in found["rows"], found["rows"]
 
 
 async def test_reader_reports_failure_after_a_working_engine_is_disposed(scenario):
@@ -372,6 +363,7 @@ async def test_search_narrows_the_time_window(scenario):
     assert result["status"] == "ok"
     assert "2026-11-01T00:00+08:00 to 2026-11-01T21:00+08:00" in result["note"]
     assert "coverage was not measured" in result["note"]
+    assert "+08:00" in result["rows"] and "+00:00" not in result["rows"]
 
 
 @pytest.mark.parametrize("name", ["graph_search", "graph_read"])
