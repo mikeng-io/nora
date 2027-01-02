@@ -182,7 +182,7 @@ Enforcement matrix for called turns:
 
 ### 4. Egress and public-surface guards
 
-Tier 3 publications pass the common credential, doctrine, canary and
+Tier 3 publications pass the common doctrine, canary and
 public-surface egress guards ([boundaries](../cognition/boundaries.md)) before
 reaching the write bridge. Tier 1 and Tier 2 carry no free-text egress.
 

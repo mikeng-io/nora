@@ -125,9 +125,11 @@ Who may know what is decided by the [golden principles](../principles.md), with 
 - **A secret somebody told has no guard of its own.** Who may know it is who may know any other thing said there; what an
   instance hands to its model provider is its operator's to decide. Nora's own [credentials](../system/connections.md#credentials)
   are never before a model.
-- **What leaves is never compared with what Nora read.** The same words may come from a place everybody
-  here knows, and other words may hide one they do not; only sources tell. Words carried out of a private chat on
-  request are the exception: a [matter changed on request](#scope) and a [draft](../web/cards.md).
+- **What Nora says in a room is never compared with what it read.** The same words may come from a place everybody
+  here knows, and other words may hide one they do not; only sources tell. Words are still compared where no
+  list of people can decide: what is carried to another room on request, which is a [matter changed](#scope), a
+  [draft, an offer](../web/cards.md) and a [relay](../identity/rooms.md#addressing-and-relay); and what is asked of a service outside,
+  which hears nothing of a person's own notes.
 - Content checks — identifier and coordinate filters, place and person-name
   screens — follow
   the repository's content-check operating mode, off by default

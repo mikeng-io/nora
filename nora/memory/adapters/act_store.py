@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import Exposure, InputScope, aggregate_graph_id
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import PORTAL, ROW, Lineage, message, room_key, split_room
+from nora.domain.lineage import PORTAL, Lineage, room_key, split_room
 from nora.domain.spoken import call_hold
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -37,6 +37,7 @@ from nora.memory.adapters.delivery_arbitration import series_replaced
 from nora.memory.adapters.thread_stops import withdrawn
 from nora.memory.app.act_scope import ActRefused
 from nora.memory.app.acts import PassItem
+from nora.memory.app.pass_sources import all_shown
 from nora.memory.domain.acts import (
     NEVER_LEFT,
     Act,
@@ -135,6 +136,7 @@ class SqlActStore:
                 planes["writer"] = identity.executor
             else:
                 planes.update(_stamp(authority.pass_context))
+            planes.update(_made_from())
             inserted = (await conn.execute(stmt.values(**planes).returning(ACT.c.id))).scalar()
             if inserted is None:
                 await attempt.rollback()
@@ -198,6 +200,9 @@ class SqlActStore:
                 failed=outcome.verdict == "failed" and settled_deed is None and not unsaid,
             )
             planes.update({column: parent[column] for column in _PROVENANCE})
+            # A job's result is from what the job was shown as well.
+            planes["lineage"] = Lineage.from_json(parent["lineage"]).union(
+                all_shown() or Lineage()).to_json()
             await conn.execute(sa.insert(OUTCOME).values(
                 **planes, act_id=parent["id"], verdict=outcome.verdict,
                 result=without_reasoning(outcome.result),
@@ -215,7 +220,7 @@ class SqlActStore:
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
         *, ordinal: int | None = None, silence_reason: str | None = None,
-        recheck_reason: str | None = None, sources: Lineage | None = None,
+        recheck_reason: str | None = None,
     ) -> None:
         context = authority.pass_context
         if context is None:
@@ -225,7 +230,7 @@ class SqlActStore:
                 return
             at = await self._append_in(
                 conn, authority, kind, content, ordinal=ordinal,
-                silence_reason=silence_reason, recheck_reason=recheck_reason, sources=sources,
+                silence_reason=silence_reason, recheck_reason=recheck_reason,
             )
             if context.occasion in _RECOVERED:
                 await queue_recovery(conn, context.unit, context.pass_id, False, at)
@@ -234,7 +239,6 @@ class SqlActStore:
         self, conn: AsyncConnection, authority: ActAuthority, kind: str,
         content: list[str] | dict[str, Any] | None, *, ordinal: int | None = None,
         silence_reason: str | None = None, recheck_reason: str | None = None,
-        sources: Lineage | None = None,
     ) -> datetime:
         context = authority.pass_context
         if context is None:
@@ -249,11 +253,7 @@ class SqlActStore:
             identities=(authority.identity,), room=context.room, key=(row_id,),
         )
         planes.update(_stamp(context))
-        if sources is not None and context.room is not None:
-            # A row of a pass over the whole unit names no room and is open to no reader already:
-            # the rooms of one call would open it where the rest of that pass may not be known.
-            planes["lineage"] = sources.union(
-                Lineage.of({ROW: (message(context.room),)})).to_json()
+        planes.update(_made_from())
         await conn.execute(
             insert(table).values(
                 **planes, id=row_id, output_kind=kind, content=content,
@@ -635,6 +635,12 @@ async def slot_held(
 ) -> bool:
     """Whether a process holds the slot that `unit` speaks through in `room`."""
     return await room_held(conn, (hold_room and hold_room(room, unit)) or room)
+
+
+def _made_from() -> dict[str, Any]:
+    """The plane that says what the running pass makes its work from."""
+    shown = all_shown()
+    return {} if shown is None else {"lineage": shown.to_json()}
 
 
 async def _still_running(

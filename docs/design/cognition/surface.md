@@ -147,20 +147,14 @@ text says. A proposal ends in one of three ways:
 | **not saved** | a link is not good, or there is nothing that can be read as a note card |
 
 **A link is good** when the row is in this unit and the pass was shown or read it, and, for a row that is replaced or ended,
-when it is the latest version and still open. An entity a block presents counts as shown even when nothing is known about it
+when it is the latest version and still open. What Nora itself said is no source for a belief, but for one about what it did. An entity a block presents counts as shown even when nothing is known about it
 yet. What a pass may not do at all, such as changing a plan while it speaks, is its [class](#tool-classes) and its
 [surface](#surface-per-pass), and no property of the card.
 
-**Form is put right wherever the rows decide it**:
-
-- a link between rows that its type cannot join becomes the type that can;
-- a belief cited as evidence becomes what was drawn on, and its own sources count;
-- *told* without a person's own words behind it becomes *deduced*;
-- a belief with nothing behind it but Nora's own words is marked so, and [supports](claims.md) nothing;
-- a plan for which no time was given becomes one for when it comes up.
-
-Where two readings are left, such as a weekday that is not that date's, or a time was given that cannot be read, it is not
-saved, and the answer says which. A promised alarm is never dropped as a matter of form.
+**Form is put right only where the rows leave one reading**: a belief cited as evidence becomes what was drawn on, a message
+given as what a note is about becomes its source, and *told* without a person's own words behind it becomes *deduced*. Anything
+else is not saved, and the answer says what is missing: a weekday that is not that date's, a time that cannot be read, or a
+plan for a chosen moment without one. An alarm is never dropped as a matter of form.
 
 - **The answer always names what to do**, and also tells of a plan where it could not be said as things are.
 - **A part may ask for more, by facts alone**: a [lesson](learning.md) its number of verdicts or a person's correction, a grade its later

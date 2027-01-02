@@ -121,7 +121,7 @@ async def _lock_claim(
 ) -> sa.RowMapping | None:
     rows = acting or ClaimRows(CLAIM, sa.true())
     return (await conn.execute(sa.select(
-        CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
+        CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room, CLAIM.c.lineage,
     ).select_from(rows.source).where(
         CLAIM.c.unit == unit, CLAIM.c.id == claim_id, rows.allowed,
     ).limit(1).with_for_update(of=CLAIM))).mappings().one_or_none()
@@ -319,7 +319,7 @@ class SqlMemoryIntake(SqlOperationRecords):
             room=claim["origin_room"], linked=linked,
         )
         await conn.execute(sa.insert(DISPUTE).values(
-            **planes, author=author, claim_id=claim_id,
+            **planes, lineage=claim["lineage"], author=author, claim_id=claim_id,
         ))
         dispute_id: str = planes["graph_id"]
         await tell_names_lost(conn, CLAIM.c.unit == unit, CLAIM.c.id == claim_id)

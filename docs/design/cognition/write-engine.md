@@ -59,10 +59,11 @@ Two checks stand on it, and neither reads what, how or why:
 What follows from the card needs no rule beside it:
 
 - **Several sources**: those who may know all of them.
-- **No source**: it is kept and told to nobody.
+- **No source**: of a belief it is not saved, for nothing shows it; anything else is told to nobody.
 - **A plan** is a card with a time to come. Without one it has no alarm and may come up when it fits.
 - **A password** is like anything else that was said: who decides.
-- **A note of Nora's to itself**, and the account of what it did, has for sources all that its pass was shown.
+- **What a pass keeps of its own work**, a note to itself, a draft, an act and its outcome, has for sources its room and all that the
+  pass was shown.
 
 **What code cannot see is a source that was used and not linked.** A pass in a room has that room added by code. One that thinks a
 whole unit over has only what it links, so naming its sources is part of its instruction and is measured, never guessed from
@@ -114,8 +115,9 @@ It has the contract of the read side, so whoever knows one knows the other:
   something in a group, but for a matter of a room that somebody [asked in private to change](boundaries.md#scope).
 - **Who may know it later**: it keeps every source that shaped it, also one it does not quote. A writer can keep it to fewer people and
   never open it to more.
-- **A plan for a room in which somebody may not know it is saved**, and its writer is told so at once. It is asked about again when it
-  comes due, and not said while that holds.
+- **A plan for a room in which somebody may not know it is saved**, and its writer is told so at once. When it comes due it is asked
+  about, and while that holds it is not said. It is asked about again only when the plan, the people of that room or what they chose has changed,
+  never by the clock, and it ends with its window like any other, so reflection hears of it once.
 
 ## What keeps it one
 

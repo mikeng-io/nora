@@ -488,20 +488,28 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
     assert by_kind == {"leftovers": "closed", "job_outcome": "released"}
 
 
-async def test_a_note_to_herself_is_from_all_the_pass_was_shown(scenario):
+async def test_what_a_pass_keeps_of_its_work_is_from_all_it_was_shown(scenario):
     """A pass in one room read what was said in another: whoever joins later was in neither."""
     _, store = wiring(scenario, clock=lambda: AT)
+    envelope, auth = ActEnvelope(store), _pass_authority("pass-read-elsewhere")
+    act = Act(ActIdentity("relay", "pass-read-elsewhere", 0), "delegation", "job", auth, "unknown")
     here, games = f"signal:{ROOM}", "signal:games"
-    with act_pass(_pass_authority("pass-read-elsewhere"), ActEnvelope(store)):
+    with act_pass(auth, envelope):
         note_sources(Lineage.of({ROW: (message(games),)}))
+        await envelope.record_expression(auth, "Ben has the board game")
+        await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
+        assert await store.reserve(act)
+        await store.observe(act, Outcome("done", {"summary": "Ben was asked"}))
         assert await record_pass_handoff_note("Ben brings the board game on Friday")
         await settle_pass()
 
     async with scenario.engine.connect() as conn:
-        note = await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.lineage).where(
-            NORA_PASS_OUTPUT.c.unit == UNIT, NORA_PASS_OUTPUT.c.output_kind == "handoff_note"))
-    [deed] = await _all_deeds(scenario)
-    for source, lineage in (("nora_pass_output", note), ("graph_deed", deed["lineage"])):
+        kept = [(table.name, row.lineage) for table in (
+            NORA_PASS_OUTPUT, NORA_ACT, NORA_ACT_OUTCOME, GRAPH_DEED,
+        ) for row in await conn.execute(sa.select(table.c.lineage).where(table.c.unit == UNIT))]
+    assert {source for source, _ in kept} == {
+        "nora_pass_output", "nora_act", "nora_act_outcome", "graph_deed"}
+    for source, lineage in kept:
         was_in_both = Clearance(frozenset({here}), frozenset({here, games}), unit=True)
         assert was_in_both.permits(lineage, origin=here, source=source)
         assert not replace(was_in_both, rooms=frozenset({here})).permits(

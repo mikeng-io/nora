@@ -10,7 +10,14 @@ import sqlalchemy as sa
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.social_stream import ItemCounts, SocialItem
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, NORA_ACT, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    DISPUTE,
+    EDGE,
+    FORGET_REQUEST,
+    NORA_ACT,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -96,6 +103,17 @@ async def test_another_persons_dispute_leaves_the_claim_readable_for_weighing(en
     assert await _visible(engine, CLAIM) == {"generated-claim"}
     stimuli = await SqlGraphStimuli(engine).read(_UNIT)
     assert [(s.kind, s.graph_id) for s in stimuli] == [("new_item", dispute)]
+
+
+async def test_a_dispute_keeps_the_sources_of_the_claim_it_is_about(engine):
+    await _claim(SqlCognitiveGraph(engine), "generated-claim", identities=(_PERSON,))
+    said_in_games = [["message", None, "signal:games"]]
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).values(lineage=said_in_games))
+    intake = memory_intake(engine, _registration(), zone=HONG_KONG)
+    await intake.dispute(unit=_UNIT, author=_OTHER, claim_id="generated-claim", at=_AT)
+    [dispute] = (await _rows(engine, DISPUTE)).values()
+    assert dispute["lineage"] == said_in_games
 
 
 async def test_dispute_reports_all_live_reverse_claim_dependencies(engine):

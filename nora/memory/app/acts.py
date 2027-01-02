@@ -13,7 +13,6 @@ from uuid import UUID
 
 from nora.domain.documents import is_handle
 from nora.domain.kept import kept
-from nora.domain.lineage import Lineage
 from nora.domain.story_reads import STORY_RECEIPT, asks_for_story, is_story_text
 from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import (
@@ -44,7 +43,7 @@ class ActStore(Protocol):
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
         *, ordinal: int | None = None, silence_reason: str | None = None,
-        recheck_reason: str | None = None, sources: Lineage | None = None,
+        recheck_reason: str | None = None,
     ) -> None: ...
 
     async def settle_pass(self, authority: ActAuthority, lost: int = 0) -> None: ...
@@ -111,11 +110,10 @@ class ActEnvelope:
     async def record_tool(
         self, authority: ActAuthority, ordinal: int,
         tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
-        seconds: float | None = None, sources: Lineage | None = None,
+        seconds: float | None = None,
     ) -> None:
         """`native`: the tool is Nora's own, so its name may be said in a deed. `seconds`: how long
-        it took, where that was measured. `sources`: what the call brought in, by which what is
-        kept of it is judged later beside the room of its pass."""
+        it took, where that was measured."""
         name = tool_use.get("name", "")
         arguments = tool_use.get("input", {})
         texts = authored_text(without_reasoning(result))
@@ -155,7 +153,7 @@ class ActEnvelope:
         }
         await self._store.append_pass(
             authority, "tool_call", [json.dumps(content, ensure_ascii=False, default=str)],
-            ordinal=ordinal, sources=sources,
+            ordinal=ordinal,
         )
 
     @staticmethod
@@ -174,13 +172,12 @@ class ActEnvelope:
 
     async def record_handoff_note(
         self, authority: ActAuthority, text: str, *, do_not_share: bool = False,
-        started_by: str | None = None, ordinal: int = 0, sources: Lineage | None = None,
+        started_by: str | None = None, ordinal: int = 0,
     ) -> None:
-        """`sources`: all that the pass was shown, for the note is made from that."""
         await self._store.append_pass(authority, "handoff_note", {
             "text": text, "do_not_share": do_not_share, "started_by": started_by,
             "ordinal": ordinal,
-        }, ordinal=ordinal, sources=sources)
+        }, ordinal=ordinal)
 
     async def record_started(self, authority: ActAuthority, graph_id: str | None) -> None:
         await self._store.append_pass(authority, "started", {"by": graph_id})
