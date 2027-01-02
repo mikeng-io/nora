@@ -112,7 +112,6 @@ class ActPass:
         default_factory=dict)
     started_by: str | None = None
     started_stored: bool = False
-    saw_do_not_share: bool = False
     lost_tool_records: int = 0
     deed_revisions: dict[str, int] = field(default_factory=dict)
     #: The deeds a reflection took up, by what for: it can answer no other. None: not said.
@@ -151,7 +150,6 @@ def remember_internal(text: str, row: str) -> None:
     active = _active_pass.get()
     if active is not None and text:
         active.internal.setdefault(text, row)
-        active.saw_do_not_share = True
 
 
 def remember_kept_here(text: str, *, location: bool) -> None:
@@ -167,7 +165,6 @@ def remember_own_note(text: str) -> None:
     if active is not None and text:
         active.own_notes.add(text)
         active.kept_here[text] = False
-        active.saw_do_not_share = True  # A handoff note of this pass may repeat them.
 
 
 def remember_in_portal(text: str) -> None:
@@ -195,12 +192,6 @@ def pass_social_act() -> bool:
     """Whether this pass did or tried a social act."""
     active = _active_pass.get()
     return active is not None and active.social_act
-
-
-def mark_pass_do_not_share() -> None:
-    active = _active_pass.get()
-    if active is not None:
-        active.saw_do_not_share = True
 
 
 async def record_pass_started_by(graph_id: str | None) -> None:
@@ -243,29 +234,6 @@ def pass_may_answer(deed_id: str, *, left_over: bool) -> bool:
     took_up = active.took_up if (active := _active_pass.get()) is not None else None
     return took_up is None or ("job_outcome", deed_id) in took_up or (
         left_over and ("leftovers", deed_id) in took_up)
-
-
-async def record_pass_handoff_note(text: str) -> bool:
-    active = _active_pass.get()
-    if active is None or active.envelope is None:
-        return False
-    started_by = active.started_by or active.authority.intention
-    try:
-        await active.envelope.record_handoff_note(
-            active.authority, text,
-            do_not_share=active.saw_do_not_share, started_by=started_by,
-            ordinal=active.ordinals["handoff_note"],
-        )
-        active.ordinals["handoff_note"] += 1
-    except Exception as exc:  # noqa: BLE001 - its traceback would carry the note
-        # The act it rides on has already settled; failing here would invite a second send.
-        # A database error quotes its parameters, and the note is never logged.
-        logging.getLogger(__name__).error(
-            "Pass handoff note write unavailable (%s)", type(exc).__name__,
-        )
-        active.lost_tool_records += 1
-        return False
-    return True
 
 
 def internal_corpus() -> frozenset[str]:
@@ -512,14 +480,6 @@ def _size(value: object) -> int:
     return 0 if value is None or isinstance(value, bytes) else len(str(value))
 
 
-def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
-    raw_input = tool_use.get("input")
-    if isinstance(raw_input, dict) and "handoff_note" in raw_input:
-        cleaned = {k: v for k, v in raw_input.items() if k != "handoff_note"}
-        return {**tool_use, "input": cleaned}
-    return tool_use
-
-
 async def record_pass_tool(
     tool_use: dict[str, Any], status: str, result: object,
 ) -> None:
@@ -538,7 +498,7 @@ async def record_pass_tool(
     active.ordinals["tool_call"] += 1
     try:
         await active.envelope.record_tool(
-            active.authority, ordinal, _without_handoff_note(tool_use), status, result,
+            active.authority, ordinal, tool_use, status, result,
             native=native, seconds=None if started is None else time.monotonic() - started,
             sources=None if brought is None else _all_of(brought),
         )

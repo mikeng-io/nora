@@ -30,7 +30,6 @@ def _row(**image: Any) -> dict[str, Any]:
     ("claim", _row(part="sighting", identities=["anna"]), False),
     ("intention", _row(state="ended"), True),
     ("graph_deed", _row(), False),
-    ("nora_pass_output", _row(output_kind="handoff_note"), False),
     ("messages", _row(conversation_type="group"), True),
     ("messages", _row(conversation_type="dm"), False),
     ("messages", _row(conversation_type="dm", origin_room=CHAT), True),

@@ -29,7 +29,7 @@ from nora.infra.sql.schema import (
     PRESENCE_FIXES,
     PRESENCE_STAYS,
 )
-from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
+from nora.memory import ActAuthority, ActEnvelope, act_pass, settle_pass
 from nora.memory.adapters.act_store import SqlActStore, rebuild_deed
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
@@ -451,7 +451,6 @@ async def _deed_head(record, table):
         await envelope.record_tool(
             authority, 0, {"name": "web_search", "toolUseId": "use-1", "input": {}}, "ok", {},
         )
-        await record_pass_handoff_note("Check the plan tomorrow.")
         await settle_pass()
     folded = await _snapshot(record.engine, table)
     async with record.engine.begin() as conn:

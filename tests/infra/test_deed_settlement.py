@@ -17,7 +17,6 @@ from nora.memory import (
     WakeClaim,
     WakeClosed,
     act_pass,
-    record_pass_handoff_note,
     record_pass_started_by,
     remember_deed_revision,
     seed_pass_shown,
@@ -38,6 +37,7 @@ from tests.infra.test_deeds import (
     _claims_store,
     _deed_stimuli,
     _pass_authority,
+    failed_search,
 )
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, tool_use, wiring
@@ -90,7 +90,7 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
     envelope = ActEnvelope(store)
     await scenario.item("answer-shown", body="Something earlier")
     with act_pass(_pass_authority("pass-answered"), envelope):
-        await record_pass_handoff_note("Open a follow-up")
+        await failed_search(envelope, "pass-answered")
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     deed_id = deed["graph_id"]
@@ -127,8 +127,9 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
 
 async def test_a_deed_asks_only_the_wake_that_took_it_up_for_an_answer(scenario):
     _, store = wiring(scenario, clock=lambda: AT)
-    with act_pass(_pass_authority("pass-marked"), ActEnvelope(store)):
-        await record_pass_handoff_note("Check the job")
+    envelope = ActEnvelope(store)
+    with act_pass(_pass_authority("pass-marked"), envelope):
+        await failed_search(envelope, "pass-marked")
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     await scenario.item("other-news", body="Dinner was good.")
@@ -139,7 +140,7 @@ async def test_a_deed_asks_only_the_wake_that_took_it_up_for_an_answer(scenario)
         model = WakeModel([ScriptedTurn(tool_calls=list(calls))] if calls else [])
         outcome = await runner(scenario, model).run(
             WakeClaim(GROUP, (stimulus,), AT + timedelta(minutes=1), "wake:marked"))
-        assert "Check the job" in model.prompt()
+        assert "1 web search (error)" in model.prompt()
         return "Needs answer" in model.prompt(), outcome
 
     assert await told(owed) == (True, WakeClosed())
@@ -158,7 +159,6 @@ async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
     with act_pass(auth, envelope):
         assert await store.reserve(job_act)
         await store.observe(job_act, Outcome("uncertain", {"status": "started"}))
-        await record_pass_handoff_note("Check the job")
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     deed_id = deed["graph_id"]

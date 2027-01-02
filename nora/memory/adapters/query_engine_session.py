@@ -681,8 +681,6 @@ class SqlGraphRead:
         if image.get("exposure") == "operator" and self._authority != "operator":
             return False
         if self._authority == "subject":
-            if route.source == "nora_pass_output" and image.get("output_kind") == "handoff_note":
-                return False
             return self._subject in (image.get("identities") or ())
         if self._audience is None:
             return self._authority in ("mechanical", "operator")

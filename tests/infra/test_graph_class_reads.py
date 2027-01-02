@@ -162,8 +162,6 @@ class _Watched(dict):
 
 async def test_no_rule_asks_for_a_field_that_is_not_part_of_the_class(scenario, monkeypatch):
     await _pairs(scenario)
-    await row(scenario, "nora_pass_output", "output:note", people=(A,), id="note",
-              output_kind="handoff_note", content={"text": "handed over"})
     admit = SqlGraphRead._admit
 
     async def watched(session: Any, routes: Any, versions: Any) -> Any:
@@ -180,7 +178,7 @@ async def test_no_rule_asks_for_a_field_that_is_not_part_of_the_class(scenario, 
         scenario.persons, _HerPostsOff, policy=scenario.policy)[1]), ids)
     # When a row happened is asked for a replay's clock alone, which no member's read has.
     decides = _Watched.asked - {"occurred_at", "asserted_at"}
-    assert {"exposure", "lineage", "state", "part", "conversation_type", "output_kind",
+    assert {"exposure", "lineage", "state", "part", "conversation_type",
             "pointer_kind"} <= decides
     assert not decides & _OWN
 

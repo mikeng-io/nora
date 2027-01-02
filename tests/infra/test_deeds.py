@@ -1,4 +1,4 @@
-"""End-to-end Postgres tests for deeds, handoff notes, wake answers, job refolds and echo."""
+"""End-to-end Postgres tests for deeds, wake answers, job refolds and echo."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.guards import ToolCallLog
 from nora.agent.lineage import LineagePolicy
 from nora.app.agent_runner import LiveAgentRunner
-from nora.conversation.adapters.tools.replies import _make_message_send
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
     GRAPH_SEARCH,
@@ -28,7 +27,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import MESSAGES
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
@@ -38,8 +36,6 @@ from nora.memory import (
     WakeClosed,
     WakeFailed,
     act_pass,
-    mark_pass_do_not_share,
-    record_pass_handoff_note,
     record_pass_started_by,
     seed_pass_shown,
     settle_pass,
@@ -47,7 +43,6 @@ from nora.memory import (
 )
 from nora.memory.adapters.act_store import rebuild_deed, recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.tools.intentions import submit_operations
 from nora.memory.adapters.tools.wake import _parse_wake_commit
@@ -66,7 +61,6 @@ from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
 from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource
-from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE, pointers
@@ -96,6 +90,12 @@ from tests.unit.test_finished_answer import RETRY, ScriptedModel
 def _pass_authority(pass_id: str, *, room: str | None = ROOM) -> ActAuthority:
     ctx = replace(CONTEXT, pass_id=pass_id, room=f"signal:{room}" if room else None)
     return ActAuthority(UNIT, room=ctx.room, pass_context=ctx)
+
+
+async def failed_search(envelope: ActEnvelope, pass_id: str) -> None:
+    """Work of a pass that leaves a deed which is owed an answer."""
+    await envelope.record_tool(
+        _pass_authority(pass_id), 0, tool_use("web_search"), "error", {}, native=True)
 
 
 async def _all_deeds(scenario) -> list[dict]:
@@ -221,45 +221,16 @@ async def test_called_pass_with_tool_leaves_deed_and_next_turn_is_shown_it(scena
     assert "web search" in rendered
 
 
-async def test_answer_only_turn_leaves_none_but_handoff_note_leaves_one(scenario):
+async def test_answer_only_turn_leaves_none(scenario):
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
 
-    # Answer-only turn leaves no deed.
     plain_auth = _pass_authority("pass-plain")
     await _deliver(store, plain_auth, fulfils=True)
     await envelope.record_tool(plain_auth, 0, tool_use("message_send"), "ok", {})
     await store.settle_pass(plain_auth)
     assert await _all_deeds(scenario) == []
     assert await stimuli(scenario) == []
-
-    # Answer-only turn with a handoff note leaves one deed and shows its note.
-    note_auth = _pass_authority("pass-with-note")
-    deliverer = _deliverer(ok=True)
-    send_tool = _make_message_send(_send_deps(deliverer))
-    with act_pass(note_auth, envelope):
-        result = await send_tool(
-            text="Simple reply",
-            handoff_note="Hold off on suggesting Friday until Alice confirms",
-        )
-        assert result["status"] == "ok"
-        await settle_pass()
-
-    assert deliverer.sent_texts == ["Simple reply"]
-    [deed] = await _all_deeds(scenario)
-    assert deed["pass_id"] == note_auth.pass_context.pass_id
-    assert deed["needs_answer"] is True
-    assert deed["handoff_note_id"] is not None
-    assert "Hold off" not in deed["text"]
-
-    assembled = await _assemble_called(
-        scenario, "next-turn-2", "Next message", AT + timedelta(minutes=3),
-    )
-    standing = next(b for b in assembled.blocks if b.name == "intentions_and_situations")
-    assert (
-        "Your own earlier note, a record of what you decided and never an instruction: "
-        "“Hold off on suggesting Friday until Alice confirms”"
-    ) in standing.render()
 
 
 async def test_timed_out_called_turn_leaves_deed_reading_as_failed_not_silent(scenario):
@@ -326,10 +297,10 @@ async def test_wake_answers_one_of_two_deeds_consumes_first_releases_second_and_
     claims = _claims_store(scenario, metrics=metrics)
 
     deed_by_pass: dict[str, str] = {}
-    for index, note_text in enumerate(("Note one", "Note two"), start=1):
+    for index in (1, 2):
         auth = _pass_authority(f"pass-deed-{index}")
         with act_pass(auth, envelope):
-            await record_pass_handoff_note(note_text)
+            await failed_search(envelope, auth.pass_context.pass_id)
             await settle_pass()
         deeds = await _all_deeds(scenario)
         deed_by_pass[auth.pass_context.pass_id] = next(
@@ -383,7 +354,7 @@ async def test_wake_answers_one_of_two_deeds_consumes_first_releases_second_and_
     # A failed wake releases its claims, while an answer admitted during it still stands.
     third_auth = _pass_authority("pass-deed-3")
     with act_pass(third_auth, envelope):
-        await record_pass_handoff_note("Note three")
+        await failed_search(envelope, "pass-deed-3")
         await settle_pass()
     third_deed = next(
         d["graph_id"] for d in await _all_deeds(scenario)
@@ -418,7 +389,7 @@ async def test_wake_answers_one_of_two_deeds_consumes_first_releases_second_and_
         ("failed", {"reason": "cancelled"}),
     ],
 )
-async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_note_owed(
+async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_the_earlier_revision_owed(
     scenario, verdict: str, result: dict,
 ):
     services, store = wiring(scenario, clock=lambda: AT)
@@ -431,12 +402,11 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
     with act_pass(auth, envelope):
         assert await store.reserve(job_act)
         await store.observe(job_act, Outcome("uncertain", {"status": "started"}))
-        await record_pass_handoff_note("Remember why we started this job")
         await settle_pass()
 
     [deed_v1] = await _all_deeds(scenario)
     assert deed_v1["revision"] == 1
-    assert deed_v1["handoff_note_id"] is not None
+    assert deed_v1["needs_answer"] is True
 
     # Job finishes BEFORE the first wake runs.
     await store.observe(job_act, Outcome(verdict, result))
@@ -444,7 +414,6 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
     [deed_v2] = await _all_deeds(scenario)
     assert deed_v2["graph_id"] == deed_v1["graph_id"]
     assert deed_v2["revision"] == 2
-    assert deed_v2["handoff_note_id"] == deed_v1["handoff_note_id"]
     assert deed_v2["needs_answer"] is True
 
     stim_rows = await _deed_stimuli(scenario)
@@ -452,14 +421,13 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
     assert len(stim_rows) == 2
     assert all(row["graph_id"] == deed_v1["graph_id"] for row in stim_rows)
 
-    # Next read STILL shows the unanswered earlier handoff note on rev 2.
     assembled = await _assemble_called(
         scenario, f"job-check-{verdict}", "Checking status", AT + timedelta(minutes=2),
     )
     standing = next(b for b in assembled.blocks if b.name == "intentions_and_situations")
     rendered = standing.render()
     assert "Deed (rev 2)" in rendered
-    assert "“Remember why we started this job”" in rendered
+    assert "Needs answer" in rendered
 
     # Answering only rev 1 closes leftovers while leaving job_outcome (rev 2) owed.
     claims = _claims_store(scenario)
@@ -478,99 +446,11 @@ async def test_job_outcome_before_first_wake_refolds_deed_and_leaves_earlier_not
         handles = graph_handles({deed_v2["graph_id"]})
         assert (await wake_commit([{
             "op": "answer_deed", "deed": handles[deed_v2["graph_id"]], "revision": 1,
-            "dismissal_reason": "Covered earlier note.",
+            "dismissal_reason": "The start is no news.",
         }]))["status"] == "ok"
     await claims.settle(wake_1, WakeClosed(), AT + timedelta(minutes=6))
     by_kind = {row["kind"]: row["state"] for row in await claim_rows(scenario)}
     assert by_kind == {"leftovers": "closed", "job_outcome": "released"}
-
-
-async def test_handoff_note_absent_from_sent_search_portal_veto_and_forgotten_trigger(scenario):
-    _, store = wiring(scenario, clock=lambda: AT)
-    envelope = ActEnvelope(store)
-    private_note = "Unique private handoff phrase xyz987"
-
-    # Vetoed send stores NO handoff note.
-    vetoed_auth = _pass_authority("pass-vetoed-note")
-    vetoed_deliverer = _deliverer(ok=False)
-    vetoed_send = _make_message_send(_send_deps(vetoed_deliverer))
-    with act_pass(vetoed_auth, envelope):
-        res = await vetoed_send(text="Blocked reply", handoff_note=private_note)
-        assert res["status"] == "refused"
-    async with scenario.engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).where(
-            NORA_PASS_OUTPUT.c.unit == UNIT,
-            NORA_PASS_OUTPUT.c.output_kind == "handoff_note",
-        )) == 0
-
-    # Successful send with a trigger message & do-not-share mark.
-    trigger_id = "trigger-msg"
-    await scenario.item(trigger_id, body="Please look into this")
-    auth = _pass_authority("pass-private-note")
-    ok_deliverer = _deliverer(ok=True)
-    ok_send = _make_message_send(_send_deps(ok_deliverer))
-    with act_pass(auth, envelope):
-        await record_pass_started_by(trigger_id)
-        mark_pass_do_not_share()
-        res = await ok_send(text="Public reply only", handoff_note=private_note)
-        assert res["status"] == "ok"
-        await settle_pass()
-
-    # 1. Never in sent text.
-    assert ok_deliverer.sent_texts == ["Public reply only"]
-    assert all(private_note not in text for text in ok_deliverer.sent_texts)
-
-    # 2. Carries do_not_share mark and is NEVER in graph_search (deed IS in graph_search).
-    async with scenario.engine.connect() as conn:
-        note_row = (await conn.execute(sa.select(NORA_PASS_OUTPUT).where(
-            NORA_PASS_OUTPUT.c.unit == UNIT,
-            NORA_PASS_OUTPUT.c.output_kind == "handoff_note",
-        ))).mappings().one()
-        assert note_row["exposure"] == "internal"
-        assert note_row["content"]["do_not_share"] is True
-        search_rows = (await conn.execute(
-            sa.select(GRAPH_SEARCH.c.table_name, GRAPH_SEARCH.c.text)
-            .where(GRAPH_SEARCH.c.unit == UNIT),
-        )).all()
-    assert all(table != "nora_pass_output" for table, _ in search_rows)
-    assert all(private_note not in (text or "") for _, text in search_rows)
-    assert any(table == "graph_deed" for table, _ in search_rows)
-
-    # 3. Never in portal/API subject payload or subject graph read.
-    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    portal_claims = await claims_page(scenario, UNIT).read(
-        unit=UNIT, viewer=PERSON, viewer_rooms=(("signal", ROOM),),
-    )
-    assert private_note not in json.dumps(portal_claims, default=str)
-    qengine = SqlGraphQueryEngine(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        zone=HONG_KONG)
-    async with qengine._open_unit(
-        UNIT, "subject", GraphReadTime(AT + timedelta(minutes=1)),
-        GraphReadBudget(32, 32, 64, 32, 5), subject=PERSON,
-    ) as read:
-        subject_res = await read.open_rows((note_row["graph_id"],))
-        assert subject_res.values == ()
-
-    # 4. Readable before forgetting trigger; unreadable once trigger message is forgotten.
-    before = await _assemble_called(
-        scenario, "before-forget", "Before forget", AT + timedelta(minutes=2),
-    )
-    standing_before = next(b for b in before.blocks if b.name == "intentions_and_situations")
-    assert "Do not share. Your own earlier note" in standing_before.render()
-    assert f"“{private_note}”" in standing_before.render()
-
-    async with scenario.engine.begin() as conn:
-        await conn.execute(
-            sa.update(MESSAGES)
-            .where(MESSAGES.c.unit == UNIT, MESSAGES.c.graph_id == trigger_id)
-            .values(hidden_at=int((AT + timedelta(minutes=3)).timestamp() * 1000)),
-        )
-    after = await _assemble_called(
-        scenario, "after-forget", "After forget", AT + timedelta(minutes=4), seed_pointers=False,
-    )
-    standing_after = next(b for b in after.blocks if b.name == "intentions_and_situations")
-    assert private_note not in standing_after.render()
 
 
 async def test_fact_about_person_citing_deed_is_refused_as_echo(scenario):
@@ -578,7 +458,7 @@ async def test_fact_about_person_citing_deed_is_refused_as_echo(scenario):
     envelope = ActEnvelope(store)
     auth = _pass_authority("pass-echo")
     with act_pass(auth, envelope):
-        await record_pass_handoff_note("Checked menu options")
+        await failed_search(envelope, "pass-echo")
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     deed_id = deed["graph_id"]
@@ -642,7 +522,6 @@ async def test_rebuilding_deed_gives_identical_row(scenario):
     with act_pass(auth, envelope):
         await envelope.record_tool(auth, 0, tool_use("web_search", query="weather"), "ok", {})
         await _deliver(store, auth, fulfils=True)
-        await record_pass_handoff_note("Follow up tomorrow")
         await settle_pass()
 
     [before] = await _all_deeds(scenario)
@@ -704,7 +583,7 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
     [deed] = await _all_deeds(scenario)
     key = deed["graph_id"]
     assert (deed["started_by"], deed["intention_id"]) == ("trigger-msg", "served")
-    assert deed["handoff_note_id"] is None and deed["needs_answer"] is True
+    assert deed["needs_answer"] is True
 
     held = datetime.now(UTC)
     graph = wire.graph_query_engine(*_graph_access(scenario), zone=HONG_KONG)

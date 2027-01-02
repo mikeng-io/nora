@@ -80,7 +80,6 @@ _EXTRA_SCOPE = {
     "entity": ("pointer_kind", "pointer_ref"),
     "claim": ("part",),
     "intention": ("ended_at",),
-    "nora_pass_output": ("output_kind",),
 }
 
 
@@ -206,29 +205,15 @@ async def read_routes(
 _TOUCHES = frozenset({"message_edit", "message_reaction", "message_delete"})
 
 
-def handoff_note_revoked(
-    unit: Any, output_kind: Any, content: Any, authority_intention: Any,
-) -> sa.ColumnElement[bool]:
-    """A handoff note stops being readable when what started its pass is forgotten."""
-    started = content.op("->>")(sa.literal_column("'started_by'"))
-    return sa.and_(
-        output_kind == "handoff_note",
-        sa.func.nora_handoff_note_revoked(unit, started, authority_intention),
-    )
-
-
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
     claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
-    output_kind: Any = None, content: Any = None, authority_intention: Any = None,
     deed: tuple[Any, Any, Any] | None = None, post: tuple[Any, Any] | None = None,
     part: Any = None,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
-    if source == "nora_pass_output" and output_kind is not None and content is not None:
-        revoked |= handoff_note_revoked(unit, output_kind, content, authority_intention)
     if source == "graph_deed" and deed is not None:
         revoked |= sa.func.nora_deed_revoked(unit, *deed)
     if post is not None:
@@ -485,8 +470,7 @@ def table_row_revoked(source: str, table: sa.Table, unit: Any, *, replay: Any) -
         unit, source, c["graph_id"] if "graph_id" in c else c["id"],
         sa.cast(c.id, sa.Text) if "id" in c else sa.null(), c.get("claim_id"),
         c.get("message_id"), c.get("sha256"), replay=replay,
-        output_kind=c.get("output_kind"), content=c.get("content"),
-        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
+        deed=_deed_inputs(source, c),
         post=(c.network, c.item_id) if source == "social_item" else None, part=c.get("part"),
     )
 
@@ -731,9 +715,6 @@ def _history_rows(
     digest = image.op("->>")(sa.literal_column("'sha256'"))
     revoked = _row_revoked(
         unit, source, versions.c.graph_id, id_key, claim_key, message_id, digest,
-        output_kind=image.op("->>")(sa.literal_column("'output_kind'")),
-        content=image["content"],
-        authority_intention=image.op("->>")(sa.literal_column("'authority_intention'")),
         deed=(
             image.op("->>")(sa.literal_column("'started_by'")),
             image.op("->>")(sa.literal_column("'intention_id'")), image["items"],

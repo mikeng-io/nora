@@ -12,7 +12,6 @@ from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
 from nora.memory.app.act_scope import internal_rows as internal_rows
-from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import mark_social_act as mark_social_act
 from nora.memory.app.act_scope import note_pass_end as note_pass_end
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
@@ -23,7 +22,6 @@ from nora.memory.app.act_scope import portal_corpus as portal_corpus
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
 from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
-from nora.memory.app.act_scope import record_pass_handoff_note as record_pass_handoff_note
 from nora.memory.app.act_scope import record_pass_lost_tools as record_pass_lost_tools
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_started_by as record_pass_started_by

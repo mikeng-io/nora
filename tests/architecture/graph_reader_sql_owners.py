@@ -86,7 +86,6 @@ ENGINE_SQL_OWNERS = (
             "read_routes",
             "read_versions",
             "_row_revoked",
-            "handoff_note_revoked",
             "_stay_place",
             "_stay_label",
             "_stay_kind",

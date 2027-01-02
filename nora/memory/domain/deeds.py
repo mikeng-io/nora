@@ -76,7 +76,6 @@ class FoldedDeed:
     urgent: bool
     started_by: str | None
     intention_id: str | None
-    handoff_note_id: str | None
     items: tuple[str, ...]
     stimulus_items: tuple[str, ...]
     identities: tuple[str, ...]
@@ -127,10 +126,9 @@ def _act_label(act_kind: str, executor: str) -> str:
 
 
 def is_self_act_record(row: RowFacts) -> bool:
-    """Whether `row` is a deed, handoff note, or deed answer (grounds only Nora's own acts)."""
+    """Whether `row` is a deed or a deed answer (grounds only Nora's own acts)."""
     return row.table == "graph_deed" or (
-        row.table == "nora_pass_output"
-        and row.output_kind in ("handoff_note", "deed_answer")
+        row.table == "nora_pass_output" and row.output_kind == "deed_answer"
     )
 
 
@@ -171,7 +169,6 @@ class _CollectedItems:
     tool_calls: list[dict[str, Any]]
     failures: list[str]
     silences: list[dict[str, Any] | None]
-    handoff_note_id: str | None
     started_by: str | None
     intention_id: str | None
     incomplete: bool
@@ -186,8 +183,6 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
     tool_calls: list[dict[str, Any]] = []
     failures: list[str] = []
     silences: list[dict[str, Any] | None] = []
-    handoff_note_id: str | None = None
-    note_ordinal = 0
     started_by: str | None = None
     intention_id: str | None = None
     incomplete = False
@@ -226,12 +221,6 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
         elif item.kind == "started":
             if isinstance(item.content, dict) and isinstance(item.content.get("by"), str):
                 started_by = item.content["by"]
-        elif item.kind == "handoff_note":
-            # The note on the act that ended the pass stands; an earlier one was superseded.
-            content = item.content if isinstance(item.content, dict) else {}
-            ordinal = int(content.get("ordinal") or 0)
-            if ordinal >= note_ordinal:
-                handoff_note_id, note_ordinal = item.id, ordinal
         elif item.kind == "lost_tool":
             incomplete = True
         elif item.kind == "expression":
@@ -253,7 +242,7 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
 
     return _CollectedItems(
         acts, latest_outcomes, tool_calls, failures, silences,
-        handoff_note_id, started_by, intention_id, incomplete, has_expression, spoke,
+        started_by, intention_id, incomplete, has_expression, spoke,
     )
 
 
@@ -267,8 +256,7 @@ def _deed_outcome(
             and collected.latest_outcomes[act_id][0] == "done"
             for act_id, info in collected.acts.items()
         )
-        # A look's private note alone is a call that sent nothing: its silence is on record.
-        or (not collected.silences and any(map(_is_plain_local_reply, collected.tool_calls)))
+        or any(map(_is_plain_local_reply, collected.tool_calls))
     )
     end_reason: str | None = None
     outcome: DeedOutcome
@@ -336,8 +324,7 @@ def fold_deed(
         # A called pass that never answered failed, even when a crash left no failure item.
         (occasion == "called" and not answered) or
         # However a call ends, it leaves one.
-        occasion == "live" or
-        collected.handoff_note_id is not None or collected.incomplete or bool(collected.failures)
+        occasion == "live" or collected.incomplete or bool(collected.failures)
         or bool(non_delivery_acts) or bool(bad_deliveries) or bool(non_reply_tools)
         or collected.has_expression or silence_has_reason
         or (occasion == "called" and bool(collected.silences))
@@ -360,7 +347,7 @@ def fold_deed(
         or revision > 1
         or (any(_is_heads_up(call) for call in collected.tool_calls) and not answered)
     )
-    needs_answer = collected.handoff_note_id is not None or has_failure or has_unfinished
+    needs_answer = has_failure or has_unfinished
     urgent = bool(
         proactive and (
             any(r in _URGENT_FAILURE_REASONS for r in collected.failures)
@@ -378,11 +365,8 @@ def fold_deed(
         occasion=occasion, revision=revision, text=text, outcome=outcome,
         incomplete=collected.incomplete, needs_answer=needs_answer, urgent=urgent,
         started_by=collected.started_by, intention_id=collected.intention_id,
-        handoff_note_id=collected.handoff_note_id,
         items=tuple(item.id for item in items),
-        stimulus_items=tuple(
-            item.id for item in items if item.kind not in ("handoff_note", "started")
-        ),
+        stimulus_items=tuple(item.id for item in items if item.kind != "started"),
         identities=tuple(sorted({p for item in items for p in item.identities if p})),
         occurred_at=occurred_at, asserted_at=occurred_at,
     )

@@ -22,18 +22,18 @@ from nora.infra.sql.schema import MESSAGES
 from nora.memory import (
     ActEnvelope,
     active_act_authority,
-    record_pass_handoff_note,
     settle_pass,
     wire,
 )
 from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.app.act_scope import record_pass_tool
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.threads import thread_address
 from tests.builders import HONG_KONG
 from tests.infra.test_full_rooms import _bare_rooms
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
-from tests.infra.test_pass_leftovers import opening, wiring
+from tests.infra.test_pass_leftovers import opening, tool_use, wiring
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 
 _MS = 1_795_000_000_127
@@ -80,8 +80,8 @@ async def test_a_live_conversation_shows_as_a_thread_with_its_ending_and_account
                              intention=outcome.id):
         await delivery.run("platform.reply", ConversationTarget("signal", ROOM, "group"),
                            "pass-reply", 0, sent, fulfils=True)
-        # What it leaves for later makes the pass a deed: the account the thread shows.
-        await record_pass_handoff_note("Ask who else comes")
+        # A look beside the reply makes the pass a deed: the account the thread shows.
+        await record_pass_tool(tool_use("web_search"), "ok", {})
         await settle_pass()
     await wire.condition_matcher(scenario.engine).run_once()
     # No writer on this path left a room without its platform.
@@ -92,4 +92,4 @@ async def test_a_live_conversation_shows_as_a_thread_with_its_ending_and_account
     thread = read.payload
     assert (thread.text, thread.ending) == ("Book the table", "achieved")
     assert [(deed.text, deed.outcome) for deed in thread.happened] == [
-        ("Called pass: ended answered.", "answered")]
+        ("Called pass: 1 outside tool (ok); ended answered.", "answered")]

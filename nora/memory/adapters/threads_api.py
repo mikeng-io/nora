@@ -172,7 +172,7 @@ class ThreadClosed(BaseModel):
 
 
 class ThreadDeed(BaseModel):
-    """A deed's account: its sentence, outcome and time; never its handoff note."""
+    """A deed's account: its sentence, outcome and time."""
 
     kind: Literal["deed"] = "deed"
     text: str | None = None

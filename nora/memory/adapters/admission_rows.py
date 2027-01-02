@@ -176,8 +176,7 @@ class SqlAdmissionRows:
         room = await self._identity.stored_room(origin, unit, platform=platform) if origin else None
         author: IdentityAuthor | Literal["nora"] | None = None
         if row.get("document_write") or table == "graph_deed" or (
-            table == "nora_pass_output"
-            and row.get("output_kind") in ("handoff_note", "deed_answer")
+            table == "nora_pass_output" and row.get("output_kind") == "deed_answer"
         ):
             author = "nora"
         if table in _SPEECH:

@@ -7,8 +7,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.domain.lineage import Lineage
-from nora.memory import ActAuthority, record_pass_handoff_note
-from nora.memory.app.act_scope import act_event
 from nora.memory.domain.admission import Admitted, Refusal, decide_admission
 from nora.memory.domain.admission_proposals import (
     Condition,
@@ -48,7 +46,7 @@ def _tool_item(
     return DeedItem(item_id, "tool_call", at, ROOM, "called", [json.dumps(payload)])
 
 
-def test_answer_only_leaves_no_deed_but_handoff_note_does() -> None:
+def test_answer_only_leaves_no_deed() -> None:
     reply_act = DeedItem(
         "act-1", "delivery", AT, ROOM, "called",
         {"act": "a1", "executor": "platform.reply", "destination": ROOM, "fulfils": True},
@@ -61,18 +59,6 @@ def test_answer_only_leaves_no_deed_but_handoff_note_does() -> None:
     reply_tool = _tool_item("tc-1", "message_send", "ok", arguments={"message": "Hello"})
 
     assert fold_deed(UNIT, "pass-1", False, AT, (reply_act, reply_outcome, reply_tool)) is None
-
-    note = DeedItem(
-        "note-1", "handoff_note", AT + timedelta(seconds=2), ROOM, "called",
-        {"text": "Private reminder to revisit next week", "do_not_share": False},
-    )
-    deed = fold_deed(UNIT, "pass-1", False, AT, (reply_act, reply_outcome, reply_tool, note))
-    assert deed is not None
-    assert deed.outcome == "answered"
-    assert deed.needs_answer is True
-    assert deed.handoff_note_id == "note-1"
-    assert "Private reminder" not in deed.text
-    assert "note-1" not in deed.stimulus_items
 
 
 @pytest.mark.parametrize(("cameras", "told"), [
@@ -104,19 +90,6 @@ def test_a_document_write_is_counted_once_under_what_was_done(tool: str | None, 
     deed = fold_deed(UNIT, "pass-1", False, AT, tuple(items))
     assert deed is not None
     assert deed.text == f"Called pass: {said}; ended failed."
-
-
-async def test_a_lost_handoff_note_marks_the_record_and_never_fails_the_settled_send(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    class Envelope:
-        async def record_handoff_note(self, *args: object, **kwargs: object) -> None:
-            raise RuntimeError(f"store down {args}")
-
-    with act_event("trigger", ActAuthority(UNIT, None), Envelope()) as active:  # type: ignore[arg-type]
-        assert await record_pass_handoff_note("Decided to wait for Friday") is False
-        assert active.lost_tool_records == 1
-    assert "RuntimeError" in caplog.text and "Friday" not in caplog.text
 
 
 def test_tool_deed_hides_arguments_queries_and_results_and_rebuilds_identically() -> None:
@@ -222,7 +195,6 @@ def test_delegation_terminal_outcome_refolds_revision_and_text(
     ("cited_id", "table", "kind", "basis", "output_kind"),
     [
         ("deed-1", "graph_deed", "aggregate", "computed", None),
-        ("note-1", "nora_pass_output", "item", "observed", "handoff_note"),
         ("ans-1", "nora_pass_output", "item", "observed", "deed_answer"),
     ],
 )
@@ -308,7 +280,7 @@ def test_self_act_evidence_refused_as_echo_except_claim_about_nora(
         "echo", "citations", cited_id,
     )
 
-    # Positive control: claim about Nora's own acts citing the deed/note/answer is admitted.
+    # Positive control: claim about Nora's own acts citing the deed or answer is admitted.
     claim_about_nora = CreateClaim(
         id="claim-nora",
         basis="inferred",
@@ -323,16 +295,6 @@ def test_self_act_evidence_refused_as_echo_except_claim_about_nora(
     )
     admitted = decide_admission(claim_about_nora, ctx, shown, rows, refs)
     assert isinstance(admitted, Admitted)
-
-
-def test_the_note_on_the_act_that_ended_the_pass_is_the_one_kept() -> None:
-    notes = tuple(
-        DeedItem(key, "handoff_note", AT, ROOM, "proactive", {"text": key, "ordinal": ordinal})
-        for key, ordinal in (("a-last", 1), ("b-first", 0))
-    )
-    deed = fold_deed(UNIT, "pass-1", True, AT, notes)
-    assert deed is not None and deed.handoff_note_id == "a-last"
-    assert set(deed.items) == {"a-last", "b-first"}
 
 
 def test_a_stored_trigger_links_the_deed_but_never_makes_one() -> None:

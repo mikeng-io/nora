@@ -50,7 +50,7 @@ from nora.memory import (
     WakeClaim,
     WakeGroup,
     act_pass,
-    record_pass_handoff_note,
+    record_pass_failure,
     settle_pass,
 )
 from nora.memory.adapters.act_store import SqlActStore
@@ -146,10 +146,10 @@ async def _everything(engine) -> None:
     for source in SOURCES:
         await _Writer(engine, registration).write(source)
     stimuli, acts = SqlGraphStimuli(engine), SqlActStore(engine, registration)
-    context = replace(_PASS, pass_id="pass-with-a-note")  # noqa: S106
+    context = replace(_PASS, pass_id="pass-cut-short")  # noqa: S106
     authority = ActAuthority(_UNIT, _PERSON, room=_PASS.room, pass_context=context)
     with act_pass(authority, ActEnvelope(acts)):
-        await record_pass_handoff_note("Generated note.")
+        await record_pass_failure(timed_out=True)
         await settle_pass()
     failed = Act(ActIdentity("test-executor", _PASS.pass_id, 0), "delivery", "test-destination",
                  replace(authority, pass_context=_PASS), "unknown")

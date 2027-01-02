@@ -32,7 +32,7 @@ from nora.memory.adapters.query_engine_ranges import (
     occurrence_counts,
     own_words,
 )
-from nora.memory.adapters.query_engine_rows import _as_of, handoff_note_revoked
+from nora.memory.adapters.query_engine_rows import _as_of
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -464,35 +464,7 @@ async def _deed_details(
         key: _answered_revision(row.image or {}, covered[key])
         for key, row in deeds.items() if key in covered
     }
-    note_ids = [
-        str(note_id)
-        for key, row in deeds.items()
-        if answered.get(key, 0) < 1 and (note_id := (row.image or {}).get("handoff_note_id"))
-    ]
-    notes: dict[str, dict[str, Any]] = {}
-    if note_ids:
-        note_stmt = sa.select(out.graph_id, out.content, out.exposure).where(
-            out.unit == read.unit, out.graph_id.in_(sorted(set(note_ids))),
-            out.output_kind == "handoff_note", out.state == "live",
-            ~sa.func.nora_graph_revoked(out.unit, out.graph_id),
-            ~handoff_note_revoked(out.unit, out.output_kind, out.content, out.authority_intention),
-        )
-        if ceiling is not None:
-            note_stmt = note_stmt.where(out.asserted_at <= ceiling)
-        for note_id, content, exposure in (await read._conn.execute(note_stmt)).all():
-            if isinstance(content, Mapping) and isinstance(content.get("text"), str):
-                notes[note_id] = {
-                    "text": content["text"],
-                    "do_not_share": bool(content.get("do_not_share")) or exposure != "external",
-                }
-    details: dict[str, dict[str, Any]] = {}
-    for key, row in deeds.items():
-        entry: dict[str, Any] = {"answered_revision": answered.get(key, 0)}
-        note_id = (row.image or {}).get("handoff_note_id")
-        if entry["answered_revision"] < 1 and isinstance(note_id, str) and note_id in notes:
-            entry["handoff_note"] = notes[note_id]
-        details[key] = entry
-    return details
+    return {key: {"answered_revision": answered.get(key, 0)} for key in deeds}
 
 
 def _marked(content: object, mark: PlaceMark | None) -> object:

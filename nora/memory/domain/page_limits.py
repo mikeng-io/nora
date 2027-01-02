@@ -20,7 +20,7 @@ def on_a_page(
     """Whether a page may hold this row at all. `private` is the viewer's own private chat."""
     if image.get("exposure") not in ("external", "location"):
         return False
-    if source == "graph_deed" or image.get("output_kind") == "handoff_note":
+    if source == "graph_deed":
         return False  # Of a deed only its account leaves.
     if image.get("conversation_type") == "dm" and image.get("origin_room") not in private:
         # The address of a private chat may be nobody's any more: what it was then still holds.

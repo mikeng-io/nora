@@ -437,7 +437,6 @@ async def write_deed(
         "needs_answer": folded.needs_answer,
         "started_by": folded.started_by,
         "intention_id": folded.intention_id,
-        "handoff_note_id": folded.handoff_note_id,
         "items": list(folded.items),
     }
     statement = insert(GRAPH_DEED).values(row)

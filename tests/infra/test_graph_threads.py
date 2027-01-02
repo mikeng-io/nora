@@ -28,7 +28,7 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, INTENTION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
-from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
+from nora.memory import ActAuthority, ActEnvelope, act_pass, settle_pass
 from nora.memory.adapters import query_engine_member
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.app.threads import THREAD_BUDGET, ThreadReads
@@ -42,7 +42,7 @@ from nora.policy import Conversation, Policy
 from nora.testing.standings import StandingsOneByOne
 from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import ScopeViews, managed_member_access
-from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
+from tests.infra.test_pass_leftovers import CONTEXT, opening, tool_use, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
 from tests.infra.test_situation_staleness import intention
 
@@ -50,7 +50,7 @@ A, B = "fixture-thread-a", "fixture-thread-b"
 #: Each one's private chat with Nora is addressed by who holds it.
 DM_A, DM_B = A, B
 CANARY = "CANARY_THREADS_7731"
-NOTE = "handoff_words_never_shown_4410"
+ASKED = "asked_words_never_shown_4410"
 COORD = "22.3193, 114.1694"
 GROUP_KEY = f"signal:{ROOM}"
 
@@ -258,8 +258,10 @@ class _World:
         context = self.context(room, pass_id=pass_id)
         authority = replace(ActAuthority(UNIT, room=room, pass_context=context),
                             intention=intention)
-        with act_pass(authority, ActEnvelope(self.acts)):
-            await record_pass_handoff_note(NOTE)
+        envelope = ActEnvelope(self.acts)
+        with act_pass(authority, envelope):
+            await envelope.record_tool(
+                authority, 0, tool_use("web_search", query=ASKED), "ok", {}, native=True)
             await settle_pass()
 
     async def edge(self, source: str, target: str, kind: str) -> None:
@@ -332,7 +334,7 @@ async def test_nothing_from_another_persons_direct_room_changes_a_byte(world, sc
     after = (_dump(await reads.list_threads(A, unit=UNIT)),
              _dump(await reads.get_thread(A, thread_id=address), detail=True))
     assert after == before
-    assert "Private" not in "".join(after) and NOTE not in "".join(after)
+    assert "Private" not in "".join(after) and ASKED not in "".join(after)
     # Positive control: B, whose private chat it is, sees all that came from it, and what was
     # drawn from it and the group room together: each part of it was said to B.
     mine = (await reads.get_thread(B, thread_id=address)).payload
@@ -363,9 +365,9 @@ async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenari
     assert closed.ended_at is not None and closed.id.startswith("intention:")
     # Only the account crosses the internal floor: the internal closed-by edge does not.
     assert closed.closed_by is None
-    assert deed.text == "Called pass: ended failed." and deed.outcome == "failed"
+    assert deed.text == "Called pass: 1 web search (ok); ended failed." and deed.outcome == "failed"
     raw = _dump(await reads.get_thread(A, thread_id=thread.id), detail=True)
-    for never in (NOTE, keys["plan"], "handoff", ROOM, DM_A):
+    for never in (ASKED, keys["plan"], ROOM, DM_A):
         assert never not in raw
 
 

@@ -14662,7 +14662,7 @@
     "type": "object"
    },
    "ThreadDeed": {
-    "description": "A deed's account: its sentence, outcome and time; never its handoff note.",
+    "description": "A deed's account: its sentence, outcome and time.",
     "properties": {
      "at": {
       "anyOf": [
