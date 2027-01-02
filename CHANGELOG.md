@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.143](https://github.com/mikeng-io/nora/compare/v8.0.142...v8.0.143) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cli:** doctor asks the operator's own answers for her model and accounts ([f183438](https://github.com/mikeng-io/nora/commit/f1834387f2f518a1c828be0d213068671ca71798))
+* **cli:** doctor keeps its report without a file, and a model nobody asked is no fault ([6e8420c](https://github.com/mikeng-io/nora/commit/6e8420c115e8b54798e38175541771dd75617bf1))
+* **install:** a new Nora has a group, and her first person may talk with her ([1554f97](https://github.com/mikeng-io/nora/commit/1554f97e78724940f0bce96e313baddf5ce81588))
+* **install:** doctor knows a failing connection by the name that she gives it ([ebeb864](https://github.com/mikeng-io/nora/commit/ebeb864bcf1f068af4d6cf8f2ccf92a94d553c11))
+
 ## [8.0.142](https://github.com/mikeng-io/nora/compare/v8.0.141...v8.0.142) (2027-01-02)
 
 
