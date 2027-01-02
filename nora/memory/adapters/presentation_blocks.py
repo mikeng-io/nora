@@ -53,7 +53,7 @@ class GraphPresentationBlocks:
     def __init__(
         self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str], zone: ZoneInfo,
     ) -> None:
-        self._now = now
+        self._now = now.astimezone(zone)  # each row tells its time in the zone of `now`
         self._zone = zone
         self._room = room
         self._dm_rooms = dm_rooms
