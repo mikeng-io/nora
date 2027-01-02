@@ -7,6 +7,7 @@ import ast
 import copy
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from tests.builders import HONG_KONG
 
@@ -531,7 +532,7 @@ def _wake_specs(admission: object = None) -> dict:
     from tests.infra.test_pass_anchors import NOW
 
     surface = WakeToolSurface(
-        admission, None, lambda platform, id_: Room(
+        admission or SimpleNamespace(zone=HONG_KONG), None, lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None,
         ), Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
     )
