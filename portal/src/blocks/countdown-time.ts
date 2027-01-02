@@ -1,6 +1,6 @@
-// Time left to an event, in Hong Kong time (UTC+8, no daylight saving) unless the page
-// that shows it brings another calendar. The figure is computed from an injected `now`
-// (epoch ms) so it is testable and the component can keep the clock to itself.
+// Time left to an event, on the calendar that the page brings: the event's day and hour are
+// meant there. The figure is computed from an injected `now` (epoch ms) so it is testable and
+// the component can keep the clock to itself.
 
 export type Remaining =
   | { kind: "days"; days: number }
@@ -10,21 +10,9 @@ export type Remaining =
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
-const HK = 8 * 3_600_000;
 
-/** The target instant, epoch ms; NaN when the date or time cannot be read. */
-export function targetInstant(date: string, time?: string): number {
-  return Date.parse(`${date}T${time ?? "00:00"}:00+08:00`);
-}
-
-/** The calendar date in Hong Kong at `now`, as YYYY-MM-DD. */
-export function hkDate(now: number): string {
-  return new Date(now + HK).toISOString().slice(0, 10);
-}
-
-/** Where the event's day and hour are meant: the date there at a moment, and the moment of a date and time there. */
+/** Where the event's day and hour are meant: the date there at a moment, and the moment of a date and time there, NaN when it cannot be read. */
 export type Calendar = { dateAt: (now: number) => string; instant: (date: string, time?: string) => number };
-const HONG_KONG: Calendar = { dateAt: hkDate, instant: targetInstant };
 
 /** Whole calendar days from one YYYY-MM-DD to a later one (both read as UTC dates, so no clock enters). */
 function daysBetween(from: string, to: string): number {
@@ -36,7 +24,7 @@ function daysBetween(from: string, to: string): number {
  * itself; "today" once it has started, which without a time is at 00:00; "passed" from the next
  * day. null when the target cannot be read.
  */
-export function remaining(date: string, time: string | undefined, now: number, calendar = HONG_KONG): Remaining | null {
+export function remaining(date: string, time: string | undefined, now: number, calendar: Calendar): Remaining | null {
   const target = calendar.instant(date, time);
   if (!Number.isFinite(target) || !Number.isFinite(now)) return null;
   const today = calendar.dateAt(now);
