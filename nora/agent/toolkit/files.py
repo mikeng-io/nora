@@ -3,7 +3,6 @@ from __future__ import annotations
 import mimetypes
 import re
 from collections.abc import Mapping
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.transcript import _INBOX_SUFFIX
@@ -21,6 +20,7 @@ from nora.domain.instagram_links import parse_link as _parse_instagram_link
 from nora.domain.media import (
     handle_hex,
 )
+from nora.domain.time_text import local_ms
 
 
 def _file_handle_pointer(file_code: str) -> dict:
@@ -187,4 +187,4 @@ def _file_modified(ms: int | None, zone: ZoneInfo) -> str:
     """Render the provider's modification time in her zone."""
     if ms is None:
         return ""
-    return datetime.fromtimestamp(ms / 1000, tz=zone).isoformat(timespec="minutes")
+    return local_ms(ms, zone)

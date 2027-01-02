@@ -58,6 +58,7 @@ from nora.infra.social import (
     SocialRouter,
 )
 from nora.testing import FakeSocialProvider, FakeSocialSubjectIndex
+from tests.builders import HONG_KONG
 
 IMPLS = [
     OpenCliBridgeClient, InstagramSocialClient, SocialRouter, FakeSocialProvider,
@@ -160,7 +161,7 @@ async def arm(request):
     await server.start_server()
     root = str(server.make_url("")).rstrip("/")
     opencli = OpenCliBridgeClient(bridge_url=root, timeout_seconds=5.0)
-    instagram = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
+    instagram = InstagramSocialClient(base_url=root, timeout_seconds=5.0, zone=HONG_KONG)
     if request.param == "opencli":
         built: tuple[SocialProvider, dict] = (opencli, _DEFAULT_READ)
     elif request.param == "instagram":
@@ -185,7 +186,7 @@ def dead_arm(request):
     which needs no server at all."""
     opencli = OpenCliBridgeClient(bridge_url="http://127.0.0.1:1", timeout_seconds=1.0)
     instagram = InstagramSocialClient(
-        base_url="http://127.0.0.1:1", timeout_seconds=1.0,
+        base_url="http://127.0.0.1:1", timeout_seconds=1.0, zone=HONG_KONG,
     )
     if request.param == "opencli":
         return opencli, _DEFAULT_READ
@@ -338,7 +339,7 @@ async def test_the_tier_ladder_answers_outside_r27s_three_states(subjects, expec
     nothing was read: an `ambiguous` or a `refused` that had performed a read
     would be `unavailable` instead."""
     client = InstagramSocialClient(
-        base_url="http://127.0.0.1:1", timeout_seconds=1.0,
+        base_url="http://127.0.0.1:1", timeout_seconds=1.0, zone=HONG_KONG,
     )
     router = SocialRouter(
         default=None,

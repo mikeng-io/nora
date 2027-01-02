@@ -16,6 +16,7 @@ from nora.domain.models import PersonRef
 from nora.domain.ports import JobResult, JobStatus
 from nora.domain.prompt import escape
 from nora.domain.reminders import Reminder
+from nora.domain.time_text import local_time
 
 Entry = Literal["escaped", "carried", "joined", "system"]
 
@@ -348,14 +349,10 @@ ABOUT_MISSING: Mapping[AboutMissing, str] = {
 # ---- the Instagram summons' head ---------------------------------------------
 
 
-def _utc_minute(moment: datetime) -> str:
-    return moment.strftime("%Y-%m-%d %H:%M")
-
-
 @dataclass(frozen=True)
 class SummonsHead:
-    """Frame the summons outside the blocks. Supply UTC because the header labels the instant as
-    UTC. Escape the attributed username.
+    """Frame the summons outside the blocks. The time is told in the zone that `now`
+    carries. Escape the attributed username.
     """
 
     now: datetime
@@ -369,7 +366,7 @@ class SummonsHead:
             "you send is posted once, as a public reply to that comment, where "
             f"strangers read it. A reply longer than {_figure(self.max_chars)} characters "
             "is not posted at all. Saying nothing is a complete answer. It is now "
-            f"{_utc_minute(self.now)} UTC. {_put(self.summoned_by)} tagged "
+            f"{local_time(self.now, self.now.tzinfo)}. {_put(self.summoned_by)} tagged "
             f"you {_put(self.summoned, 'system')}. Under each item of the post is "
             "what a reading of it before this turn found, or that it was not read."
         )

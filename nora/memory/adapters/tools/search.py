@@ -23,6 +23,7 @@ from nora.agent.toolkit.results import (
 from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
+from nora.domain.time_text import local_time
 from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
@@ -101,7 +102,7 @@ class GraphReadTools:
         if start > end:
             return {"status": "nothing_found", "note": (
                 "That window is outside what this search reaches: "
-                f"{_day(bounds.since, zone)} to {_day(bounds.until, zone)}."
+                f"{local_time(bounds.since, zone)} to {local_time(bounds.until, zone)}."
             )}
         bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))
         view = await room.scope() if room is not None else None
@@ -364,7 +365,7 @@ def _read_payload(
     rows: str, start: datetime, end: datetime, search: bool, subject_note: str,
     already_in_pass: bool, *, kind: SearchKind | None, zone: ZoneInfo,
 ) -> dict:
-    window = f"{_day(start, zone)} to {_day(end, zone)}"
+    window = f"{local_time(start, zone)} to {local_time(end, zone)}"
     if result.coverage is not None:
         label = "Complete" if result.coverage == "complete" else "Partial"
         count = (
@@ -444,10 +445,6 @@ def _bounded_rows(
         else:
             high = count - 1
     return kept, payload
-
-
-def _day(at: datetime, zone: ZoneInfo) -> str:
-    return at.astimezone(zone).isoformat(timespec="minutes")
 
 
 _GRAPH_NOTES = {

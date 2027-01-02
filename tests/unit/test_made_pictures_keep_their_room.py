@@ -234,6 +234,7 @@ async def test_with_member_lists_unread_the_room_keeps_its_own_and_the_rest_is_u
     world.hold(GAMES, sha=OWN)
     out = await world.search(GAMES)
     assert [r["handle"] for r in out["results"]] == [OWN_CODE]
+    assert out["results"][0]["created_at"].endswith("+08:00"), "in her zone, no bare number"
     assert "there may be more" in out["note"]
     assert await world.sent(GAMES, OWN_CODE) == "ok"
 

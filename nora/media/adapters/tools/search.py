@@ -28,6 +28,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
+from nora.domain.time_text import local_ms
 from nora.memory import note_beside, note_rooms, remember_tool_words
 
 log = logging.getLogger("nora.tools")
@@ -109,7 +110,7 @@ def _make_media_search(deps):
                 "handle": obj.handle,
                 "title": obj.title or obj.description[:80],
                 "prompt": obj.prompt,
-                "created_at_ms": obj.created_at_ms,
+                "created_at": local_ms(obj.created_at_ms, deps.zone),
             }
             for obj in shown
         ]

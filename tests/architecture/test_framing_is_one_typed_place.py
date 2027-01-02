@@ -72,11 +72,11 @@ NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("SummonsHead", "self.summoned", "system"): "`age(...)`, computed from two instants",
 }
 
-#: The helpers a placeholder may call. Anything else a builder interpolates is a
-#: raw value or an unreviewed function; adding to this list is the review. Each
-#: is defined in framing (`test_clean_calls_are_exactly_the_helpers_framing_defines`).
+#: The helpers a placeholder may call. Anything else a builder interpolates is a raw value or an
+#: unreviewed function; adding to this list is the review. Each is defined in framing
+#: (`test_clean_calls_are_exactly_the_helpers_framing_defines`) but the one writer of times.
 CLEAN_CALLS: frozenset[str] = frozenset({
-    "_put", "_figure", "stamp", "_name", "_utc_minute",
+    "_put", "_figure", "stamp", "_name", "local_time",
     "_decided", "_about", "_outcome", "_documents", "len",
 })
 
@@ -519,9 +519,9 @@ def test_clean_calls_are_exactly_the_helpers_framing_defines():
     defined = {
         n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     } - {"render"}
-    assert defined == set(CLEAN_CALLS) - {"len"}, {
+    assert defined == set(CLEAN_CALLS) - {"len", "local_time"}, {
         "defined, not listed (a helper nobody reviewed)": sorted(defined - set(CLEAN_CALLS)),
-        "listed, not defined": sorted(set(CLEAN_CALLS) - {"len"} - defined),
+        "listed, not defined": sorted(set(CLEAN_CALLS) - {"len", "local_time"} - defined),
     }
 
 

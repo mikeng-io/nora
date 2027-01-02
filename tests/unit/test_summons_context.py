@@ -10,6 +10,7 @@ of ours does). And what was left out is COUNTED, never silently absent.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from nora.domain.summons import (
     tags_handle,
     with_readings,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
 SUMMONS_ID = "8c1f6c55-0000-4000-8000-000000000001"
@@ -103,7 +105,7 @@ def test_items_past_the_cap_are_counted_not_dropped():
 
 def test_the_render_carries_an_age_on_everything_and_says_which_end_is_newest():
     text = render_summons(_context())
-    assert "It is now 2026-09-25 12:00 UTC" in text
+    assert "It is now 2026-09-25T12:00+00:00." in text
     assert "@miles_example tagged you 5m ago" in text
     assert "posted by @bird_account 2d ago" in text
     assert "Oldest first; the last line is the newest." in text
@@ -193,7 +195,7 @@ def test_the_ages_are_measured_from_when_the_reading_ended():
     later = NOW + timedelta(minutes=3)
     ctx = with_readings(_context(post=_post(1)), (ItemReading("unreadable"),), now=later)
     text = render_summons(ctx)
-    assert "It is now 2026-09-25 12:03 UTC" in text
+    assert "It is now 2026-09-25T12:03+00:00." in text
     assert "@miles_example tagged you 8m ago" in text
 
 
@@ -369,6 +371,14 @@ def test_an_empty_question_means_the_post():
 def test_ages(delta, said):
     from nora.domain.summons import age
     assert age(NOW - delta, NOW) == said
+
+
+def test_an_old_date_and_the_time_now_are_those_of_her_zone():
+    """20:00 in UTC is the next day in Hong Kong."""
+    from nora.domain.summons import age
+    here = NOW.astimezone(HONG_KONG)
+    assert age(datetime(2026, 6, 27, 20, tzinfo=UTC), here) == "on 2026-06-28"
+    assert "It is now 2026-09-25T20:00+08:00." in render_summons(replace(_context(), now=here))
 
 
 def test_an_item_carries_no_code_like_label_and_no_url():

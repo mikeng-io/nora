@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.ports import ToolSpec
@@ -201,7 +202,7 @@ class SummonsOccasion:
         max_age: timedelta,
         limits: Mapping[str, Any],
         timeout_seconds: float,
-        clock: Callable[[], datetime],
+        clock: Callable[[], datetime], zone: ZoneInfo,
         media_read_seconds: float = MEDIA_READ_SECONDS,
         media_item_seconds: float = MEDIA_ITEM_SECONDS,
         content_checks: bool = True,
@@ -221,7 +222,8 @@ class SummonsOccasion:
         self._max_age = max_age
         self._limits = dict(limits)
         self._timeout_seconds = timeout_seconds
-        self._clock = clock
+        # What she is told counts from it, and carries its zone.
+        self._clock: Callable[[], datetime] = lambda: clock().astimezone(zone)
         self._media_read_seconds = media_read_seconds
         self._media_item_seconds = media_item_seconds
 

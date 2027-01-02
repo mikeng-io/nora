@@ -10,6 +10,7 @@ from nora.engagement.context import TranscriptInjection
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 
 # The called turn's instant; the replayed trigger is stamped at it.
 _T = 1_790_000_000_000
@@ -80,6 +81,7 @@ async def _replayed_turn(
         record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
         metrics=Metrics(), as_of=as_of,
         quote_window=QuoteWindow(record_store=store, metrics=Metrics(), quote_margin=1),
+        zone=HONG_KONG,
     )
     return trigger, replayed, assembler
 
@@ -114,6 +116,7 @@ async def test_without_a_replay_clock_a_row_stamped_past_the_wall_clock_stays_vi
     assembler = TranscriptInjection(
         record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
         metrics=Metrics(), quote_window=QuoteWindow(record_store=store, metrics=Metrics()),
+        zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request(ahead))
@@ -131,6 +134,7 @@ async def test_without_a_replay_clock_two_messages_in_one_millisecond_both_stay(
     assembler = TranscriptInjection(
         record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
         metrics=Metrics(), quote_window=QuoteWindow(record_store=store, metrics=Metrics()),
+        zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request(second))

@@ -9,6 +9,7 @@ from nora.domain.observation_render import observation_summary
 from nora.domain.observations import Observation, SourceScope
 from nora.domain.offers import OfferPayload, offer_problem
 from nora.platform.bridge.rehydrate import observation_from_dict, observation_to_dict
+from tests.builders import HONG_KONG
 
 SCOPE = SourceScope("signal", "nora", "generated-room")
 ADA, BEN = "generated-ada", "generated-ben"
@@ -46,9 +47,9 @@ def test_the_latest_pick_stands_and_everyone_asked_answers_it():
 
 
 def test_a_pass_reads_who_picked_what_in_words():
-    assert observation_summary(_pick(ADA, "2", "Garden")) == (
+    assert observation_summary(_pick(ADA, "2", "Garden"), zone=HONG_KONG) == (
         f"{ADA} picked “Garden” for “Where to?”")
-    assert "Harbour" in observation_summary(_seen(OFFER))
+    assert "Harbour" in observation_summary(_seen(OFFER), zone=HONG_KONG)
 
 
 def test_no_platform_can_report_a_pick():

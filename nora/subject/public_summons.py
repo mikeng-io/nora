@@ -51,6 +51,7 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
         handle='noraexample', mode='dry_run', max_age=timedelta(hours=1),
         limits=subject.deps.engagement._limits,
         timeout_seconds=subject.cfg.llm.timeout_seconds, clock=lambda: context.now,
+        zone=subject.cfg.cognition.zone,
         content_checks=subject.cfg.content_checks.enabled,
     )
     try:

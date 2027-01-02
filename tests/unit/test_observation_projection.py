@@ -25,6 +25,7 @@ from nora.domain.observations import (
     PollPayload,
     SourceScope,
 )
+from tests.builders import HONG_KONG
 
 SCOPE = SourceScope(platform="signal", account_key="acct",
                     conversation_id="conv-1")
@@ -101,10 +102,10 @@ def test_named_votes_report_a_labelled_subset_tally_without_aggregates():
     RECORDED SUBSET, on both read surfaces."""
     head = _fold(_poll_create(), _vote("u1", "a", 2), _vote("u2", "b", 3),
                  _vote("u3", "b", 4))
-    summary = head_summary(head)
+    summary = head_summary(head, zone=HONG_KONG)
     assert "recorded subset" in summary
     assert "no=2" in summary and "yes=1" in summary
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert _tally_by_label(detail["recorded_tally"]) == {"yes": 1, "no": 2}
     assert detail["recorded_voters"] == 3          # unique voters
     assert detail["recorded_selections"] == 3      # selection count
@@ -120,7 +121,7 @@ def test_multiselect_counts_each_option_and_keeps_voters_distinct():
     # A selection is a set: repeated refs from one voter cannot add votes.
     head = _fold(_poll_create(), _select("u1", ("a", "b", "a"), 2),
                  _select("u2", ("b",), 3))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert _tally_by_label(detail["recorded_tally"]) == {"yes": 1, "no": 2}
     assert detail["recorded_voters"] == 2       # two unique people …
     assert detail["recorded_selections"] == 3   # … cast three selections
@@ -133,12 +134,12 @@ def test_add_remove_and_revise_recast_the_subset():
     head = fold_observation(head, _stored(_obs(
         operation="remove",
         payload=PollPayload(voter_ref="u1", option_ref="a")), 4))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert _tally_by_label(detail["recorded_tally"]) == {"no": 1}
     head = fold_observation(head, _select("u2", (), 5))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert "recorded_tally" not in detail and "recorded_voters" not in detail
-    assert "recorded subset" not in head_summary(head)
+    assert "recorded subset" not in head_summary(head, zone=HONG_KONG)
 
 
 def test_a_snapshot_empty_selection_is_a_withdrawal_not_a_voter():
@@ -150,7 +151,7 @@ def test_a_snapshot_empty_selection_is_a_withdrawal_not_a_voter():
         payload=PollPayload(voters=(("u1", ()), ("u2", ("b", "b")))),
         coverage=Coverage(complete=True, covered="voters")), 3))
     assert head.state["votes"]["u1"] == []    # the withdrawal is retained
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert _tally_by_label(detail["recorded_tally"]) == {"no": 1}
     assert detail["recorded_voters"] == 1     # u1 withdrew — not a voter
     assert detail["voters_named"] == ["Bo"]
@@ -162,26 +163,26 @@ def test_aggregate_and_named_selections_report_separately_never_summed():
     source's totals and never masquerades as them."""
     head = _fold(_poll_create(), _counts_snapshot(
         {"a": 5, "b": 2}, 2, voter_count=7), _vote("u1", "a", 3))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert _tally_by_label(detail["tally"]) == {"yes": 5, "no": 2}
     assert detail["voter_count"] == 7
     assert _tally_by_label(detail["recorded_tally"]) == {"yes": 1}
     assert detail["recorded_voters"] == 1
     assert detail["counts_complete"] is True
-    summary = head_summary(head)
+    summary = head_summary(head, zone=HONG_KONG)
     assert "totals" in summary and "recorded subset" in summary
 
 
 def test_complete_empty_snapshot_empties_the_reported_totals():
     head = _fold(_poll_create(), _counts_snapshot(
         {"a": 3, "b": 2}, 2, voter_count=5))
-    assert "totals" in head_summary(head)
+    assert "totals" in head_summary(head, zone=HONG_KONG)
     head = fold_observation(head, _counts_snapshot({}, 3, voter_count=0))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert "tally" not in detail
     assert detail["voter_count"] == 0
     assert detail["counts_complete"] is True
-    assert "totals" not in head_summary(head)
+    assert "totals" not in head_summary(head, zone=HONG_KONG)
 
 
 # ── current membership ───────────────────────────────────────────────────
@@ -192,34 +193,34 @@ def test_join_leave_rejoin_requested_project_only_active_members():
     head = _fold(_member("u1", "add", 1), _member("u1", "remove", 2),
                  _member("u1", "add", 3), _member("u2", "add", 4,
                                                   state="requested"))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert detail["member_count"] == 1
     assert detail["members_named"] == ["Ana"]
     assert detail["pending_count"] == 1
     assert detail["pending_named"] == ["Bo"]
     assert "departed_count" not in detail   # u1 rejoined — nothing departed
-    assert head_summary(head) == "membership: 1 member(s); 1 pending"
+    assert head_summary(head, zone=HONG_KONG) == "membership: 1 member(s); 1 pending"
 
 
 def test_departed_members_report_as_departed_not_as_members():
     head = _fold(_member("u1", "add", 1), _member("u2", "add", 2),
                  _member("u1", "remove", 3))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert detail["member_count"] == 1
     assert detail["members_named"] == ["Bo"]
     assert detail["departed_count"] == 1
     assert detail["departed_named"] == ["Ana"]
-    assert head_summary(head) == "membership: 1 member(s); 1 departed"
+    assert head_summary(head, zone=HONG_KONG) == "membership: 1 member(s); 1 departed"
 
 
 def test_an_unknown_member_state_is_neither_member_nor_departed():
     head = _fold(_member("u1", "add", 1),
                  _member("u2", "revise", 2, state="mystery"))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert detail["member_count"] == 1
     assert detail["unknown_state_count"] == 1
     assert "pending_count" not in detail and "departed_count" not in detail
-    assert head_summary(head) == "membership: 1 member(s); 1 unknown-state"
+    assert head_summary(head, zone=HONG_KONG) == "membership: 1 member(s); 1 unknown-state"
 
 
 # ── artifact: ONE bounded projection on summary and detail ───────────────
@@ -250,10 +251,10 @@ def test_event_artifact_projects_time_fields_and_per_responder_responses():
     head = fold_observation(head, _stored(_artifact(
         {"response": "maybe"}, op="revise", actor="u2",
         actor_status="known"), 3))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     (entry,) = detail["artifacts"]
-    # Time renders as ISO text under `start_time` — never the raw epoch.
-    assert entry["start_time"].startswith("202")
+    # Time renders as ISO text in her zone under `start_time`, never the raw epoch.
+    assert entry["start_time"] == "2026-09-21T22:13+08:00"
     assert "start_time_s" not in entry and "start_time_" not in entry
     assert entry["interested_count"] == 4
     # Per-responder: both answers survive, named, never a last-response scalar.
@@ -263,7 +264,7 @@ def test_event_artifact_projects_time_fields_and_per_responder_responses():
     head = fold_observation(head, _stored(_artifact(
         {"response": ""}, op="revise", actor="u1",
         actor_status="known"), 4))          # u1 withdraws
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     (entry,) = detail["artifacts"]
     assert entry["responders"] == {"Bo": "maybe"}
     assert entry["recorded_responders"] == 1
@@ -277,7 +278,7 @@ def test_artifact_projection_is_bounded_and_reports_unprojected_keys():
         "name": "x" * 500,
         "some_native_blob": {"deep": [1, 2, 3]},
         "join_url": "https://internal.example/join"}), 1))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     (entry,) = detail["artifacts"]
     assert len(entry["name"]) <= 120
     assert entry["unprojected_fields"] == 2      # blob + join_url counted
@@ -292,16 +293,16 @@ def test_a_response_delta_names_the_actor_answer_and_its_retraction():
     called a withdrawal."""
     obs = _artifact({"response": "going", "extra_guest_count": 2},
                     op="revise", actor="u1", actor_status="known")
-    line = observation_summary(obs, name_of=_name_of)
+    line = observation_summary(obs, name_of=_name_of, zone=HONG_KONG)
     assert "Ana" in line and "going" in line and "2 extra" in line
     obs = _artifact({"response": ""}, op="revise", actor="u1",
                     actor_status="known")
-    assert "withdrew" in observation_summary(obs, name_of=_name_of)
+    assert "withdrew" in observation_summary(obs, name_of=_name_of, zone=HONG_KONG)
     obs = _artifact(
         {"response": ""}, op="revise", actor="u1", actor_status="known",
         coverage=Coverage(complete=False, covered="response",
                           gaps=("response",)))
-    line = observation_summary(obs, name_of=_name_of)
+    line = observation_summary(obs, name_of=_name_of, zone=HONG_KONG)
     assert "withdrew" not in line and "unknown" in line
 
 
@@ -315,7 +316,7 @@ def test_a_declared_null_is_a_clear_not_a_stale_field():
     head = fold_observation(head, _stored(_artifact({
         "description": None, "location_name": None, "end_time_s": None,
         "interested_count": 0}, op="revise"), 2))
-    (entry,) = head_detail(head, name_of=_name_of)["artifacts"]
+    (entry,) = head_detail(head, name_of=_name_of, zone=HONG_KONG)["artifacts"]
     assert "description" not in entry and "location_name" not in entry
     assert "end_time" not in entry
     assert entry["interested_count"] == 0
@@ -334,11 +335,11 @@ def test_head_summary_names_artifact_status_responders_and_contacts():
     head = fold_observation(head, _stored(_artifact(
         {"response": "going"}, op="revise", actor="u1",
         actor_status="known"), 2))
-    summary = head_summary(head, name_of=_name_of)
+    summary = head_summary(head, name_of=_name_of, zone=HONG_KONG)
     assert "Breakfast" in summary and "canceled" in summary
     assert "Ana" in summary and "going" in summary
     assert "Dee" in summary
-    (entry,) = head_detail(head, name_of=_name_of)["artifacts"]
+    (entry,) = head_detail(head, name_of=_name_of, zone=HONG_KONG)["artifacts"]
     assert entry["contacts_more"] == 2
     assert entry["contacts"][0]["phones"] == ["+1 555"]
 
@@ -346,24 +347,24 @@ def test_head_summary_names_artifact_status_responders_and_contacts():
 def test_head_summary_names_an_event_with_its_time_and_cancellation():
     head = _fold(_stored(_artifact({
         "name": "Breakfast", "start_time_s": 1790000000}), 1))
-    summary = head_summary(head)
+    summary = head_summary(head, zone=HONG_KONG)
     assert "Breakfast" in summary and "at 202" in summary
     head = fold_observation(head, _stored(_artifact(
         {"is_canceled": True}, op="revise"), 2))
-    assert "canceled" in head_summary(head)
+    assert "canceled" in head_summary(head, zone=HONG_KONG)
 
 
 def test_member_names_resolve_only_for_active_subjects():
     """The named-member list can no longer leak a departed subject's name:
     only currently active members resolve through `name_of`."""
     head = _fold(_member("u1", "add", 1), _member("u1", "remove", 2))
-    detail = head_detail(head, name_of=_name_of)
+    detail = head_detail(head, name_of=_name_of, zone=HONG_KONG)
     assert detail["member_count"] == 0
     assert "members_named" not in detail or "Ana" not in detail["members_named"]
     assert detail["departed_named"] == ["Ana"]
     # An unresolved ref never emits its raw platform id.
     raw = _fold(_member("stranger-7", "add", 1))
-    detail = head_detail(raw, name_of=_name_of)
+    detail = head_detail(raw, name_of=_name_of, zone=HONG_KONG)
     assert detail["member_count"] == 1 and detail["members_unnamed"] == 1
     assert "stranger-7" not in str(detail)
 
@@ -372,7 +373,7 @@ def test_contact_current_summary_keeps_shared_contact_values():
     head = _fold(_stored(_artifact({"contacts": [{
         "display_name": "Example Contact", "organization": "Example Org",
         "phones": ["extension 41"], "emails": ["example@example.invalid"]}]}), 1))
-    summary = head_summary(head)
+    summary = head_summary(head, zone=HONG_KONG)
     assert "Example Contact" in summary and "Example Org" in summary
     assert "extension 41" in summary and "example@example.invalid" in summary
 
@@ -381,7 +382,7 @@ def test_contact_nested_field_caps_report_omitted_values():
     head = _fold(_stored(_artifact({"contacts": [{
         "display_name": "Example Contact",
         "phones": [f"extension {i}" for i in range(9)]}]}), 1))
-    contact = head_detail(head)["artifacts"][0]["contacts"][0]
+    contact = head_detail(head, zone=HONG_KONG)["artifacts"][0]["contacts"][0]
     assert len(contact["phones"]) == 6
     assert contact["phones_more"] == 3
-    assert "+7" in head_summary(head)
+    assert "+7" in head_summary(head, zone=HONG_KONG)

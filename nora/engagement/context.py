@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
@@ -114,14 +115,14 @@ class TranscriptInjection:
         computer: ComputerContextReader | None = None,
         documents: DocumentsContextReader | None = None,
         subagents: SubagentsContextReader | None = None,
-        clock: Callable[[], datetime] | None = None,
+        zone: ZoneInfo, clock: Callable[[], datetime] | None = None,
         as_of: Callable[[], datetime] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
         self_ids: Set[str] = frozenset(),
         observations: Any = None, access: Any = None, portal_lines: Any = None,
         asked_about: AboutReads | None = None,
     ) -> None:
-        self._portal_lines = portal_lines
+        self._portal_lines, self._zone = portal_lines, zone
         # What portal messages were asked about. `None` leaves every reference unavailable.
         self._about = asked_about
         self._rosters = rosters or {}
@@ -496,7 +497,7 @@ class TranscriptInjection:
                     account_key=r.observation.scope.account_key,
                     thread=r.observation.scope.thread),
                 summary=observation_summary(
-                    r.observation,
+                    r.observation, zone=self._zone,
                     name_of=lambda ref, o=r.observation: self._obs_actor_name(
                         o.scope.platform, ref),
                     option_label=lambda ref, r=r: option_label(r, ref)),

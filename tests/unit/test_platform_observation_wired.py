@@ -36,6 +36,7 @@ from nora.domain.observations import (
     SourceScope,
 )
 from nora.domain.ports import EngageDecision, EngagementRequest
+from nora.domain.time_text import local_ms
 from nora.engagement.context import (
     _OBSERVATION_TARGET_MAX,
     TranscriptInjection,
@@ -49,6 +50,7 @@ from nora.platform.bridge.rehydrate import (
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 HK = ZoneInfo("Asia/Hong_Kong")
@@ -121,7 +123,7 @@ async def _seed(store: FakeObservationStore) -> dict[str, int]:
 def _assembler(record_store: FakeRecordStore, observations: Any) -> TranscriptInjection:
     return TranscriptInjection(
         record_store=record_store, persons=PERSONS,
-        context_window=40, metrics=Metrics(), observations=observations)
+        context_window=40, metrics=Metrics(), observations=observations, zone=HONG_KONG)
 
 
 def _request() -> EngagementRequest:
@@ -488,12 +490,11 @@ async def test_unknown_source_time_never_dresses_up_as_upstream():
                          object=found["objects"][0]["object"])
     d = detail["detail"]
     assert d["time_quality"] == "unknown"
-    assert "observed_ms" not in d and d["received_ms"]
+    assert "observed_at" not in d and d["received_at"]
     hist = await _call(tools, "observation_query", kind="pin",
                        object=found["objects"][0]["object"], history=True)
     (row,) = hist["events"]
-    assert row["time"] == "unknown" and "at_ms" not in row
-    assert row["received_ms"]
+    assert row["time"] == "unknown" and "at" not in row and row["received_at"]
 
 
 async def test_clockless_update_does_not_inherit_the_previous_source_clock():
@@ -507,10 +508,9 @@ async def test_clockless_update_does_not_inherit_the_previous_source_clock():
         event_id="clockless-remove", source_digest="clockless-remove")
     handle = object_handle("pin", "pins", account_key=SCOPE.account_key)
     detail = await _call(_tools(record_store, store), "observation_query", object=handle)
-    assert detail["status"] == "ok"
-    assert "observed_ms" not in detail["detail"]
-    assert detail["detail"]["time_quality"] == "unknown"
-    assert detail["detail"]["received_ms"] == NOW_MS - MIN + 5
+    assert detail["status"] == "ok" and "observed_at" not in (told := detail["detail"])
+    assert told["time_quality"] == "unknown"
+    assert told["received_at"] == local_ms(NOW_MS - MIN + 5, HONG_KONG)
 
 
 async def test_mixed_share_member_pin_poll_journey_all_surfaces():

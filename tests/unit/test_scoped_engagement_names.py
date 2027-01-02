@@ -29,6 +29,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from tests.builders import HONG_KONG
 from tests.unit.test_engagement_context import _request
 
 _M_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
@@ -70,7 +71,7 @@ def _managed_assembler(store: FakeRecordStore, access) -> TranscriptInjection:
     return TranscriptInjection(
         record_store=store,
         persons=Persons(by_person={}, index={}),   # unused under managed
-        context_window=10, metrics=Metrics(), access=access)
+        context_window=10, metrics=Metrics(), access=access, zone=HONG_KONG)
 
 
 async def _seeded_managed(

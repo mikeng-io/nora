@@ -34,6 +34,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.testing.observations import FakeObservationStore
+from tests.builders import HONG_KONG
 
 NOW = 1_790_000_000_000
 SCOPE = SourceScope(platform="discord", account_key="acct",
@@ -505,7 +506,7 @@ async def test_member_standing_states_retain_and_project_currently(store):
                                object_ref="channel:c1")
     assert set(head.state["members"]) == {"u0", "u2", "u3"}
     assert head.state["members"]["u3"]["state"] == "left"
-    detail = head_detail(head)
+    detail = head_detail(head, zone=HONG_KONG)
     assert detail["member_count"] == 1
     assert detail["pending_count"] == 1
     assert detail["departed_count"] == 1

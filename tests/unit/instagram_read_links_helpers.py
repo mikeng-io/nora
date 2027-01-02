@@ -241,7 +241,7 @@ def world(bridge, persons):
 
     def make(*, room_id: str = "g1", roster: dict | None = None, tagger: str = "p_quinn",
              as_spec: bool = False, **turn):
-        client = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
+        client = InstagramSocialClient(base_url=root, timeout_seconds=5.0, zone=HONG_KONG)
         router = SocialRouter(
             default=None,
             exceptions=dict.fromkeys(EXCEPTION_ROUTES, client),

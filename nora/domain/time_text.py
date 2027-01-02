@@ -1,7 +1,7 @@
-"""One reader for every time she writes, accepting the form she reads."""
+"""One reader for every time she writes and one writer for every time she reads."""
 
 import re
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, tzinfo
 from zoneinfo import ZoneInfo
 
 FOLDED = re.compile(
@@ -30,6 +30,16 @@ def names_weekday(raw: str) -> bool:
 def fold_time_text(raw: str) -> str:
     """Drop what a shown time adds for reading: the weekday, the age and the zone name."""
     return " ".join(FOLDED.sub(" ", raw).split())
+
+
+def local_time(at: datetime, zone: tzinfo | None) -> str:
+    """`at` as she reads it: to the minute, in `zone`, with its offset. `read_time` reads it."""
+    return at.astimezone(zone).isoformat(timespec="minutes")
+
+
+def local_ms(ts_ms: int, zone: tzinfo | None) -> str:
+    """The same for a time kept as milliseconds."""
+    return local_time(datetime.fromtimestamp(ts_ms / 1000, tz=UTC), zone)
 
 
 def read_time(

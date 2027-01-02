@@ -12,6 +12,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.infra.social import InstagramSocialClient
 from nora.infra.social.readings import TurnLook
+from tests.builders import HONG_KONG
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
 _IGID = "10000001"
@@ -68,7 +69,7 @@ def make_client(bridge):
     _, root = bridge
 
     def _make(**kwargs):
-        return InstagramSocialClient(base_url=root, timeout_seconds=5.0, **kwargs)
+        return InstagramSocialClient(base_url=root, timeout_seconds=5.0, **kwargs, zone=HONG_KONG)
 
     return _make
 
@@ -558,7 +559,7 @@ async def post_bridge():
     server = TestServer(app)
     await server.start_server()
     yield fake, InstagramSocialClient(
-        base_url=str(server.make_url("")).rstrip("/"), timeout_seconds=5.0,
+        base_url=str(server.make_url("")).rstrip("/"), timeout_seconds=5.0, zone=HONG_KONG,
     )
     await server.close()
 

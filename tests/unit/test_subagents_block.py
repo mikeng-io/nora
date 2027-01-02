@@ -35,6 +35,7 @@ from nora.language.subagents_render import render_subagents
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeComputeJobStore, FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SkippedTime, opens
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
@@ -279,7 +280,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
         assembler = TranscriptInjection(
             record_store=FakeRecordStore(), persons=persons,
             context_window=10, metrics=Metrics(), subagents=reader,
-            lineage=LineagePolicy(rooms=(here,), _by_id={ROOM: here}),
+            lineage=LineagePolicy(rooms=(here,), _by_id={ROOM: here}), zone=HONG_KONG,
         )
         ctx = await assembler.assemble(request=EngagementRequest(
             message=msg, decision=EngageDecision(engage=True, reason="trigger_text"),

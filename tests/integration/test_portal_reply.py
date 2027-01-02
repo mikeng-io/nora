@@ -278,7 +278,7 @@ async def pass_inputs(world: World, *, quote: bool = True,
         context_window=world.cfg.store.context_window,
         prompt_window=world.cfg.store.effective_prompt_window, policy=world.policy,
         access=access, portal_lines=SqlTranscriptHistory(world.engine), asked_about=asked_about,
-        as_of=None if as_of is None else lambda: as_of)
+        as_of=None if as_of is None else lambda: as_of, zone=HONG_KONG)
     ctx = await assembler.assemble(request=EngagementRequest(
         message=message, decision=EngageDecision(engage=True, reason="portal"), tag_id="t-1"))
     capture = _Capture()

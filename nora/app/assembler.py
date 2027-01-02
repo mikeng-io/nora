@@ -92,7 +92,7 @@ def build_assembler(
         subagents=subagents,
         # The graph's one clock, so the pre-fetch dates and ranks its items
         # at the instant every other component reads.
-        clock=clock,
+        clock=clock, zone=cfg.cognition.zone,
         # A past-time subject's clock bounds the history read; `None` in production.
         as_of=as_of,
         rosters=rosters, self_ids=self_ids,

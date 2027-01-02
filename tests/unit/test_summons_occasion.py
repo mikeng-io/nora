@@ -151,7 +151,7 @@ class World:
             limits={"turns": 8, "total_tokens": 64000, "output_tokens": 8000},
             timeout_seconds=timeout_seconds,
             clock=lambda: NOW,
-            content_checks=content_checks,
+            content_checks=content_checks, zone=HONG_KONG,
         )
 
     async def row(self):

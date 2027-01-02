@@ -19,6 +19,7 @@ from nora.infra.search import ExaSearchProvider, FirecrawlFetcher, TavilySearchP
 from nora.infra.social.bridge_client import OpenCliBridgeClient
 from nora.infra.social.instagram_client import InstagramSocialClient
 from nora.subject.eval_evidence import read_events
+from tests.builders import HONG_KONG
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     WORLD,
@@ -136,12 +137,12 @@ INSTAGRAM = """
 
 
 async def _instagram(what: str, target: str):
-    client = InstagramSocialClient(base_url="http://instagram-bridge:18082")
+    client = InstagramSocialClient(base_url="http://instagram-bridge:18082", zone=HONG_KONG)
     return await client.read(platform="instagram", what=what, target=target, limit=5)
 
 
 async def test_an_instagram_account_answers_every_read_of_the_real_client(world):
-    client = InstagramSocialClient(base_url="http://instagram-bridge:18082")
+    client = InstagramSocialClient(base_url="http://instagram-bridge:18082", zone=HONG_KONG)
     async with _open(world(INSTAGRAM)):
         assert (await client.igid_for_username(username="quiet.kiln")).igid == "70010"
         assert (await client.igid_for_username(username="gone.potter")).status == "none"
@@ -186,7 +187,8 @@ async def test_an_age_is_told_by_the_clock_given_and_by_the_real_one_without(wor
     now = datetime.now(UTC)
     said = []
     for at, clock in ((now, {}), (NOON, {"clock": Clock()})):
-        client = InstagramSocialClient(base_url="http://instagram-bridge:18082", **clock)
+        client = InstagramSocialClient(base_url="http://instagram-bridge:18082", **clock,
+            zone=HONG_KONG)
 
         async def read(what, target, client=client):
             return await client.read(platform="instagram", what=what, target=target, limit=5)
@@ -224,7 +226,7 @@ async def test_a_long_post_list_continues_at_the_cursor(world):
                       for n in range(14))
     text = ("- service: instagram\n  asks: {account: quiet.kiln, number: 70010}\n  state: ok\n"
             "  answer:\n    posts:\n" + indent(posts, "      ") + "\n")
-    client = InstagramSocialClient(base_url="http://instagram-bridge:18082")
+    client = InstagramSocialClient(base_url="http://instagram-bridge:18082", zone=HONG_KONG)
     async with _open(world(text)):
         first = await _instagram("posts", "70010")
         rest = await client.read(platform="instagram", what="posts", target="70010", limit=5,
