@@ -274,6 +274,17 @@ async def test_outage_cannot_prove_absence(world):
     ] == "covered"
 
 
+async def test_an_activitys_times_are_told_in_her_zone(world):
+    await world.feed(*(observation("a", i, GAME) for i in (0, 60, 90)))
+    tools, _ = world.tools("first")
+    [live] = [p for p in (await tools["activity_read"](names=["Member a"]))["people"]
+              if "observed_at" in p]
+    past = await tools["activity_query"](names=["Member a"], at=at(60).isoformat())
+    [played] = past["timeline"]
+    for told in (live["observed_at"], played["start"], played["last_confirmed_at"]):
+        assert told.startswith("2026-02-01T08:0") and told.endswith("+08:00"), told
+
+
 async def test_the_unit_is_told_of_its_people_and_a_name_outside_it_is_nobodys(world):
     await world.feed(
         observation("a", 1, GAME),
@@ -305,10 +316,11 @@ async def test_the_unit_is_told_of_its_people_and_a_name_outside_it_is_nobodys(w
             ContextBlock("presence", compose_fixture("spatial")),
             ROOMS[key][0],
             [await room.scope()],
-            world.now,
+            world.now.astimezone(HONG_KONG),
             "a" if key == DIRECT else None,
         )
         assert ("Generated Game" in str(block.body)) == ("a" in ROOMS[key][1])
+        assert "at 2026-02-01T08:00+08:00: " in str(block.body)
 
 
 async def test_routine_solo_start_is_recorded_only_and_history_is_ordered(world):

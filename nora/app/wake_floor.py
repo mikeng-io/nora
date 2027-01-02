@@ -30,6 +30,7 @@ from nora.domain.models import DeliveryStatus
 from nora.domain.ports import Roster
 from nora.domain.presence import PresenceFix, recent_fix
 from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.prompt import evidence_time
 from nora.domain.self_presence import KnownRoom, UnitRooms
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
@@ -316,7 +317,8 @@ class WakeRoomFloor:
                 state = f"{row['availability']} {', '.join(parts)}".rstrip()
             elif state == "private_hidden":
                 state = "profile hidden"
-            stamp = f" at {row['observed_at']}" if "observed_at" in row else ""
+            seen = row.get("observed_at")
+            stamp = f" at {evidence_time(datetime.fromisoformat(seen), now)}" if seen else ""
             lines.append(escape(mask_coordinates(
                 f"{row['person']} on {row['source']}{stamp}: {state}"
             )))
