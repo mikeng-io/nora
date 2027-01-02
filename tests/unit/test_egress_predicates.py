@@ -441,6 +441,10 @@ _LAT, _LNG = (_generated("{}.{:04d}", whole, 1_234) for whole in (11, 123))
     "11{deg}12'13.6\"N 123{deg}12'13\"E", "11{deg}12\u203213\u2033N", "11{deg} 12' N",
     "N 11{deg}12'13\" E 123{deg}12'13\"", "11{deg}12'13\"N, 123{deg}12'13\"",
     "**11{deg}12'N** **123{deg}12'E**",
+    "Exit E {lat} N, {lng} E", "Exit E: {lat} N, {lng} E", "Point S: {lat} N, {lng} E",
+    "Gate S {lat} N {lng} E", "Block 12.50 E, {lat} N, {lng} E", "N {lat}, {lng} E",
+    "{lat}\u00ba N, {lng}\u00ba E", "{lat:.5}\u02daN, {lng:.6}\u02daE",
+    "11\u00ba12'13\"N 123\u00ba12'13\"E",
 ])
 def test_a_coordinate_is_masked_however_its_bearing_or_markdown_is_written(shape):
     text = shape.format(lat=_LAT, lng=_LNG, deg="°")
@@ -453,7 +457,8 @@ def test_a_coordinate_is_masked_however_its_bearing_or_markdown_is_written(shape
     "{long} * {short}", "{long} ** {short}", "**{price}**, **{price}**",
     "**{score}** and **{score}** points", "up {short} W and {short} E",
     "{score} °C today, {score} °C tomorrow", "{short} north of {short}", "my_lat {score}",
-    "North {price}, East {price}", "{price} N, W {price} J", "N{price} E{price}",
+    "North {price}, East {price}", "so long. {long} is pi",
+    "{price} N, W {price} J", "N{price} E{price}",
     "angle 12°30' up", "it is 28° in the north", "5'11\" tall", "turn 90° N at the gate",
     "v1.2.3, **v2.3.4**",
 ])

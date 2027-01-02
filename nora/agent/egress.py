@@ -9,6 +9,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from functools import lru_cache
 
 from ..doctrine.loader import Doctrine
@@ -91,52 +92,76 @@ _COORD_BEARING_SINGLE = re.compile(
     r"(?<![0-9])(?<![0-9]\.)-?[0-9]{1,3}\.[0-9]{3,}\s?°\s?[NSEW](?![0-9A-Za-z])"
 )
 
-# One element of a position with its compass letter or word, before or after: the number has two
-# decimals or more, or degrees and minutes. Every run is bounded, so the time stays linear.
+# One number of a position: two decimals or more, or degrees and minutes. Every run in these is
+# bounded, so the time stays linear.
 _NEAR = r"[\s*_~`]{0,6}"
-_WAY = r"(?:[NSEW]|(?i:north|south|east|west))"
+_WAY = r"(?:[NSEW]|(?i:north|south|east|west))(?![A-Za-z])"
 _MINUTES = (r"[0-9]{1,3}\s?[°º˚]\s?[0-9]{1,2}(?:\.[0-9]{1,6})?\s?['\u2019\u2032]"
             r"(?:\s?[0-9]{1,2}(?:\.[0-9]{1,6})?\s?(?:[\"\u201d\u2033]|['\u2019\u2032]{2}))?")
-_DEGREE = r"(?:[°º˚]|(?i:degrees?|deg\b\.?))"
-
-
-def _value(n: int) -> str:
-    return (rf"(?<![0-9])(?<![0-9]\.)(?:(?P<minutes{n}>{_MINUTES})"
-            rf"|-?[0-9]{{1,3}}\.(?P<fine{n}>[0-9]{{2,}}))(?:{_NEAR}(?P<degree{n}>{_DEGREE}))?")
-
-
-_ELEMENT = re.compile(
-    rf"(?<![A-Za-z])(?P<way0>{_WAY})(?![A-Za-z]):?{_NEAR}{_value(0)}"
-    rf"|{_value(1)}(?:{_NEAR}(?P<way1>{_WAY})(?![A-Za-z]))?")
+_NUMBER = re.compile(
+    rf"(?<![0-9])(?<![0-9]\.)(?:(?P<minutes>{_MINUTES})|-?[0-9]{{1,3}}\.(?P<fine>[0-9]{{2,}}))"
+    rf"(?:{_NEAR}(?P<degree>[°º˚]|(?i:degrees?|deg\b\.?)))?")
+_WAY_BEFORE = re.compile(rf"(?<![A-Za-z])({_WAY}):?{_NEAR}\Z")
+_WAY_AFTER = re.compile(rf"{_NEAR}({_WAY})")
 _BETWEEN = re.compile(
-    rf"(?:[\s,;:/|()*_~`.\u00b7\u2013\u2014-]|and\b|by\b|(?P<label>{_LABEL}))*", re.IGNORECASE)
+    rf"(?:[\s,;:/|()*_~`.\u00b7\u2013\u2014-]|and\b|by\b|{_WAY}|(?P<label>{_LABEL}))*",
+    re.IGNORECASE)
+_LONGEST_BETWEEN = 36
+
+
+@dataclass(frozen=True)
+class _Element:
+    """A number with the ways that stand beside it. One of the two may belong to a neighbour, or to
+    the words before it, as in `Exit E 1.234 N`, so neither is taken for the only one."""
+
+    start: int
+    end: int
+    span: tuple[int, int]
+    ways: str
+    minutes: bool
+    exact: bool
+
+    @classmethod
+    def of(cls, text: str, number: re.Match[str]) -> _Element:
+        before = _WAY_BEFORE.search(text[max(0, number.start() - 16):number.start()])
+        after = _WAY_AFTER.match(text, number.end())
+        ways = "".join(way[1][0].upper() for way in (before, after) if way)
+        # `North 12.50, East 13.00` are scores: without more decimals or a degree sign, no position.
+        exact = bool(number["minutes"] or number["degree"] or len(number["fine"]) >= 3)
+        start = number.start() - (len(before[0]) if before and not after else 0)
+        return cls(number.start(), number.end(), (start, after.end() if after else number.end()),
+                   ways, bool(number["minutes"]), exact)
+
+    def completes(self, other: _Element, between: str) -> bool:
+        """Whether the two are one position, one north or south and one east or west."""
+        if len(between) > _LONGEST_BETWEEN or not (found := _BETWEEN.fullmatch(between)):
+            return False
+        if self.minutes and other.minutes:
+            return bool(self.ways or other.ways)
+        crossing = any((a in "NS") != (b in "NS") for a in self.ways for b in other.ways)
+        return crossing and bool(found["label"] or self.exact or other.exact)
 
 
 class _Bearings:
-    """Two such elements side by side, one north or south and one east or west; or one with
-    minutes and a letter. It answers like a compiled pattern."""
+    """Every position of two such numbers side by side, and each in minutes with a letter. It
+    answers like a compiled pattern."""
 
     @staticmethod
     def _spans(text: str) -> Iterator[tuple[int, int]]:
-        found = [(m, (m["way0"] or m["way1"] or "")[:1].upper(), m["minutes0"] or m["minutes1"])
-                 for m in _ELEMENT.finditer(text)]
-        at = 0
-        while at < len(found):
-            (one, way, minutes), after = found[at], found[at + 1:at + 2]
-            at += 1
-            for two, other, more in after:
-                gap = text[one.end():two.start()]
-                between = _BETWEEN.fullmatch(gap) if len(gap) <= 24 else None
-                in_minutes = minutes and more and (way or other)
-                crossing = way and other and (way in "NS") != (other in "NS")
-                if between and (in_minutes or (crossing and (
-                        between["label"] or _is_exact(one) or _is_exact(two)))):
-                    yield one.start(), two.end()
-                    at += 1
-                    break
+        last: _Element | None = None
+        held: tuple[int, int] | None = None
+        for number in _NUMBER.finditer(text):
+            now = _Element.of(text, number)
+            joined = last is not None and last.completes(now, text[last.end:now.start])
+            if joined and last is not None:
+                held = (held[0] if held else last.span[0], now.span[1])
             else:
-                if minutes and way:
-                    yield one.span()
+                if held:
+                    yield held
+                held = now.span if now.minutes and now.ways else None
+            last = now
+        if held:
+            yield held
 
     def search(self, text: str) -> tuple[int, int] | None:
         return next(self._spans(text), None)
@@ -144,16 +169,9 @@ class _Bearings:
     def sub(self, to: str, text: str) -> str:
         parts, last = [], 0
         for start, end in self._spans(text):
-            parts += [text[last:start], to]
+            parts += [text[last:max(start, last)], to]
             last = end
         return "".join((*parts, text[last:]))
-
-
-def _is_exact(element: re.Match[str]) -> bool:
-    """Whether a value with a letter apart is a position: `North 12.50, East 13.00` are scores."""
-    fine = element["fine0"] or element["fine1"] or ""
-    return bool(len(fine) >= 3 or element["minutes0"] or element["minutes1"]
-                or element["degree0"] or element["degree1"])
 
 
 # A labelled decimal on its own: `lat: 22.410`, `LNG = 114.124`.
@@ -161,16 +179,20 @@ _COORD_LABELLED = re.compile(
     rf"(?<![0-9A-Za-z])(?<![0-9A-Za-z]_){_LABEL}[\s:=/|()\[\]*_~`\"'.\u2013\u2014]*{_DEC}",
     re.IGNORECASE,
 )
+# After a labelled latitude, `long` is a longitude and no length.
+_COORD_LAT_LONG = re.compile(
+    rf"(?<![A-Za-z])lat(?:itude)?[\s:=.*_~`]{{0,8}}{_DEC}[\s,;/|*_~`]{{0,8}}long[\s:=.*_~`]{{0,8}}{_DEC}",
+    re.IGNORECASE)
 # `long` is not in `_LABEL` (it would take `long: 5.5`, a length, as a coordinate).
-# It is a label only with `:`, `=` or `.`, and only a value of three decimals is one.
-_COORD_LONG = re.compile(r"(?<![0-9A-Za-z_])long\s*[:=.]\s*-?[0-9]{1,3}\.[0-9]{3,}", re.IGNORECASE)
+# It is a label only with `:` or `=`, and only a value of three decimals is one.
+_COORD_LONG = re.compile(r"(?<![0-9A-Za-z_])long\s*[:=]\s*-?[0-9]{1,3}\.[0-9]{3,}", re.IGNORECASE)
 # The Cantonese form: 北緯 (north latitude), 南緯, 東經 (east longitude), 西經. The
 # words name a coordinate, so a decimal after one is not ordinary chat.
 _COORD_HEMISPHERE = re.compile(rf"(?:[北南][緯纬]|[東东西][經经])\s*{_DEC}")
 
 # Tool results may carry coordinates internally. Replies also have to check for coordinate pairs.
 _COORD_PATTERNS = (
-    _Bearings(),
+    _Bearings(), _COORD_LAT_LONG,
     _COORD_PAIR, _COORD_PAIR_TWO, _COORD_BEARING_PAIR, _COORD_BEARING_SINGLE,
     _COORD_LABELLED, _COORD_LONG, _COORD_HEMISPHERE,
 )
@@ -194,11 +216,14 @@ def _canonical(text: str, *, split: bool = False) -> str:
     """IDs use split=False so NFKD cannot fold accented letters into ASCII for lookarounds."""
     if text.isascii():
         return text
+    text = text.translate(_DEGREE_SIGNS)
     return _BEYOND_ASCII.sub(
         lambda run: "".join(map(_seen, run[0])),
         unicodedata.normalize("NFKD" if split else "NFKC", text))
 
 
+#: Written for a degree sign, and lost when the text is normalised.
+_DEGREE_SIGNS = str.maketrans("º˚", "°°")
 _BEYOND_ASCII = re.compile(r"[^\x00-\x7f]+")
 
 
