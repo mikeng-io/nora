@@ -25,6 +25,7 @@ from evals.projection_schema import EvidenceItem
 from evals.trial_setup import applications
 from nora.agent import replay_capture
 from nora.app import graph_observe
+from nora.config.cognition import CognitionConfig
 from nora.domain.identity import room_handle
 from nora.domain.run_budget import RunBudget, RunBudgetError
 from nora.engagement.subagents_context import SubagentsContextReader
@@ -241,7 +242,8 @@ class _CognitionModel(GeneratedModel):
         if "<intention_due_now " in prompt and "message_send" in tools:
             due = prompt.rpartition("<intention_due_now ")[2].partition("</intention_due_now>")[0]
             assert _shows_handle(due, self.reminder)
-            assert _DUE.astimezone().isoformat(timespec="minutes") in due
+            hers = CognitionConfig().zone  # the case sets none
+            assert _DUE.astimezone(hers).isoformat(timespec="minutes") in due
             if _last_tool(body) is not None:
                 return await self._text(request, body)
             return await self._proactive(request, body)

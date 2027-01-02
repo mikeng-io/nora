@@ -212,7 +212,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     order = ("<members", "<lessons", "<profiles", "<intentions_and_situations",
              "<connected_records", "<presence", "<transcript",
              "Generated room text", "<clock", "<intention_due_now ",
-             DUE.astimezone().isoformat(timespec="minutes"),
+             DUE.astimezone(HONG_KONG).isoformat(timespec="minutes"),
              "scheduled", "Generated claim body")
     offsets = []
     for part in order:
