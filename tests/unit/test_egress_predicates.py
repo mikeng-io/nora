@@ -19,11 +19,15 @@ aliases of each other.
 
 from __future__ import annotations
 
+import re
+import time
+
 import pytest
 
 from nora.agent import egress
 from nora.agent.egress import (
     LOCATION_WITHHELD,
+    has_coordinates,
     mask_coordinates,
     scan_identifiers,
     scan_reply,
@@ -418,3 +422,52 @@ def test_every_coordinate_pattern_holds_a_decimal():
     """The scan leaves these patterns out for a text without one."""
     for pattern in egress._COORD_PATTERNS:
         assert r"\.[0-9]" in pattern.pattern, pattern.pattern
+
+
+#: A latitude and a longitude that are nobody's, made here so that no position is written down.
+_LAT, _LNG = (_generated("{}.{:04d}", whole, 1_234) for whole in (11, 123))
+
+
+@pytest.mark.parametrize("shape", [
+    "{lat} N {lng} E",
+    "N {lat}, E {lng}",
+    "{lng} E {lat} N",
+    "{lat} north and {lng} east",
+    "{lat} degrees north {lng} degrees east",
+    "**{lat}**, **{lng}**",
+    "*{lat}* *{lng}*",
+    "`{lat}`,`{lng}`",
+    "~~{lat}~~, ~~{lng}~~",
+    "_{lat}_ / _{lng}_",
+    "**{lat} N**, **{lng} E**",
+    "**{lat}** N, **{lng}** E",
+    "**lat** {lat} **lng** {lng}",
+    "**Lat:** {lat}",
+    "11{deg}12'13.6\"N 123{deg}12'13\"E",
+    "11{deg}12\u203213\u2033N",
+    "11{deg} 12' N",
+])
+def test_a_coordinate_is_masked_however_its_bearing_or_markdown_is_written(shape):
+    text = shape.format(lat=_LAT, lng=_LNG, deg="°")
+    masked = mask_coordinates(f"We are at {text} now")
+    assert LOCATION_WITHHELD in masked and not re.search(r"11|123", masked)
+    assert has_coordinates(text) and scan_reply(text) == "coordinate"
+
+
+@pytest.mark.parametrize("shape", [
+    "{long} * {short}", "{long} ** {short}", "**{price}**, **{price}**",
+    "**{score}** and **{score}** points", "up {short} W and {short} E",
+    "{score} °C today, {score} °C tomorrow", "{short} north of {short}", "my_lat {score}",
+    "it is 28° in the north", "5'11\" tall", "turn 90° N at the gate", "v1.2.3, **v2.3.4**",
+])
+def test_ordinary_numbers_with_marks_degrees_or_letters_stay(shape):
+    numbers = {name: f"{whole}.{part}" for name, whole, part in (
+        ("long", 3, "14159"), ("short", 2, "5"), ("price", 3, "50"), ("score", 28, "5"))}
+    text = shape.format(**numbers)
+    assert mask_coordinates(text) == text and not has_coordinates(text)
+
+
+def test_a_long_run_of_marks_is_read_in_a_moment():
+    began = time.perf_counter()
+    mask_coordinates(f"{_LAT}{'* _`' * 5_000}x{f' {_LAT} N' * 2_000}")
+    assert time.perf_counter() - began < 2

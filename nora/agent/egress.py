@@ -66,7 +66,10 @@ _NARROW = rf"{_DEC}{_SUFFIX}"
 # Between the two elements, at least one separator or label: a dot is not one, so
 # `2026.10.22` (a date) is not a pair. The outer ends are not part of a longer
 # number or a version (`1.2.3.4`), but a sentence's full stop is still allowed.
-_JOIN = rf"(?:[\s,;:/|=()\[\]]|{_LABEL})+"
+
+# Markdown's marks around an element. With a space on both sides they are none: `3.14159 * 2.5`.
+_MARKS = r"(?:(?<!\s)(?>[*_~`]+)|(?<=\s)(?>[*_~`]+)(?!\s))"
+_JOIN = rf"{_MARKS}?(?:[\s,;:/|=()\[\]]|{_LABEL})(?:[\s,;:/|=()\[\]]|{_LABEL}|{_MARKS})*"
 _COORD_PAIR = re.compile(
     rf"(?<![0-9])(?<![0-9]\.)(?:{_WIDE}{_JOIN}{_NARROW}|{_NARROW}{_JOIN}{_WIDE})(?![0-9])(?!\.[0-9])",
     re.IGNORECASE,
@@ -76,7 +79,7 @@ _COORD_PAIR = re.compile(
 # space-joined pair of two-digit decimals (a time or a score) stays clear.
 _TWO_DIGIT = rf"-?[0-9]{{2,3}}\.[0-9]+{_SUFFIX}"
 _COORD_PAIR_TWO = re.compile(
-    rf"(?<![0-9])(?<![0-9]\.){_TWO_DIGIT}\s*[,;/|]\s*{_TWO_DIGIT}(?![0-9])(?!\.[0-9])",
+    rf"(?<![0-9])(?<![0-9]\.){_TWO_DIGIT}[*_~`]*\s*[,;/|]\s*[*_~`]*{_TWO_DIGIT}(?![0-9])(?!\.[0-9])",
     re.IGNORECASE,
 )
 # Uppercase bearings identify even narrow pairs. A lone precise decimal needs a degree sign because
@@ -88,9 +91,30 @@ _COORD_BEARING_SINGLE = re.compile(
     r"(?<![0-9])(?<![0-9]\.)-?[0-9]{1,3}\.[0-9]{3,}\s?°\s?[NSEW](?![0-9A-Za-z])"
 )
 
+# One element north or south and one east or west, each with its letter or word before or after the
+# number, near it or apart. With one decimal, `2.5 N, 3.5 E` may be a force or a step on a map.
+_FINE = r"-?[0-9]{1,3}\.[0-9]{2,}"
+_DEGREES = r"[*_~`]*\s?(?:°|degrees?|deg\.?)?\s?[*_~`]*"
+
+
+def _toward(letters: str, words: str) -> str:
+    way = rf"(?:[{letters}]|(?i:{words}))"
+    return (rf"(?:(?<![0-9])(?<![0-9]\.){_FINE}{_DEGREES}{way}(?![0-9A-Za-z])"
+            rf"|(?<![0-9A-Za-z]){way}[*_~`]*\s?[*_~`]*{_FINE}(?![0-9])(?!\.[0-9])°?)")
+
+
+_NORTH, _EAST = _toward("NS", "north|south"), _toward("EW", "east|west")
+_APART = r"(?:[\s,;/|()*_~`]|and\b)+"
+_COORD_TOWARD = re.compile(rf"{_NORTH}{_APART}{_EAST}|{_EAST}{_APART}{_NORTH}")
+# Degrees and minutes, and mostly seconds: `22°23'13.6"N`. Nothing else is written so.
+_COORD_MINUTES = re.compile(
+    r"(?<![0-9])[0-9]{1,3}\s?°\s?[0-9]{1,2}(?:\.[0-9]+)?\s?['\u2019\u2032]"
+    r"(?:\s?[0-9]{1,2}(?:\.[0-9]+)?\s?(?:[\"\u201d\u2033]|['\u2019\u2032]{2}))?"
+    r"\s?[NSEW](?![0-9A-Za-z])")
+
 # A labelled decimal on its own: `lat: 22.410`, `LNG = 114.124`.
 _COORD_LABELLED = re.compile(
-    rf"(?<![0-9A-Za-z_]){_LABEL}[\s:=/|()\[\]]*{_DEC}", re.IGNORECASE,
+    rf"(?<![0-9A-Za-z])(?<![0-9A-Za-z]_){_LABEL}[\s:=/|()\[\]*_~`]*{_DEC}", re.IGNORECASE,
 )
 # `long` is not in `_LABEL` (it would take `long: 5.5`, a length, as a coordinate).
 # It is a label only with `:` or `=`, and only a value of three decimals is one.
@@ -101,12 +125,13 @@ _COORD_HEMISPHERE = re.compile(rf"(?:北緯|南緯|東經|西經)\s*{_DEC}")
 
 # Tool results may carry coordinates internally. Replies also have to check for coordinate pairs.
 _COORD_PATTERNS = (
+    _COORD_TOWARD, _COORD_MINUTES,
     _COORD_PAIR, _COORD_PAIR_TWO, _COORD_BEARING_PAIR, _COORD_BEARING_SINGLE,
     _COORD_LABELLED, _COORD_LONG, _COORD_HEMISPHERE,
 )
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
-#: What every coordinate pattern holds, so a text without it needs none of them.
-_DECIMAL = re.compile(r"[0-9]\.[0-9]")
+#: One of these is in all that a coordinate pattern takes, so a text without them needs none.
+_DECIMAL = re.compile(r"[0-9]\.[0-9]|[0-9]\s?°")
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
 _MARKDOWN = str.maketrans("", "", "*_~`#")
