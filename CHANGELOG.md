@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.152](https://github.com/mikeng-io/nora/compare/v8.0.151...v8.0.152) (2027-01-02)
+
+
+### Bug Fixes
+
+* **people:** tell the times of an activity in her zone ([c8def67](https://github.com/mikeng-io/nora/commit/c8def670002a370b6d9b14e0903d8499a89df889))
+
 ## [8.0.151](https://github.com/mikeng-io/nora/compare/v8.0.150...v8.0.151) (2027-01-02)
 
 
