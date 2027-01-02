@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from nora.analytics.rollup import MobilityRollup
-from nora.domain.mobility import LabelResult, Stay
+from nora.domain.mobility import LabelResult, Stay, _windowed_dwell
 from nora.domain.nights import nights_at, without_left_homes
 from nora.testing.mobility import FakeMobilityStore
 from tests.unit.test_place_identity import CFG, HOME_A, HOME_B
@@ -75,3 +75,15 @@ async def test_the_rollup_calls_only_the_new_home_a_home_after_a_move() -> None:
         kinds = {round(p.lat, 3): p.kind for p in await store.places_for_subject(subject_id="s")}
         assert kinds[round(spot[0], 3)] == "home"
     assert kinds == {round(HOME_A[0], 3): "unlabeled", round(HOME_B[0], 3): "home"}
+
+
+def test_a_night_is_one_to_five_by_the_clock_also_after_it_changed() -> None:
+    def at(text: str) -> int:
+        return int(datetime.fromisoformat(text).timestamp() * 1000)
+
+    stay = Stay("p", "p", "c", at("2027-03-26T22:00+01:00"), at("2027-03-30T12:00+02:00"),
+                0.0, 0.0, 10.0, 5)
+    nights = _windowed_dwell([stay], ZoneInfo("Europe/Berlin"), 1, 5, weekdays_only=False)
+    # The night of the change has no two o'clock.
+    assert [held / 3_600_000 for held in nights.values()] == [4, 3, 4, 4]
+    assert list(nights)[-1] == at("2027-03-30T00:00+02:00")
