@@ -38,8 +38,11 @@ def local_time(at: datetime, zone: tzinfo | None) -> str:
 
 
 def local_ms(ts_ms: int, zone: tzinfo | None) -> str:
-    """The same for a time kept as milliseconds."""
-    return local_time(datetime.fromtimestamp(ts_ms / 1000, tz=UTC), zone)
+    """The same for a time kept as milliseconds; one that is no time is told as unknown."""
+    try:
+        return local_time(datetime.fromtimestamp(ts_ms / 1000, tz=UTC), zone)
+    except (ValueError, OverflowError, OSError):
+        return "unknown"
 
 
 def read_time(

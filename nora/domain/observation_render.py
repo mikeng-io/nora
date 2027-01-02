@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -26,7 +27,7 @@ from nora.domain.observations import (
     RoomPayload,
 )
 from nora.domain.offers import OfferPayload, offer_summary
-from nora.domain.time_text import local_ms
+from nora.domain.time_text import local_time
 
 #: The most text of one affected message a surface carries: a bounded quote,
 #: not a retransmission of the row.
@@ -262,7 +263,7 @@ def _who(ref: str, name_of: Any) -> str:
 def _local_s(value: Any, zone: ZoneInfo) -> str:
     """Format epoch seconds in `zone` or clip invalid input without guessing a time."""
     try:
-        return local_ms(int(value) * 1000, zone)
+        return local_time(datetime.fromtimestamp(int(value), tz=UTC), zone)
     except (TypeError, ValueError, OverflowError, OSError):
         return _clip(str(value), 32)
 

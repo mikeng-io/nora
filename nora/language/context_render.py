@@ -21,6 +21,7 @@ from nora.domain.presence import PresenceFix
 from nora.domain.prompt import ago, escape, event_time, undash
 from nora.domain.quote_window import first_by_ts
 from nora.domain.self_presence import platform_name
+from nora.domain.time_text import local_time
 
 
 def transcript_legend(rows: Sequence[TranscriptRow], *, window: bool = False) -> str:
@@ -236,7 +237,7 @@ def render_clock(
     )
     return ContextBlock(
         name="clock",
-        body=compose_body(escape(now.isoformat(timespec="minutes") + since)),
+        body=compose_body(escape(local_time(now, now.tzinfo) + since)),
     )
 
 
