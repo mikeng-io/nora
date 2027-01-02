@@ -740,9 +740,8 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
         return ('https://public.invalid' if different_route and purpose == 'summons'
                 else 'https://tag.invalid', '', 'public-model' if purpose == 'summons' else 'tag')
 
-    subject = SimpleNamespace(cfg=SimpleNamespace(
-        endpoint=endpoint, cognition=SimpleNamespace(zone=HONG_KONG),
-        agent=SimpleNamespace(name='generated'),
+    subject = SimpleNamespace(cfg=SimpleNamespace(endpoint=endpoint,
+        agent=SimpleNamespace(name='generated'), cognition=SimpleNamespace(zone=HONG_KONG),
         doctrine=SimpleNamespace(canary='GENERATED-CANARY', display_name=public_name),
         llm=SimpleNamespace(timeout_seconds=5), content_checks=SimpleNamespace(enabled=False)),
         deps=SimpleNamespace(persons=persons, metrics=metrics, doctrine_store=doctrine,
