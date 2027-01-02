@@ -66,7 +66,8 @@ class FakeHost(Host):
         self.volumes, self.running, self.health = volumes, set(running), health
         self.config_code, self.fails, self.key = config_code, fails, key
         self.link, self.restarting, self.interrupted = link, restarting, interrupted
-        self.parts = {"model": ("ok", None)} if parts is None else parts
+        #: Her model, and how each connection stands, as the operator's `nora get` tells them.
+        self.model, self.connections = ("generated/model", ()) if parts is None else parts
         self.did: list[str] = []
         self.waited = 0.0
         self.env: dict[str, str] = {}
@@ -128,10 +129,13 @@ class FakeHost(Host):
             into.write(b"-- everything she knows\n")
         elif words[:3] == ["exec", "-T", "signal-bridge"]:
             return Ended(0 if "signal-cli" in self.running else 7)
-        elif words[-3:] == ["get", "health", "--json"]:
-            return Ended(0, json.dumps({"outcome": "ok", "payload": {"items": [
-                {"id": name, "state": state, "reason": reason}
-                for name, (state, reason) in self.parts.items()]}}))
+        elif words[-3:-1] == ["get", "settings"]:
+            return Ended(0, json.dumps({"payload": {"items": [
+                {"id": "llm.model", "value": self.model}]}}))
+        elif words[-3:-1] == ["get", "connections"]:
+            return Ended(0, json.dumps({"payload": {"items": [
+                {"id": name.lower(), "name": name, "kind": kind, "state": state, "used": used,
+                 "reason": None} for name, kind, state, used in self.connections]}}))
         elif words[0] == "exec":
             return Ended(*self.link)
         elif words[0] == "logs":
@@ -485,17 +489,13 @@ def test_doctor_finds_nothing_wrong_with_what_init_made(tmp_path, capsys):
     running = FakeHost(running={"db", "nora", *PORTAL_SERVICES})
     code, said = examined(instance, capsys, running)
     assert code == 0 and "she runs, and her health answers" in said
-    unasked = FakeHost(running={"db", "nora", *PORTAL_SERVICES},
-                       parts={"model": ("unknown", "not_asked")})
-    assert examined(instance, capsys, unasked)[0] == 0
 
 
 @pytest.mark.parametrize(("parts", "says"), [
-    ({"model": ("unavailable", "no_model"), "platform.telegram": ("ok", None)},
-     "she has no model, so she answers nobody"),
-    ({"model": ("ok", None), "platform.telegram": ("unavailable", "signed_out")},
-     "platform.telegram: unavailable (signed_out)"),
-    ({"model": ("ok", None)}, "telegram has no account yet"),
+    (("", ()), "she has no model, so she answers nobody"),
+    (("m", [("Telegram", "chat", "not_set_up", False)]), "Telegram has no account yet"),
+    (("m", [("Telegram", "chat", "needs_you", True)]), "Telegram does not work: needs you"),
+    (("m", [("OpenAI", "models", "down", True)]), "OpenAI does not work: down"),
 ])
 def test_doctor_tells_what_her_healths_200_leaves_out(tmp_path, capsys, parts, says):
     instance = made(tmp_path / "nora", "--platforms", "telegram", "--portal")
@@ -503,6 +503,15 @@ def test_doctor_tells_what_her_healths_200_leaves_out(tmp_path, capsys, parts, s
                              *PORTAL_SERVICES}, parts=parts)
     code, said = examined(instance, capsys, host)
     assert code == 1 and says in said
+
+
+def test_doctor_is_silent_on_what_is_not_chosen_and_on_what_is_well(tmp_path, capsys):
+    instance = made(tmp_path / "nora", "--platforms", "telegram", "--portal")
+    host = FakeHost(running={"db", "nora", "telegram-bridge", "bridge-projection",
+                             *PORTAL_SERVICES}, parts=("m", [
+        ("Telegram", "chat", "connected", True), ("Discord", "chat", "not_set_up", False),
+        ("OpenAI", "models", "unknown", True), ("Google Maps", "maps", "needs_you", True)]))
+    assert examined(instance, capsys, host)[0] == 0
 
 
 def test_doctor_sees_a_start_that_stopped_halfway(tmp_path, capsys):

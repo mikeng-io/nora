@@ -7,6 +7,7 @@ import json
 import stat
 import tomllib
 from dataclasses import dataclass, field
+from typing import Any
 
 from .credentials import (
     GIVEN,
@@ -172,32 +173,34 @@ def _signal(compose: Compose, env: EnvFile, report: Report) -> None:
                     f"several are linked, for {GIVEN['signal']} in .env")
 
 
-def _parts(compose: Compose, instance: Instance, env: EnvFile, report: Report) -> None:
-    """What she says herself of her model and of each platform, which her health's 200 leaves out.
-    """
-    if not env.get("NORA_OPERATOR_TOKEN"):
-        report.warn("what she says of her model is not known: .env has no NORA_OPERATOR_TOKEN")
-        return
-    told = compose.ask("exec", "-T", *NORA, "get", "health", "--json")
+def _told(compose: Compose, collection: str) -> list[dict[str, Any]] | None:
+    """What she answers the operator, asked inside her container; None where she does not."""
+    answer = compose.ask("exec", "-T", *NORA, "get", collection, "--json")
     try:
-        parts = {part["id"]: part for part in json.loads(told.out)["payload"]["items"]}
+        return list(json.loads(answer.out)["payload"]["items"])
     except (ValueError, KeyError, TypeError):
-        report.warn(f"she does not say how her parts are: {told.why}")
+        return None
+
+
+def _parts(compose: Compose, instance: Instance, env: EnvFile, report: Report) -> None:
+    """Whether she has a model, and each platform its account: her health's 200 leaves both out."""
+    settings, connections = _told(compose, "settings"), _told(compose, "connections")
+    if settings is None or connections is None:
+        report.warn("she does not say whether she has a model and her accounts. Is "
+                    "NORA_OPERATOR_TOKEN in .env, and did she start with it?")
         return
-    for name, part in sorted(parts.items()):
-        # Unknown is no fault: a model that nobody asked anything yet is that.
-        if part["state"] in ("ok", "unknown"):
-            continue
-        if part["reason"] == "no_model":
-            report.warn("she has no model, so she answers nobody. Choose one in the web app, or "
-                        f"under [llm] in {instance.config}")
-        else:
-            why = f" ({part['reason']})" if part["reason"] else ""
-            report.warn(f"{name}: {part['state']}{why}")
-    for platform in PLATFORMS:
-        if platform in profiles_of(env) and platform != "signal" and (
-                f"platform.{platform}" not in parts):
-            report.warn(f"{platform} has no account yet, and hears nothing until it has")
+    if not any(one.get("id") == "llm.model" and one.get("value") for one in settings):
+        report.warn("she has no model, so she answers nobody. Choose one in the web app, or under "
+                    f"[llm] in {instance.config}")
+    for one in connections:
+        name, state = one.get("name") or one.get("id"), one.get("state")
+        if one.get("kind") == "chat" and one.get("id") in profiles_of(env) and (
+                one.get("id") != "signal" and state == "not_set_up"):
+            report.warn(f"{name} has no account yet, and hears nothing until it has")
+        elif one.get("kind") in ("chat", "models") and one.get("used") and (
+                state in ("down", "needs_you")):
+            why = f" ({one['reason']})" if one.get("reason") else ""
+            report.warn(f"{name} does not work: {str(state).replace('_', ' ')}{why}")
 
 
 def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
