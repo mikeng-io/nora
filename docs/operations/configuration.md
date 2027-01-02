@@ -159,6 +159,11 @@ zone, and nothing is migrated. The location summaries are the one exception: at 
 analytics service makes them again in the new zone, from the positions that are still kept, which
 are those of the last `[presence] retention_days`.
 
+The same holds for what Nora noted for a whole day, such as a dinner on Friday evening. It is kept
+as that day's midnight in the zone of the time: Hong Kong, whatever the setting said, up to release
+8.0.149. In another zone such a note then reads as an hour, or as the day before, and a later change
+of it drops «evening». Tell her the day again where it matters. With Hong Kong set, nothing differs.
+
 ## File access
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to
