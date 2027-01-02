@@ -517,8 +517,9 @@ def _strip_ansi(document: Any) -> Finding | None:
 
 # Exclude delimiters from each scan so long runs of opening brackets cannot trigger quadratic
 # rescans.
-_LINK = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
-_REFERENCE = re.compile(r"(?m)^[ \t]*\[[^\[\]]*\]:[ \t]*\S+.*$")
+_LINK = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
+_REFERENCE = re.compile(r"(?m)^[ \t]*\[([^\[\]]*)\]:[ \t]*\S+.*$")
+_REFERRED = re.compile(r"\[([^\[\]]*)\](?:\[([^\[\]]*)\])?")
 _AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>|\b(?:https?|ftp)://\S+")
 _MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*\d+\.[ \t]+|[~|]+")
 _MARKDOWN_MARKS = re.compile(r"(?m)^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+|[*_`~|]+")
@@ -535,9 +536,15 @@ def _squash(text: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
 
+def _name(text: str) -> str:
+    return _squash(text).casefold()
+
+
 def _markdown(text: str, drawn: bool) -> str:
-    text = _REFERENCE.sub(" ", text)
-    text = _LINK.sub(r"\1", text)
+    named = {_name(name) for name in _REFERENCE.findall(text)}
+    text = _LINK.sub(r"\1", _REFERENCE.sub(" ", text))
+    if named:
+        text = _REFERRED.sub(lambda m: m[1] if _name(m[2] or m[1]) in named else m[0], text)
     text = _AUTOLINK.sub(" ", text)
     if not drawn:
         return _squash(_MARKDOWN_MARKS.sub(" ", text))
