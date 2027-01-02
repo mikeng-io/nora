@@ -9,7 +9,8 @@ them, and never answer an unreadable time with today's messages.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -26,6 +27,7 @@ from nora.domain.models import NormalizedMessage
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 HKT = timezone(timedelta(hours=8), "HKT")
@@ -57,10 +59,11 @@ async def _store(*stamped: tuple[int, str]) -> FakeRecordStore:
     return store
 
 
-def _transcript_read(persons, store):
+def _transcript_read(persons, store, zone=HONG_KONG):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=zone,
                     turn=TurnDeps(
                         store=store,
                         conversation_id=CONV,
@@ -86,16 +89,16 @@ async def _call(tool, **kwargs):
 
 
 def test_a_minute_a_person_gives_includes_the_whole_minute():
-    assert _before_bound("2026-09-24 21:14", NOW) == _at(24, 21, 15)
-    assert _before_bound("2026-09-24 21:14:30", NOW) == _at(24, 21, 14, 31)
+    assert _before_bound("2026-09-24 21:14", NOW, HONG_KONG) == _at(24, 21, 15)
+    assert _before_bound("2026-09-24 21:14:30", NOW, HONG_KONG) == _at(24, 21, 14, 31)
 
 
 def test_the_paging_cursor_is_an_exact_exclusive_moment():
-    assert _before_bound("2026-09-24 21:14:30.250", NOW) == _at(24, 21, 14, 30) + 250
+    assert _before_bound("2026-09-24 21:14:30.250", NOW, HONG_KONG) == _at(24, 21, 14, 30) + 250
 
 
 def test_a_date_alone_is_the_end_of_that_day():
-    assert _before_bound("2026-09-24", NOW) == _at(25, 0, 0)
+    assert _before_bound("2026-09-24", NOW, HONG_KONG) == _at(25, 0, 0)
 
 
 def test_a_when_copied_from_a_row_reads_as_its_minute():
@@ -103,22 +106,22 @@ def test_a_when_copied_from_a_row_reads_as_its_minute():
     for copied in ("2026-09-24T13:14Z", "2026-09-24T13:14+00:00", "2026-09-24T21:14+08:00",
                    "2026-09-24 Thu 21:14 (13h ago)", "2026-09-24T21:14",
                    "2026-09-24 21:14 HKT", " 2026-09-24  21:14 "):
-        assert _before_bound(copied, NOW) == _at(24, 21, 15), copied
+        assert _before_bound(copied, NOW, HONG_KONG) == _at(24, 21, 15), copied
     # An ISO time with seconds names that second, not the minute.
     for value in ("2026-09-24T21:14:00", "2026-09-24T21:14:00+08:00", "2026-09-24T13:14:00Z"):
-        assert _before_bound(value, NOW) == _at(24, 21, 14, 1)
+        assert _before_bound(value, NOW, HONG_KONG) == _at(24, 21, 14, 1)
 
 
 def test_now_or_later_and_nothing_at_all_are_the_newest_read():
     for newest in (None, "", "2026-09-25 10:00", "2026-09-26", "2027-01-01 00:00"):
-        assert _before_bound(newest, NOW) is None, newest
+        assert _before_bound(newest, NOW, HONG_KONG) is None, newest
 
 
 def test_a_time_it_cannot_read_is_an_error_never_a_guess():
     for unreadable in ("yesterday", "24/09/2026", "2026-09-24 25:00", "2026-02-30",
                        "last week", "yesterday 2026-09-24", "Sep 2026-09-24"):
         with pytest.raises(ValueError):
-            _before_bound(unreadable, NOW)
+            _before_bound(unreadable, NOW, HONG_KONG)
 
 
 def test_another_zone_is_unreadable_not_eight_hours_off():
@@ -127,9 +130,9 @@ def test_another_zone_is_unreadable_not_eight_hours_off():
     for zoned in ("2026-09-24 21:14 UTC", "2026-09-24 21:14 GMT",
                   "2026-09-24 21:14 PST", "2026-09-24 21:14 (UTC)"):
         with pytest.raises(ValueError):
-            _before_bound(zoned, NOW)
+            _before_bound(zoned, NOW, HONG_KONG)
     for fine in ("2026-09-24 Thursday 21:14", "2026-09-24 thu 21:14", "2026-09-24 21:14 hkt"):
-        assert _before_bound(fine, NOW) == _at(24, 21, 15), fine
+        assert _before_bound(fine, NOW, HONG_KONG) == _at(24, 21, 15), fine
 
 
 # ---- transcript_read ---------------------------------------------------------
@@ -162,7 +165,7 @@ async def test_a_full_window_names_the_exact_value_that_reads_further_back(perso
     out = await _call(tool, limit=10)
     assert out["messages"][0]["body"] == "line 20"
     cursor = out["note"].split('before="')[1].split('"')[0]
-    assert cursor.startswith("page-") and _before_bound(cursor, NOW) == _at(24, 12, 20)
+    assert cursor.startswith("page-") and _before_bound(cursor, NOW, HONG_KONG) == _at(24, 12, 20)
 
 
 async def test_paging_across_a_crowded_minute_moves_on_and_skips_nothing(persons):
@@ -205,6 +208,16 @@ async def test_paging_never_strands_a_row_that_shares_its_timestamp(persons):
         before = page["note"].split('before="')[1].split('"')[0]
         page = await _call(tool, limit=3, before=before)
     assert seen == list("abcde")
+
+
+async def test_the_days_of_a_zone_whose_clock_changes_are_its_own(persons):
+    """29 March 2026 is 23 hours long in Paris; in Hong Kong it ends six hours before."""
+    moments = [datetime(2026, 3, 29, hour, 30, tzinfo=UTC) for hour in (0, 21, 22)]
+    tool = _transcript_read(persons, await _store(
+        *((_ms(at), str(at.hour)) for at in moments)), ZoneInfo("Europe/Paris"))
+    told = await _call(tool, before="2026-03-29")
+    assert [(one["body"], one["when"]) for one in told["messages"]] == [
+        ("0", "2026-03-29T01:30+01:00"), ("21", "2026-03-29T23:30+02:00")]
 
 
 async def test_a_year_past_the_calendar_is_unreadable_not_a_crash(persons):
@@ -253,6 +266,7 @@ def _loader_with_rows(persons, store, on_rows):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=store,
                         conversation_id=CONV,

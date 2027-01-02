@@ -15,6 +15,7 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.skills.loader import SkillStore
+from tests.builders import HONG_KONG
 
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "nora" / "skills"
 
@@ -405,6 +406,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
         s.name: s
         for s in build_tool_specs(
                     deps=ToolDeps(
+                        zone=HONG_KONG,
                         turn=TurnDeps(
                             store=None,
                             conversation_id="g1",
@@ -554,7 +556,7 @@ def test_a_worker_lists_the_computer_and_document_skills() -> None:
     from nora.agent.registry import ToolRegistry
     from nora.agent.subagent_tools import NEVER, granted_names
 
-    listed = _listed(frozenset(granted_names(ToolRegistry()) - NEVER))
+    listed = _listed(frozenset(granted_names(ToolRegistry(zone=HONG_KONG)) - NEVER))
     assert {"computer-use", "document-creation"} <= set(listed)
 
 

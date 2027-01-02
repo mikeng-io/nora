@@ -29,7 +29,7 @@ from nora.obs.logging import bind_tag_id, clear_tag_id, setup_logging
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
-from tests.builders import make_logging_config
+from tests.builders import HONG_KONG, make_logging_config
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -141,6 +141,7 @@ def wiring(tmp_path, restore_logging):
     )
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=_Store(),
                         conversation_id=GROUP,

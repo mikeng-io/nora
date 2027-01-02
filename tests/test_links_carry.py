@@ -17,6 +17,7 @@ from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -135,6 +136,7 @@ def _place_read_tool(links):
     persons = Persons(by_person={}, index={})
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=None,
                         conversation_id="g1",
@@ -183,6 +185,7 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
         t.tool_name: t
         for t in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id="g1",

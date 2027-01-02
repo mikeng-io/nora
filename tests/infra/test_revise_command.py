@@ -15,9 +15,9 @@ import tomli_w
 from aiohttp import web
 from alembic import command
 
-from nora.domain.prompt import HKT
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
+from tests.builders import HONG_KONG
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
 from tests.test_main import ROOT
@@ -102,7 +102,7 @@ async def test_what_was_written_down_twice_is_found_and_put_down_for_a_look(
 async def test_the_day_a_plan_names_is_found_and_put_down_for_a_look(
     env, scenario, aiohttp_server, tmp_path,
 ):
-    ahead = datetime.now(HKT) + timedelta(days=3)
+    ahead = datetime.now(HONG_KONG) + timedelta(days=3)
     words = f"{ahead.day} {ahead:%B}"
     asked = await _model(env, aiohttp_server, lambda _: {"notes": [
         {"n": 1, "first_day": f"{ahead:%Y-%m-%d}", "last_day": f"{ahead:%Y-%m-%d}",

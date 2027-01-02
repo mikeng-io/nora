@@ -11,6 +11,7 @@ from nora.agent.tool_deps import (
 )
 from nora.infra.version import VersionManifest
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 STAMP = {
     "version": "v0.0.1",
@@ -31,6 +32,7 @@ def _tools(tmp_path, *, payload=STAMP, raw=None):
     elif payload is not None:
         path.write_text(json.dumps(payload), encoding="utf-8")
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(runtime=RuntimeDeps(versions=VersionManifest(path))),
             )
     metrics = Metrics()
@@ -128,9 +130,9 @@ async def test_unrecorded_version_and_invalid_input_have_distinct_outcomes(tmp_p
 
 
 async def test_an_unstamped_registry_stays_unavailable_without_network(no_build_stamp):
-    specs = ToolRegistry().specs(store=None, conversation_id="g1", conversation_type="group",
-                                 persons=None, deliverer=None,
-                                 metrics=Metrics(), room=None)
+    specs = ToolRegistry(zone=HONG_KONG).specs(
+        store=None, conversation_id="g1", conversation_type="group",
+        persons=None, deliverer=None, metrics=Metrics(), room=None)
     tools = {spec.name: spec.call for spec in specs}
     listed = await tools["version_list"]()
     read = await tools["version_read"](version="v0.0.1")

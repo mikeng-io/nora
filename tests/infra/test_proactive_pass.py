@@ -141,7 +141,7 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
     room = FireRoom(access, record_store, scenario.persons, QuoteWindow(
         record_store=record_store, metrics=metrics), None, scenario.policy,
         {sender.platform: sender}, {sender.platform: roster} if roster else {}, None, index)
-    agent = FireAgent(runner, ToolRegistry(collaborators=collabs), DoctrineStore(
+    agent = FireAgent(runner, ToolRegistry(zone=HONG_KONG, collaborators=collabs), DoctrineStore(
         Path("nora/doctrine"), metrics=metrics), "fixture-canary", "Nora", 16, {}, defer_tools, 60,
         metrics, services.revisions, None, None, timeout=fire_timeout or unbounded_timeout,
         wait_for=immediate_wait_for)

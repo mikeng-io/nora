@@ -7,6 +7,9 @@ import ast
 import copy
 import re
 from pathlib import Path
+from types import SimpleNamespace
+
+from tests.builders import HONG_KONG
 
 _ROOT = Path(__file__).parent.parent
 
@@ -509,7 +512,7 @@ def _sent_specs() -> dict[str, str]:
 
     room = Room(platform="discord", conversation_id="g1", roster_source=None,
                 persons=_Persons())
-    specs = ToolRegistry().specs(
+    specs = ToolRegistry(zone=HONG_KONG).specs(
         store=_Store(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), deliverer=None,
         metrics=Metrics(), room=room, dream_adaptor="policy",
@@ -529,7 +532,7 @@ def _wake_specs(admission: object = None) -> dict:
     from tests.infra.test_pass_anchors import NOW
 
     surface = WakeToolSurface(
-        admission, None, lambda platform, id_: Room(
+        admission or SimpleNamespace(zone=HONG_KONG), None, lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None,
         ), Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
     )

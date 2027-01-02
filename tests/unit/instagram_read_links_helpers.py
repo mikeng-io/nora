@@ -33,6 +33,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -253,6 +254,7 @@ def world(bridge, persons):
             persons=persons, tagger=persons.by_person[tagger],
         )
         specs = ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
                 ).specs(
             store=_NoStore(), conversation_id=room_id, conversation_type="group",

@@ -42,6 +42,7 @@ from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.tag import Debounce
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 
 
@@ -109,7 +110,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
         sending=ANYBODY, adapters={"signal": _FakeAdapter()},
         record_store=record_store, persons=persons,
         doctrine_store=_FakeDoctrineStore(), context_assembler=assembler,
-        runner=_ReplyingRunner(), tool_registry=ToolRegistry(),
+        runner=_ReplyingRunner(), tool_registry=ToolRegistry(zone=HONG_KONG),
         policy=permissive_policy(),
         access=IdentityAccess.for_files(persons=persons, policy=permissive_policy()),
         debounce=Debounce(0.0), canary="CANARY-XYZ",

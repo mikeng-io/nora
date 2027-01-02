@@ -3,9 +3,10 @@ from pathlib import Path
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
-BUDGETS = ToolRegistry().budgets()
-TERMINAL = ToolRegistry().terminal_tools()
+BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
+TERMINAL = ToolRegistry(zone=HONG_KONG).terminal_tools()
 #: Read, never written — see the same note in `test_guards_hooks.py`.
 _CAP = BUDGETS["message_send"]
 

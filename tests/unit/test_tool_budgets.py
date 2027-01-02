@@ -8,6 +8,7 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.mcp import McpToolGroup, aggregate_budgeted_tools
 from nora.agent.registry import ToolRegistry
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_tool_registry import (
     _built_tools,
     _deliverer,
@@ -34,7 +35,7 @@ def _mcp_groups() -> dict[str, McpToolGroup]:
 
 def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
     """The default budget surface excludes tools from unauthorized MCP servers."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets()
     assert "demo_server_status" not in budgets
     assert "demo_weekly" not in budgets
@@ -43,7 +44,7 @@ def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
 
 
 def test_budgets_includes_mcp_tools_only_for_allowed_servers():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets(allowed_mcp=frozenset({"demo"}))
     assert budgets["demo_server_status"] == 5
     assert budgets["demo_weekly"] == 5
@@ -53,7 +54,7 @@ def test_budgets_includes_mcp_tools_only_for_allowed_servers():
 
 def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
     """ReplyGuard's unknown-tool veto leaves unauthorized tool names private."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets()  # allowed_mcp defaults empty: unauthorized
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
@@ -108,6 +109,7 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
     server's tools, and calls through those handed-over tools are counted together."""
     ran: list[str] = []
     registry = ToolRegistry(
+        zone=HONG_KONG,
         mcp_act_envelope=_BudgetTestEnvelope(),
         mcp_tools={"demo": McpToolGroup(budget=1, tools=(
             _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
@@ -126,21 +128,21 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
 
 
 def test_registry_derivations_are_unaffected_by_mcp_tools():
-    plain = ToolRegistry()
-    with_mcp = ToolRegistry(mcp_tools=_mcp_groups())
+    plain = ToolRegistry(zone=HONG_KONG)
+    with_mcp = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     assert with_mcp.tool_names() == plain.tool_names()
     assert with_mcp.terminal_tools() == plain.terminal_tools()
 
 
 def test_build_omits_mcp_tools_when_allowed_mcp_is_empty():
-    tools = _built_tools(ToolRegistry(mcp_tools=_mcp_groups()))
+    tools = _built_tools(ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups()))
     names = {t.tool_name for t in tools}
     assert "demo_server_status" not in names
     assert "demo_weekly" not in names
 
 
 def test_build_includes_only_the_allowed_mcp_servers_tools():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     tools = registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -157,8 +159,8 @@ def test_a_budget_override_moves_exactly_the_named_tool():
     """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
     it, so the advertised cap derives from the resolved value and an override cannot leave the
     schema's guidance stale."""
-    default = ToolRegistry().budgets()
-    overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
+    default = ToolRegistry(zone=HONG_KONG).budgets()
+    overridden = ToolRegistry(zone=HONG_KONG, budget_overrides={"message_send": 9}).budgets()
 
     assert default["message_send"] != 9                 # the table's own value
     assert overridden["message_send"] == 9
@@ -168,13 +170,14 @@ def test_a_budget_override_moves_exactly_the_named_tool():
 
 
 def test_no_override_leaves_the_table_exactly_as_it_is():
-    assert ToolRegistry(budget_overrides={}).budgets() == ToolRegistry().budgets()
-    assert ToolRegistry(budget_overrides=None).budgets() == ToolRegistry().budgets()
+    for none in ({}, None):
+        assert ToolRegistry(zone=HONG_KONG, budget_overrides=none).budgets() == ToolRegistry(
+            zone=HONG_KONG).budgets()
 
 
 def test_cacheable_tools_is_a_frozenset_not_a_list():
     from nora.agent.registry import ToolRegistry
-    assert isinstance(ToolRegistry().cacheable_tools(), frozenset)
+    assert isinstance(ToolRegistry(zone=HONG_KONG).cacheable_tools(), frozenset)
 
 
 # ---- read/act: the Dreamer's ceiling ----------------------------------------

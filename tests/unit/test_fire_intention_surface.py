@@ -20,6 +20,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAgentRunner
+from tests.builders import HONG_KONG
 from tests.unit.test_fire_path import (
     MILES,
     _compute_job,
@@ -54,6 +55,7 @@ async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
         metrics=Metrics(),
         policy=Policy(conversations=(room,), _by_id={("signal", "conv-1"): room}),
         registry=ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=object())),
                 ),
         runner=FakeAgentRunner(_send_turns("I have the update."), on_call=calls.append),
@@ -70,6 +72,7 @@ async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
 def test_fire_intention_opt_in_respects_the_grant_ceiling():
     persons = _FakePersons()
     surface = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=object())),
             ).surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
@@ -98,6 +101,7 @@ class _RegistryWithPrebuiltIntention(ToolRegistry):
 def test_fire_intention_opt_in_requires_admission(registry_type):
     persons = _FakePersons()
     registry = registry_type(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=None)),
     )
     surface = registry.surface(

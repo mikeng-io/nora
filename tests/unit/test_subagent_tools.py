@@ -47,6 +47,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.documents import FakeDocumentReaders
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY, SkippedTime, answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
@@ -133,6 +134,7 @@ class _Desk:
         if attach:
             self.desk.attach(self.worker)
         self.registry = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 runtime=RuntimeDeps(subagent=self.desk), memory=MemoryDeps(lineage=BOTH_ROOMS))
         )
@@ -369,7 +371,7 @@ async def test_cancel_leaves_a_job_the_poller_is_already_delivering_alone():
 
 
 def test_the_tools_are_absent_unless_the_sub_agent_is_enabled():
-    off = ToolRegistry()
+    off = ToolRegistry(zone=HONG_KONG)
     assert _surface_names(off) & SUBAGENT_TOOLS == set()
     on = _Desk().registry
     assert _surface_names(on) >= SUBAGENT_TOOLS             # positive control: it builds them
@@ -434,6 +436,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     backend = rig.backend(model)
     desk.attach(backend)
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     conversation=ConversationDeps(documents=service),
                     runtime=RuntimeDeps(subagent=desk), memory=MemoryDeps(lineage=BOTH_ROOMS),
@@ -459,6 +462,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     path = _fire_path(
         doctrine_store=doctrine_store, persons=Persons(by_person={"miles": MILES}, index={}),
         metrics=Metrics(), adapter=adapter, registry=ToolRegistry(
+                                                        zone=HONG_KONG,
                                                         collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
                                                     ),
         runner=FakeAgentRunner([

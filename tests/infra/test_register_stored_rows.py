@@ -431,7 +431,7 @@ async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engi
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(PRESENCE_FIXES.c.unit))).scalars().all()
     assert len(rows) == 3 and rows.count(None) == 1
-    events = await SqlMobilityStore(engine).fixes_since(
+    events = await SqlMobilityStore(engine, tz_name=HONG_KONG.key).fixes_since(
         person_ids=[_PERSON], after=EventPosition(0, 0), through_ms=_UPDATED, limit=10,
     )
     assert len(events) == 1
@@ -632,7 +632,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     graph_search = _make_graph_search(SimpleNamespace(
         graph_retrieval=tools, metrics=Metrics(), room=room, pass_scope=None,
         bound_conversation_id=ROOM, now_fn=lambda: AT + timedelta(seconds=1),
-        content_checks=True,
+        content_checks=True, zone=HONG_KONG,
     ))
     result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]

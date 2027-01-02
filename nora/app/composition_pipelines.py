@@ -140,7 +140,7 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
-        event_places=(location_area.wire.saved_place_names(engine)
+        event_places=(location_area.wire.saved_place_names(engine, tz_name=HER_ZONE.key)
                       if cfg.cognition.intention_events else None),
         who_is_there=who_is_there,
     )

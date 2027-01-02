@@ -33,6 +33,7 @@ from nora.testing import (
     CannedSearchProvider,
     transcript_rows,
 )
+from tests.builders import HONG_KONG
 
 #: The one person `_IDENTITY_TOML` maps: the `+852111` sender resolves to this REAL production id,
 #: which the eval `Circle`'s roster also holds, so the disclosure subset check passes and
@@ -56,11 +57,11 @@ _EVAL_UNIT = "nora"
 #: production can fail here. That is the right way round — evals get stricter,
 #: never laxer, and the divergence shows up as a failing eval rather than as a
 #: passing one that proved nothing.
-REPLY_GUARD_BUDGETS = ToolRegistry().budgets()
+REPLY_GUARD_BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
 # What the doctrine loader's tool-catalogue gate checks backticked prose
 # against, so an eval run loads the shipped doctrine under the same rule
 # production does.
-TOOL_NAMES = ToolRegistry().tool_names()
+TOOL_NAMES = ToolRegistry(zone=HONG_KONG).tool_names()
 
 __all__ = [
     "BACKED_TOOLS",
@@ -224,6 +225,7 @@ def build_eval_tool_registry(
     )
 
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             location=LocationDeps(
                 route_source=cast(Any, CannedRouteSource()),

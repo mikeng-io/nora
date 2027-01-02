@@ -14,6 +14,7 @@ from nora.domain.rollup import EventPosition
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.testing.mobility import FakeMobilityStore
+from tests.builders import HONG_KONG
 
 T0 = 1_790_000_000_000
 LAT, LNG = 22.3000, 114.1700
@@ -27,7 +28,7 @@ async def store(_pg_engine_scope, request: Any) -> AsyncIterator[Any]:
         return
     engine = create_sql_engine(request.getfixturevalue("clean_pg_url"))
     try:
-        yield SqlMobilityStore(engine)
+        yield SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     finally:
         await engine.dispose()
 

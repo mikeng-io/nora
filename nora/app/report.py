@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 from nora.app.pending import PendingAccount, id_kind
 from nora.domain.identity import id_kinds
@@ -12,11 +12,6 @@ from nora.infra.life360 import DiscoveredCircle
 from nora.platform.discord.directory import DiscordChannel, DiscordGuild
 from nora.platform.signal.directory import SignalGroup
 from nora.policy import Conversation, Policy
-
-# The zone the operator reads in, and the one Nora's own prefill states
-# (`nora.agent.tools._HKT`). A UTC stamp in a 3am terminal is one silent
-# subtraction away from an eight-hour mistake about when something will fire.
-_HKT = timezone(timedelta(hours=8), "HKT")
 
 _SLUG_STRIP_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 

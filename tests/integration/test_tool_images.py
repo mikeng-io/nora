@@ -12,6 +12,7 @@ from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
 )
+from tests.builders import HONG_KONG
 from tests.tool_helpers import (
     _DASHES,
     TARGET,
@@ -63,6 +64,7 @@ def _with_image_tools(
         tool.tool_name: tool
         for tool in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=wiring["store"],
                     conversation_id="g1",

@@ -6,7 +6,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _name_rows, _speaker
 from nora.agent.toolkit.transcript import (
@@ -87,7 +86,7 @@ def _make__resolve_targets(deps):
 def _make__head_target(deps):
     observations = deps.observations
     _resolve_targets = _make__resolve_targets(deps)
-    now_fn = deps.now_fn
+    now_fn, zone = deps.now_fn, deps.zone
 
     async def _head_target(scope: SourceScope, head: Any) -> dict | None:
         """Resolve the affected message behind a folded head."""
@@ -99,7 +98,7 @@ def _make__head_target(deps):
             )
             t = targets.get(row.target_message_id)
             return (
-                _target_item(t, now=now_fn().astimezone(_HKT))
+                _target_item(t, now=now_fn().astimezone(zone))
                 if t is not None
                 else {"unresolved": True}
             )
@@ -222,6 +221,7 @@ def _make__observation_query(deps):
             _source_name_of=_make__source_name_of(deps),
             bound_conversation_id=deps.bound_conversation_id,
             now_fn=deps.now_fn,
+            zone=deps.zone,
         )
         if c.observations is None:
             _record(c.metrics, "observation_query", "unavailable", kind=c.kind, reason="unwired")
@@ -373,7 +373,7 @@ async def _observation_query__read_history(c):
             c.scope.conversation_id,
             (r.target_message_id for r in c.rows[:_HISTORY_LIMIT]),
         )
-        c.now = c.now_fn().astimezone(_HKT)
+        c.now = c.now_fn().astimezone(c.zone)
         c.out = [
             {
                 "event": f"platform_observation:{r.id}",

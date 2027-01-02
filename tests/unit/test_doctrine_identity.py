@@ -15,6 +15,7 @@ from nora.agent.tool_deps import (
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import StaticTranscriptGraph
 
 
@@ -187,6 +188,7 @@ async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
     }
     if builder == "registry":
         registry = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 memory=MemoryDeps(graph_retrieval=StaticTranscriptGraph()),
                 runtime=RuntimeDeps(display_name=cfg.doctrine.display_name, clock=lambda: now),
@@ -198,6 +200,7 @@ async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
             t.tool_name: t._tool_func
             for t in build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(**common),
                     collaborators=ToolCollaborators(
                         memory=MemoryDeps(graph_retrieval=StaticTranscriptGraph()),

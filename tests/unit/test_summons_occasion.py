@@ -43,6 +43,7 @@ from nora.infra.social.summons_client import InstagramSummonsClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeAgentRunner, InMemorySummonsLedger, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.unit.summons_bridge import (
     MEDIA_ID,
     SHORTCODE,
@@ -101,6 +102,7 @@ def _relay() -> _Explode:
 
 def _registry(*, content_checks: bool = True) -> ToolRegistry:
     return ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 location=LocationDeps(mobility=_Explode("mobility store")),
                 conversation=ConversationDeps(rooms=_Explode("room directory"), relay=_relay()),
@@ -119,7 +121,7 @@ class World:
         self.persons = load_persons(identity)
         self.doctrine = DoctrineStore(
             DOCTRINE_DIR, canary="CANARY-7f3a", strict=True,
-            tool_names=ToolRegistry().tool_names(), metrics=self.metrics,
+            tool_names=ToolRegistry(zone=HONG_KONG).tool_names(), metrics=self.metrics,
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.runner = FakeAgentRunner([])

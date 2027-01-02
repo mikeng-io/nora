@@ -226,7 +226,7 @@ class Shown:
             self.world.engine, positions=self.world.presence, bindings=self.world.bindings,
             member_units=self.lineage._access.member_units, clearances=self.pages,
             current_circles=self.current_circles,
-            location_unit=lambda *room: self.world.loc_units.get(room)).reads
+            location_unit=lambda *room: self.world.loc_units.get(room), tz_name=HONG_KONG.key).reads
 
     def made(self) -> ExportReads:
         return ExportReads(store=SqlComputerExportStore(self.world.engine), clearances=self.pages,
@@ -331,7 +331,7 @@ async def shown(clean_pg_url: str) -> AsyncIterator[Shown]:
         for one in PEOPLE:
             await world.stay(one, hour(1), hour(9))
             await world.fixes(one, A_MOMENT_AGO, A_MOMENT_AGO)
-        await SqlPlaceStore(engine).save(ALICE, PlaceAsk(
+        await SqlPlaceStore(engine, tz_name=HONG_KONG.key).save(ALICE, PlaceAsk(
             id=str(uuid4()), kind="save_place", unit=UNIT, name="place of the unit",
             lat=1.0, lng=2.0))
         for title, (platform, room) in MADE.items():

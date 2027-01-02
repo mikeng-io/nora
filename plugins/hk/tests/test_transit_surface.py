@@ -14,7 +14,9 @@ def test_transit_read_is_declared_live_only_and_not_terminal(hk_config):
 
     from nora.agent.registry import ToolRegistry
     from nora.app.plugins import plugin_tools
+    from tests.builders import HONG_KONG
 
     assert TOOLS["transit_read"].time_shiftable is False
     assert TOOLS["transit_read"].terminal is False
-    assert "transit_read" not in ToolRegistry(plugins=plugin_tools(hk_config)).terminal_tools()
+    registry = ToolRegistry(zone=HONG_KONG, plugins=plugin_tools(hk_config))
+    assert "transit_read" not in registry.terminal_tools()

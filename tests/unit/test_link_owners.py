@@ -31,6 +31,7 @@ from nora.agent.tool_deps import (
 )
 from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 
@@ -60,6 +61,7 @@ def _built_specs(*, files_wired: bool = True):
         else None
     )
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(media=MediaDeps(external_files=source))
     ).specs(
         store=_NoStore(),

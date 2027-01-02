@@ -26,6 +26,7 @@ from nora.people.app.managed import ManagedServices
 from nora.policy import load_policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeLinkRequests
+from tests.builders import HONG_KONG
 from tests.integration.managed_ory import ory as _ory
 from tests.unit.test_managed_background_access import _background_identity_case
 
@@ -365,7 +366,8 @@ async def test_analytics_rechecks_consent_after_the_sql_social_read(
             return read
 
     source = RevokeOnRead(engine)
-    units = UnitRollups(store=SqlRollupStore(engine), config=UnitConfig(), units=(),
+    units = UnitRollups(store=SqlRollupStore(engine),
+        config=UnitConfig(tz_name=HONG_KONG.key), units=(),
         people={person: PersonScope(subject=person)}, social=source, access=env.case.access)
     result = await units._posted([person], RecordMark(
         through_ms=int((await store.now()).timestamp() * 1000) + 1000,

@@ -158,7 +158,7 @@ def _tools(record_store: FakeRecordStore, store: Any, cid: str = CID,
     c = td.ToolCollaborators(memory=td.MemoryDeps(lineage=LineagePolicy(rooms=(), mode="off")),
                              conversation=td.ConversationDeps(observations=store),
                              runtime=td.RuntimeDeps(clock=lambda: NOW))
-    return {t.tool_name: t for t in build_tools(deps=td.ToolDeps(turn=turn, collaborators=c))}
+    return {t.tool_name: t for t in build_tools(deps=td.ToolDeps(turn, HK, c))}
 
 
 async def _call(tools: dict[str, Any], name: str, **args: Any) -> dict:

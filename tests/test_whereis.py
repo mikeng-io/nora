@@ -29,7 +29,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -116,7 +116,7 @@ class _Asked:
     """`Whereis` with the clearance of its room, asked for each question as the tool does."""
 
     def __init__(self, persons, location, people, elsewhere, **parts):
-        self._persons, self._parts = persons, parts
+        self._persons, self._parts = persons, {"zone": HONG_KONG, **parts}
         self._where = {"location": location, "people": people, "elsewhere": elsewhere}
 
     async def locate(self, person, **asked):
@@ -404,7 +404,7 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
                                           location=location))
     collabs = ToolCollaborators(location=loc, memory=mem,
                                 runtime=RuntimeDeps(clock=clock, historical=historical))
-    specs = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    specs = build_tool_specs(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs))
     return next(s for s in specs if s.name == "location_read")
 
 
@@ -546,8 +546,7 @@ async def test_a_tool_that_nobody_gave_the_people_of_rooms_locates_nobody(person
     await _record(store, person="miles_novak", ts=NOW)
     turn = _turn(persons, _room(persons, members=(MILES, NORA)), supplied_unit=PLACE_UNIT)
     loc = LocationDeps(presence_source=store, presence_circles=(CIRCLE,))
-    collabs = ToolCollaborators(location=loc)
-    specs = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    specs = build_tool_specs(deps=ToolDeps(turn, HONG_KONG, ToolCollaborators(location=loc)))
     out = await next(s for s in specs if s.name == "location_read").call("Miles")
     assert out["status"] == "unavailable" and "lat" not in out
 
@@ -846,7 +845,7 @@ def _route_search_tool(persons, store, *, members, location=True):
                  question="點去")
     loc = LocationDeps(route_source=rec, presence_source=store, presence_circles=(CIRCLE,))
     mem = MemoryDeps(lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location))
-    deps = ToolDeps(turn=turn, collaborators=ToolCollaborators(location=loc, memory=mem))
+    deps = ToolDeps(turn, HONG_KONG, ToolCollaborators(location=loc, memory=mem))
     return {t.tool_name: t for t in build_tools(deps=deps)}["route_search"], rec
 
 
@@ -879,7 +878,7 @@ def _place_list_tool(persons, store, *, members, metrics=None, location=True):
                  supplied_unit=PLACE_UNIT)
     loc = LocationDeps(presence_source=store, presence_circles=(CIRCLE,))
     mem = MemoryDeps(lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location))
-    deps = ToolDeps(turn=turn, collaborators=ToolCollaborators(location=loc, memory=mem))
+    deps = ToolDeps(turn, HONG_KONG, ToolCollaborators(location=loc, memory=mem))
     return {t.tool_name: t for t in build_tools(deps=deps)}["place_list"]
 
 
@@ -921,7 +920,8 @@ async def test_place_list_says_unavailable_when_the_read_fails(persons):
 
 
 async def test_place_list_unavailable_when_presence_not_wired(persons):
-    tools = build_tools(deps=ToolDeps(turn=_turn(persons, _room(persons, members=(MILES, NORA)))))
+    tools = build_tools(deps=ToolDeps(
+        zone=HONG_KONG, turn=_turn(persons, _room(persons, members=(MILES, NORA)))))
     tool = {t.tool_name: t for t in tools}["place_list"]
     out = await tool._tool_func()
     assert out["status"] == "unavailable"
@@ -931,7 +931,7 @@ async def test_every_non_ok_place_list_carries_a_dash_free_note(persons):
     """ADR 0015 §3/§6: the description only NAMES `unavailable`; what to say
     is the result's `note`. Both unavailable paths (unwired, failed read)."""
     turn = _turn(persons, _room(persons, members=(MILES, NORA)))
-    unwired = {t.tool_name: t for t in build_tools(deps=ToolDeps(turn=turn))}["place_list"]
+    unwired = {t.tool_name: t for t in build_tools(deps=ToolDeps(turn, HONG_KONG))}["place_list"]
     failed = _place_list_tool(persons, _ThrowingPresence(), members=(MILES, GRANT, NORA))
     for case, tool in (("unwired", unwired), ("failed", failed)):
         out = await tool._tool_func()
@@ -1003,8 +1003,8 @@ async def test_everybody_may_ask_in_their_own_chat_where_they_were_themselves(pe
     lineage = room_lineage(persons, GROUP, circles=(circle,), location=False)
     mine = (await Readers(lineage._access, lineage).clearance_for(
         PORTAL, "miles_novak", LiveRoom(frozenset({"miles_novak"}))))[1]
-    whereis = Whereis(room=_room(persons, members=(MILES, NORA)), circle=circle, presence=store,
-                      unit=PLACE_UNIT, clearance=mine)
+    whereis = Whereis(zone=HONG_KONG, room=_room(persons, members=(MILES, NORA)), circle=circle,
+                      presence=store, unit=PLACE_UNIT, clearance=mine)
     assert (await whereis.locate("Miles", now_ms=NOW))["place"] == "Home"
     assert (await whereis.locate("Grant", now_ms=NOW))["status"] == "unavailable"
     others = replace(circle, person_ids=frozenset({"pat_ho"}))

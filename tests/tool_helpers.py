@@ -31,6 +31,7 @@ from nora.testing import (
     FakeMediaObjectStore,
     FakeRosterSource,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -64,6 +65,7 @@ def wiring_with(wiring):
             collabs = replace(collabs, runtime=runtime)
         tools = build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=wiring["store"],
                     conversation_id="g1",
@@ -118,6 +120,7 @@ async def wiring(record_pg_url, tmp_path):
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=store,
                         conversation_id="g1",
@@ -282,6 +285,7 @@ def _with_image_tools(
         tool.tool_name: tool
         for tool in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=wiring["store"],
                     conversation_id="g1",
@@ -372,6 +376,7 @@ def _tools_over(
         t.tool_name: t
         for t in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=wiring["store"],
                     conversation_id="g1",
@@ -427,6 +432,7 @@ def _held_tools(wiring):
     )
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store,
                 conversation_id="g1",

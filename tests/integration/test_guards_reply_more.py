@@ -21,6 +21,7 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -87,7 +88,7 @@ def _ctx() -> TagContext:
 
 async def _drive(script: list[dict], statuses: list[str] | None = None):
     """Returns (model calls, bodies the tool was asked to send, guard)."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     budgets = registry.budgets()
     model = _Scripted(script)
     sent: list[str] = []
@@ -163,7 +164,7 @@ async def test_more_true_then_declining_is_a_normal_stop():
 
 
 async def test_the_budget_still_caps_at_six():
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     assert cap == 6
     script = [{"text": f"m{i}", "more": True} for i in range(8)]
     calls, sent, _ = await _drive(script)

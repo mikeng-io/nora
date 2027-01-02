@@ -70,6 +70,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
 )
 from nora.testing.source_health import InMemorySourceHealthLog
+from tests.builders import HONG_KONG
 from tests.infra.rollup_fixtures import insert_rollup_row
 
 ADA, BEA = "10000001", "10000002"
@@ -119,13 +120,12 @@ class World:
         return SocialPoller(
             source=self.source, store=self.store, health=self.health if health is None else health,
             roster=functools.partial(instagram_roster, self.subjects),
-            # The re-walk and the recount are off unless a test asks for
-            # them: the back-fill's tests count the back-fill's own pages.
+            # No re-walk or recount unless asked: the back-fill's tests count its own pages.
             settings=SocialPollConfig(
                 enabled=True, jitter_seconds=0,
                 **{"relist_pages_per_tick": 0, "recount_interval_hours": 0, **settings},
             ),
-            metrics=self.metrics, media=self.media, blobs=self.blobs,
+            metrics=self.metrics, media=self.media, blobs=self.blobs, timezone=HONG_KONG.key,
             media_objects=self.media_objects, clock=self.clock, event_today=event_today,
         )
 
@@ -435,7 +435,7 @@ async def test_a_listed_page_records_every_new_item_with_its_media_and_reads_no_
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0),
             metrics=world.metrics, media=world.media, blobs=world.blobs,
-            media_objects=world.media_objects, clock=world.clock,
+            media_objects=world.media_objects, clock=world.clock, timezone=HONG_KONG.key,
         )
         await poller.tick()
     assert "items" in served and "post" not in served
@@ -812,7 +812,7 @@ async def test_the_first_call_of_a_tick_is_jittered_too(world) -> None:
     poller = SocialPoller(
         source=world.source, store=world.store, health=world.health,
         roster=functools.partial(instagram_roster, world.subjects),
-        settings=SocialPollConfig(enabled=True, jitter_seconds=10),
+        settings=SocialPollConfig(enabled=True, jitter_seconds=10), timezone=HONG_KONG.key,
         metrics=world.metrics, clock=world.clock, sleep=sleep, rand=lambda: 0.5,
     )
     await poller.tick()
@@ -870,7 +870,7 @@ async def test_a_post_with_no_usable_media_is_recorded_and_not_read_again(world)
             store=world.store, health=world.health,
             roster=functools.partial(instagram_roster, FakeSocialSubjectIndex({"ada": ADA})),
             settings=SocialPollConfig(enabled=True, jitter_seconds=0, relist_pages_per_tick=0),
-            metrics=world.metrics, clock=world.clock,
+            metrics=world.metrics, clock=world.clock, timezone=HONG_KONG.key,
         )
         await poller.tick()
         reads = served.count("items")

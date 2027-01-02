@@ -82,7 +82,7 @@ class _World:
             ("unit-2", "graph-far"): ResolvedSocialItem("instagram", "post:FAR4", "alice"),
         })
         self.passes = 0
-        self.executor = SocialActionExecutor(**{
+        self.executor = SocialActionExecutor(zone=HONG_KONG, **{
             "adapters": {"instagram": self.adapter},
             "subjects": FakeSocialSubjectIndex(_IGIDS, units={
                 _UNIT: frozenset({"alice", "bob", "casey"}), "unit-2": frozenset({"dana"}),
@@ -100,6 +100,7 @@ class _World:
             **overrides,
         })
         self.registry = ToolRegistry(
+                            zone=HONG_KONG,
                             collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.executor)),
                         )
 

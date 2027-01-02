@@ -24,6 +24,7 @@ from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 
 
 async def insert_rollup_row(conn: AsyncConnection, table: sa.Table, **row) -> int:
@@ -67,10 +68,11 @@ class RollupFixture:
             emission=emission,
         )
         self.store = SqlRollupStore(engine, registration=self.registration)
-        self.mobility = SqlMobilityStore(engine, registration=self.registration)
+        self.mobility = SqlMobilityStore(
+            engine, registration=self.registration, tz_name=HONG_KONG.key)
         self.unit_rooms = UnitRooms(self.unit, self.rooms, people, accounts)
         self.subjects = tuple(Subject(p, (p,), (self.circle,)) for p in people)
-        unit_config = config or UnitConfig()
+        unit_config = config or UnitConfig(tz_name=HONG_KONG.key)
         rollup_config = RollupConfig(
             tick_seconds=120,
             batch_limit=50,
@@ -82,7 +84,7 @@ class RollupFixture:
             min_nights=3,
             min_weekdays=3,
             label_freshness_days=45,
-            corridor_min_samples=2,
+            corridor_min_samples=2, tz_name=HONG_KONG.key,
         )
         self.runner = RollupRunner(
             mobility=self.mobility,

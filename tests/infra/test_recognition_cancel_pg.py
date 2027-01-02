@@ -23,6 +23,7 @@ from nora.media import FaceReferenceErasure
 from nora.memory.wire import SightingErasure
 from nora.obs.metrics import Metrics
 from nora.people import RecognitionOff, SqlRecognitionChoice
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.recognition_world import FRIENDS, World
 from tests.test_room_tools import _call, _NullStore
@@ -59,6 +60,7 @@ def _tool(
         tagger=PersonRef(sender, name) if sender else None)
     built = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=_NullStore(),
                         conversation_id="room",

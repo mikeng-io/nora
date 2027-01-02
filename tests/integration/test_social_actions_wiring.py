@@ -44,6 +44,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
     InMemoryActStore,
 )
+from tests.builders import HONG_KONG
 from tests.ports import lease_port
 
 _AUTH, _SECRET = "generated-write-token", "generated-signing-secret"
@@ -83,9 +84,11 @@ def _surface(example_config: Any, url: str, **grants: tuple[str, ...]) -> dict[s
         "social": example_config.social.model_copy(update={"actions": actions})})
     people = Persons({"casey": PersonRef("casey", "Casey")}, {("signal", "account-casey"): "casey"})
     wired = clients(
-        Policy(()), cfg, people, act_envelope=ActEnvelope(InMemoryActStore()), metrics=Metrics())
+        Policy(()), cfg, people, zone=HONG_KONG, act_envelope=ActEnvelope(InMemoryActStore()),
+        metrics=Metrics())
     text = f"like {_LINK}"
     surface = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=wired.social_actions)),
             ).surface(
         store=None, conversation_id="room-1", conversation_type="group", persons=people,
@@ -199,6 +202,7 @@ async def test_an_act_still_waiting_on_the_bridge_is_uncertain_until_it_ends(
     async with _served(bridge) as url:
         adapter = _Impatient(base_url=url, auth_token=_AUTH)
         executor = SocialActionExecutor(
+            zone=HONG_KONG,
             adapters={"instagram": adapter}, envelope=ActEnvelope(acts),
             subjects=FakeSocialSubjectIndex(
                 {"alice": "1001"}, units={"unit-1": frozenset({"alice", "casey"})}),

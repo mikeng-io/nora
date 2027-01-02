@@ -18,6 +18,7 @@ from nora.agent.tool_deps import RuntimeDeps, ToolCollaborators, ToolDeps, TurnD
 from nora.agent.tools import build_tool_specs
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from tests.builders import HONG_KONG
 
 #: A production-shaped instant: `datetime.now().astimezone()` in the container
 #: carries an offset and «HKT», never a zone key.
@@ -28,6 +29,7 @@ def _clock_read(*, clock=None):
     persons = Persons(by_person={}, index={})
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None, conversation_id="g1", conversation_type="group",
                 persons=persons, deliverer=None, metrics=Metrics(),

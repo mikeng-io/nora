@@ -66,6 +66,7 @@ from nora.testing import (
     FakeSandboxRuntime,
 )
 from nora.testing.documents import FakeDocumentReaders
+from tests.builders import HONG_KONG
 from tests.fakes import answering
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,6 +161,7 @@ class _Rig:
             public_url="",
         )
         self.registry = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 media=MediaDeps(blob_store=FakeBlobStore()),
                 computer=ComputerDeps(

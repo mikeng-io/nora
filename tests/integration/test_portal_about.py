@@ -272,7 +272,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
         world.engine, positions=positions_store(world.cfg, world.engine, metrics, access),
         bindings=bindings, member_units=access.member_units, current_circles=no_circles,
         clearances=OwnPages(access, lineage),
-        location_unit=world.policy.location_unit)
+        location_unit=world.policy.location_unit, tz_name=HONG_KONG.key)
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, screen=screen, documents=documents,

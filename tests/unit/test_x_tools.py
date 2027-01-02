@@ -19,6 +19,7 @@ from nora.agent.tool_deps import (
 from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
 from nora.testing import FakeSocialProvider
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -55,6 +56,7 @@ def _specs(social) -> tuple:
         tagger=MILES,
     )
     return ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
         ).specs(
         store=_NoStore(),

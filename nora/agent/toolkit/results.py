@@ -4,11 +4,12 @@ import logging
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.media import _MEDIA_READ
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.ports import OutboundQuote
-from nora.domain.time_text import HER_ZONE, read_time
+from nora.domain.time_text import read_time
 from nora.memory import ACTED_INSTEAD, STOPPED
 
 log = logging.getLogger("nora.tools")
@@ -180,6 +181,6 @@ def _audit_safe(value: Any) -> Any:
     return value
 
 
-def _memory_day(raw: str, *, end: bool) -> datetime | None:
+def _memory_day(raw: str, zone: ZoneInfo, *, end: bool) -> datetime | None:
     """`graph_search`'s `since` (`end=False`) or `until` (`end=True`) as an instant."""
-    return read_time(str(raw), HER_ZONE, end_of_day=end)
+    return read_time(str(raw), zone, end_of_day=end)

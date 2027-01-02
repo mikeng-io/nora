@@ -18,10 +18,11 @@ from nora.engagement.stages import deliver
 from nora.engagement.stages.deliver import build, check_outcome
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 
 TARGET = ConversationTarget(platform="signal", conversation_id="g1", conversation_type="group")
-BUDGETS = ToolRegistry().budgets()
-TERMINAL = ToolRegistry().terminal_tools()
+BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
+TERMINAL = ToolRegistry(zone=HONG_KONG).terminal_tools()
 
 
 def _doctrine(text: str = "be helpful") -> Doctrine:

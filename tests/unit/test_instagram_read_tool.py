@@ -30,6 +30,7 @@ from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.social.adapters.tools.shared import social_read_vocabulary
 from nora.testing import FakeRosterSource, FakeSocialProvider
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -180,6 +181,7 @@ def _tools(
         tagger=persons.by_person["p_quinn"],
     )
     specs = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
             ).specs(
         store=_NoStore(),
@@ -608,7 +610,7 @@ class _NoPersons:
 def test_posts_is_in_the_vocabulary_and_the_catalogue_line():
     line = next(
         ln
-        for ln in ToolRegistry().tool_catalogue().splitlines()
+        for ln in ToolRegistry(zone=HONG_KONG).tool_catalogue().splitlines()
         if ln.startswith("- social_fetch —")
     )
     assert "stories" in line and "profile" in line

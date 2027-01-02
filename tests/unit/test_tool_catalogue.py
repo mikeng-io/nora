@@ -15,6 +15,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import GRAPH_PASS_TOOLS, GRAPH_TOOLS, HOT_TOOLS, LOADER_TOOL
 from nora.agent.registry import ToolRegistry
 from nora.agent.surface import DREAMER_ONLY_TOOLS, ToolScope
+from tests.builders import HONG_KONG
 
 ENC = tiktoken.get_encoding("cl100k_base")
 
@@ -37,7 +38,7 @@ MEAN_CEILING = 33
 
 
 def _lines() -> list[str]:
-    return ToolRegistry().tool_catalogue().splitlines()
+    return ToolRegistry(zone=HONG_KONG).tool_catalogue().splitlines()
 
 
 def _tag_catalogue(platform: str, *, graph: bool = False) -> list[str]:
@@ -125,7 +126,7 @@ def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
     assert "history" in by_name["version_list"]
     assert "upgrades" in by_name["version_list"]
     assert "names a version" in by_name["version_read"]
-    read = " ".join(ToolRegistry()._descriptions()["version_read"].split())
+    read = " ".join(ToolRegistry(zone=HONG_KONG)._descriptions()["version_read"].split())
     assert "without version_list before or after" in read
 
 

@@ -50,6 +50,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 
 
 @pytest.mark.parametrize("failed", [True, False])
@@ -67,6 +68,7 @@ async def test_unwired_or_unreadable_never_means_idle(failed):
     metrics = Metrics()
     tools = build_tool_specs(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=None,
                         conversation_id="room",
@@ -115,6 +117,7 @@ async def test_a_day_that_is_today_stops_at_now():
             whose_is_open=AsyncMock(return_value=open_),
             bound_conversation_id="room",
             now_fn=lambda: now,
+            zone=HONG_KONG,
             historical=False,
             metrics=Metrics(),
         )

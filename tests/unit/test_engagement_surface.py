@@ -16,6 +16,7 @@ from nora.agent.tool_deps import (
     ToolCollaborators,
 )
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
 FIRE = frozenset(
@@ -60,6 +61,7 @@ CALLED = FIRE | {
 
 def _registry():
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(video=object()),
             memory=MemoryDeps(engagement_graph_retrieval=object(), intention_admission=object()),
@@ -92,6 +94,7 @@ def test_the_graph_surface_has_the_pinned_tools(fire, expected, defer):
 def test_the_graph_dispute_verb_is_offered_on_a_called_pass_with_its_intake(fire):
     assert "graph_dispute" not in _surface(fire_turn=fire).admitted
     wired = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             memory=MemoryDeps(
                 engagement_graph_retrieval=object(),

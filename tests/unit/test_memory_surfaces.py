@@ -23,6 +23,7 @@ from nora.agent.tool_deps import (
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_room_tools import GROUP, IDENTITY, MILES, NORA, TYLER, _NullStore
 
@@ -73,6 +74,7 @@ def persons(tmp_path: Any) -> Any:
 def _registry(graph: bool) -> ToolRegistry:
     """The registry offers the Cognitive Graph reads when their service is wired."""
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             memory=MemoryDeps(graph_retrieval=object() if graph else None, memory_intake=object()),
         ),

@@ -57,7 +57,6 @@ log = logging.getLogger("nora.social.actions")
 
 _EXECUTOR = "social.action"
 #: The day a daily allowance counts over is the members' own.
-_DAY = ZoneInfo("Asia/Hong_Kong")
 #: Every adapter failure as (status, reason). The adapter's own text is never repeated.
 _FAILURES: Mapping[ActionFailureKind, tuple[ActionStatus, str]] = {
     ActionFailureKind.HALT: ("unavailable", "account_halted"),
@@ -90,6 +89,7 @@ class SocialActionExecutor:
         accounts: InstagramAccountLookup | None,
         envelope: ActEnvelope | None,
         signing_secret: bytes,
+        zone: ZoneInfo,
         enabled_tiers: Mapping[str, frozenset[int]] | None = None,
         token_ttl_seconds: int = 60,
         proactive_like_enabled: bool = False,
@@ -116,6 +116,7 @@ class SocialActionExecutor:
         self._permitted_callers = frozenset(permitted_callers)
         self._recorded_items = recorded_items
         self._clock = clock
+        self._zone = zone
         self._metrics = metrics
         self._confirmations = PendingConfirmations(clock)
         self._budget_lock = asyncio.Lock()
@@ -130,7 +131,7 @@ class SocialActionExecutor:
             return False
         if self._envelope is None:
             return False
-        instant = (now or self._clock()).astimezone(_DAY)
+        instant = (now or self._clock()).astimezone(self._zone)
         midnight = instant.replace(hour=0, minute=0, second=0, microsecond=0)
         try:
             spent = await self._envelope.count_since(
@@ -565,7 +566,7 @@ class SocialActionExecutor:
             earlier = await envelope.by_destination(_EXECUTOR, act.destination)
             if earlier is not None and earlier.identity.id != act.identity.id:
                 raise _Withheld("proactive_done_before")
-            midnight = self._clock().astimezone(_DAY).replace(
+            midnight = self._clock().astimezone(self._zone).replace(
                 hour=0, minute=0, second=0, microsecond=0)
             spent = await envelope.count_since(_EXECUTOR, "proactive", midnight)
             if spent >= self._proactive_like_daily_budget:

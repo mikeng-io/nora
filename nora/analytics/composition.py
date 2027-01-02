@@ -20,6 +20,7 @@ from nora.config import Config
 from nora.config.reload import FileReload, LivePolicy, ReloadFiles, RestartRequiredError
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
+from nora.domain.time_text import HER_ZONE
 from nora.infra.ory import OrySignInError
 from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
@@ -193,7 +194,8 @@ def build_rollup(
         emission=EmissionPolicy(cfg.cognition.wake.emission),
     )
     mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration,
-                                presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000))
+                                presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000),
+                                tz_name=HER_ZONE.key)
     # Labelling reads the shared geocode cache and uses the existing pool.
     geocode_cache = SqlGeocodeCacheStore(engine)
     rollup_config = RollupConfig(

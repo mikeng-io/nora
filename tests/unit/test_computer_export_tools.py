@@ -60,6 +60,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -123,6 +124,7 @@ def _tools(
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=world.records,
                 conversation_id=conversation_id,
@@ -524,6 +526,7 @@ async def test_an_export_with_the_computer_off_is_still_two_rows(persons):
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id=GROUP,

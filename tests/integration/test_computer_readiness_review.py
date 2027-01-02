@@ -32,7 +32,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
 pytestmark = pytest.mark.asyncio
@@ -103,6 +103,7 @@ async def test_dispatch_anonymous_revocation_and_empty_grant(tmp_path, origin_ex
     store, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
     admission = ComputerAdmission(tasks=store, clock=lambda: NOW)
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             computer=ComputerDeps(
@@ -166,6 +167,7 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
         tab_rooms=AsyncMock(return_value=("signal:generated-room",)))
     runtime = FakeSandboxRuntime()
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             memory=MemoryDeps(lineage=room_lineage(

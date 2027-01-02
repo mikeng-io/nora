@@ -33,6 +33,7 @@ from nora.ingest.policy import CompositePolicy, TriggerTextPolicy
 from nora.obs.metrics import Metrics
 from nora.policy import Policy, permissive_policy
 from nora.tag import Debounce
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 
 
@@ -132,7 +133,7 @@ def build_offline_pipeline(
     # (`[llm.budgets]`); an injected registry brings its own wiring.
     collabs = ToolCollaborators(runtime=RuntimeDeps(display_name=cfg.doctrine.display_name))
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
-        collaborators=collabs, budget_overrides=cfg.llm.budgets)
+        zone=HONG_KONG, collaborators=collabs, budget_overrides=cfg.llm.budgets)
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, holds=holds)
     engagement = EngagementPipeline(

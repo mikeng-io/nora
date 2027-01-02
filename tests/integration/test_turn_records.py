@@ -13,6 +13,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAdapter, FakeAgentRunner, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 from tests.infra.test_tag_trace_store import _tag_trace_db as _tag_trace_db
 from tests.infra.test_tag_trace_store import tag_trace_engine as tag_trace_engine
@@ -50,7 +51,7 @@ async def test_tag_and_fire_write_the_trace_and_link_their_sent_rows(
         path = FirePath(
             sending=ANYBODY, persons=Persons(by_person={}, index={}), records=record_store,
             doctrine_store=doctrine_store, metrics=Metrics(), runner=_agent(),
-            adapters={"signal": FakeAdapter(account="self")}, registry=ToolRegistry(),
+            adapters={"signal": FakeAdapter(account="self")}, registry=ToolRegistry(zone=HONG_KONG),
             canary="test-canary", display_name="Nora", ai_peer="nora", context_window=10,
             limits={"turns": 4, "output_tokens": 400, "total_tokens": 24000},
             timeout_seconds=5, policy=_policy(), tag_trace_store=traces,

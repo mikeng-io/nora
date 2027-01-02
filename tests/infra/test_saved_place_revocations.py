@@ -81,6 +81,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
         spec.name: spec
         for spec in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id=room_id,
@@ -212,6 +213,7 @@ def _mobility_tools(people, registration, store, room_id):
         spec.name: spec.call
         for spec in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id=room_id,
@@ -278,7 +280,7 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
 ):
     registration = _registration(persons)
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine, registration=registration)
+    mobility = SqlMobilityStore(engine, registration=registration, tz_name=HONG_KONG.key)
     first_name, second_name = "Generated north place", "Generated south place"
     try:
         await _seed_mobility(mobility, first_name)
@@ -307,7 +309,8 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
         async with sandbox_as_of(
             clean_pg_url, cut, template=pg_template, revocation_authority_url=clean_pg_url,
         ) as (url, _report):
-            held = SqlMobilityStore(create_sql_engine(url), registration=registration)
+            held = SqlMobilityStore(
+                create_sql_engine(url), registration=registration, tz_name=HONG_KONG.key)
             try:
                 left, _ = _mobility_tools(persons, registration, held, "room-a")
                 right, right_route = _mobility_tools(persons, registration, held, "room-b")
@@ -322,14 +325,16 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
 async def test_unplaced_mobility_requires_one_registered_unit(clean_pg_url, persons):
     engine = create_sql_engine(clean_pg_url)
     try:
-        await _seed_mobility(SqlMobilityStore(engine), _LABEL)
+        await _seed_mobility(SqlMobilityStore(engine, tz_name=HONG_KONG.key), _LABEL)
         unique = _registration(persons, {"room-a": "unit-a"})
         ambiguous = _registration(persons)
         visible, route = _mobility_tools(
-            persons, unique, SqlMobilityStore(engine, registration=unique), "room-a",
+            persons, unique,
+            SqlMobilityStore(engine, registration=unique, tz_name=HONG_KONG.key), "room-a",
         )
         refused, _ = _mobility_tools(
-            persons, ambiguous, SqlMobilityStore(engine, registration=ambiguous), "room-a",
+            persons, ambiguous,
+            SqlMobilityStore(engine, registration=ambiguous, tz_name=HONG_KONG.key), "room-a",
         )
         await _assert_mobility_place(visible, route, _LABEL, 1.0)
         await _assert_mobility_withheld(refused, _LABEL)
@@ -344,7 +349,7 @@ async def test_mobility_refusal_uses_only_request_boundaries(
     monkeypatch.setattr(mobility_sql, "time", SimpleNamespace(time=lambda: ROUTINE_NOW.timestamp()))
     registration = _registration(persons)
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine, registration=registration)
+    mobility = SqlMobilityStore(engine, registration=registration, tz_name=HONG_KONG.key)
     local = ZoneInfo("Asia/Hong_Kong")
     try:
         await _seed_mobility(mobility, _LABEL)

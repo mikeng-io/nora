@@ -24,6 +24,7 @@ from nora.persons import Persons
 from nora.testing import (
     FakeRosterSource,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.tool_helpers import (
     TARGET,
@@ -402,7 +403,7 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     from nora.agent.registry import ToolRegistry
 
     tools, metrics = wiring["tools"], wiring["metrics"]
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     for text in sent:
         assert await _call(tools["message_send"], text=text) == {"status": "ok"}
@@ -432,6 +433,7 @@ def _held_tools(wiring):
     )
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store,
                 conversation_id="g1",
@@ -481,6 +483,7 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
         t.tool_name: t
         for t in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=wiring["store"],
                     conversation_id="g1",

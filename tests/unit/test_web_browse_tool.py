@@ -44,7 +44,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.fakes import limits_end_once
 
 ALIAS = "configured-flash"
@@ -63,6 +63,7 @@ def roster_of(*rooms):
 
 def registry_for(browser, manager, admission, *, unit=UNIT, room=ROOM):
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             memory=MemoryDeps(lineage=room_lineage(

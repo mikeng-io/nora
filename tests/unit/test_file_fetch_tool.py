@@ -28,6 +28,7 @@ from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.google_drive import GDOC, GSHEET, DriveFile, FakeDriveServer
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 ID = "1SynthDocLink000000000000"
@@ -84,6 +85,7 @@ def _tool(source, store=None, metrics: Metrics | None = None):
     room = Room(platform="signal", conversation_id="g1", roster_source=None,
                 persons=_NoPersons())
     specs = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(external_files=source, google_account="nora@example.org"),
                 ),

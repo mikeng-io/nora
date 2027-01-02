@@ -84,6 +84,7 @@ def _tools(persons, record_store, index, blobs, vision, room_id):
         spec.name: spec.call
         for spec in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=record_store,
                     conversation_id=room_id,

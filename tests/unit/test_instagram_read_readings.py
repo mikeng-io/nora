@@ -59,6 +59,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeVideoReadingStore,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender, SkippedTime
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -609,7 +610,7 @@ def world(bridge, tmp_path, monkeypatch):
               **(media_overrides or {})}
         collabs = ToolCollaborators(media=MediaDeps(**mf),
                                     social_web=SocialWebDeps(social_source=social_source))
-        return ToolRegistry(collaborators=collabs, descriptions=desc)
+        return ToolRegistry(zone=HONG_KONG, collaborators=collabs, descriptions=desc)
 
     registries = [build_registry()]
 

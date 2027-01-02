@@ -43,6 +43,7 @@ from nora.policy import Policy
 from nora.social.app.actions import SocialActionExecutor
 from nora.testing import FakeRosterSource, FakeSocialActionAdapter
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_pass_anchors import pointers
@@ -162,6 +163,7 @@ class _World:
             person=PERSON, origin="poll", seen_at=AT)
         self.bridge = FakeSocialActionAdapter()
         self.executor = SocialActionExecutor(
+            zone=HONG_KONG,
             adapters={"instagram": self.bridge},
             subjects=PersonsSubjectIndex(scenario.persons, scenario.policy), accounts=None,
             envelope=ActEnvelope(wiring(scenario, clock=lambda: self.now)[1]),
@@ -180,6 +182,7 @@ class _World:
         model = _Wake(decide)
         source = RegistryToolSource(
             registry=ToolRegistry(
+                        zone=HONG_KONG,
                         collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.executor)),
                     ), store=None,
             persons=self.scenario.persons, metrics=Metrics())

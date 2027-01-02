@@ -30,6 +30,7 @@ from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeRosterSource
 from nora.testing.documents import FakeDocumentReaders, named_in
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender, answering
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -85,6 +86,7 @@ def _tools(
         tagger=tagger,
     )
     specs = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
             ).specs(
         store=_Rows(),
@@ -530,6 +532,7 @@ def test_the_lifecycle_texts_never_route_a_remove_to_a_delete() -> None:
     from pathlib import Path
 
     described = dict(ToolRegistry(
+                        zone=HONG_KONG,
                         collaborators=ToolCollaborators(conversation=ConversationDeps(documents=_service())),
                     )._descriptions())["document_set_status"]
     skill = Path("nora/skills/document-creation/SKILL.md").read_text(encoding="utf-8")

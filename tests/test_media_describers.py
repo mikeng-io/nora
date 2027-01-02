@@ -22,6 +22,7 @@ from nora.agent.tool_deps import (
 )
 from nora.config import Config, MediaConfig
 from nora.infra.vision import DESCRIBE_PROMPTS, VisionResult
+from tests.builders import HONG_KONG
 from tests.media_fetch_helpers import (  # noqa: F401 — fixtures are used by name
     PNG_SHA,
     _append_image,
@@ -237,6 +238,7 @@ def test_the_registry_hands_the_describers_to_the_tool():
     from nora.agent.registry import ToolRegistry
 
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(describe_models={"image": "m/image", "audio": "m/audio"}),
                 ),
@@ -250,6 +252,7 @@ def test_the_registry_hands_the_providers_to_the_tool():
     from nora.agent.registry import ToolRegistry
 
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(
                 describe_models={"video": "video-model"}, describe_providers={"video": "media_alt"}

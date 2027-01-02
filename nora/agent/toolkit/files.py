@@ -183,10 +183,8 @@ def _file_name(name: str) -> str:
     return flat if len(flat) <= _FILE_NAME_CHARS else flat[: _FILE_NAME_CHARS - 1] + "…"
 
 
-def _file_modified(ms: int | None) -> str:
-    """Render the provider's modification time in Hong Kong time."""
+def _file_modified(ms: int | None, zone: ZoneInfo) -> str:
+    """Render the provider's modification time in her zone."""
     if ms is None:
         return ""
-    return datetime.fromtimestamp(ms / 1000, tz=ZoneInfo("Asia/Hong_Kong")).isoformat(
-        timespec="minutes",
-    )
+    return datetime.fromtimestamp(ms / 1000, tz=zone).isoformat(timespec="minutes")

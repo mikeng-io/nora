@@ -310,7 +310,7 @@ class WakeToolSurface:
         deps = SimpleNamespace(
             graph_retrieval=self._graph, metrics=self._metrics, room=room, pass_scope=scope,
             bound_conversation_id=reading.conversation_id, now_fn=read_now,
-            content_checks=self._content_checks,
+            content_checks=self._content_checks, zone=self._admission.zone,
         )
 
         async def rediscover(id_: str) -> dict:

@@ -11,6 +11,7 @@ from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 GROUP = "fixture-room"
@@ -43,7 +44,7 @@ class _Deliverer(SinkSender):
 
 
 def _tools(deliverer=None) -> dict:
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     persons = Persons({}, {})
     specs = registry.specs(
         store=FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
