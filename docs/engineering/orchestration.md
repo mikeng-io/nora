@@ -162,6 +162,8 @@ Breaker: holds | tripped at round <n> (<condition>).
 - round <n> BLOCKER: class <requirement>; root <seam>
 ```
 
+Tries have a breaker of their own: [after two failures](../research/README.md#after-two-failures).
+
 ## Escalation
 
 Proceed within the [standing authorities](../../.agents/lanes.md). Ask Mike

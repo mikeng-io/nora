@@ -29,6 +29,8 @@ work, and a study grants no spend and no access of its own.
    same conditions. Model runs follow `nora-eval`, reads of the installation
    `nora-readback`. A changed question or measure is written down before the next
    run, never after its result.
+   Start with a few tries. [After two failures](../../../docs/research/README.md#after-two-failures)
+   towards one goal, stop and ask Mike.
 5. **Write `## Answer` into the description**: supported, refuted or not settled,
    with the numbers, the tries, the limits and the questions it opened. A
    correction rewrites the answer. A long report goes into a comment of the
