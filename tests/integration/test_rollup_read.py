@@ -130,6 +130,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
                 persons=persons, access=access)
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id=room_id,

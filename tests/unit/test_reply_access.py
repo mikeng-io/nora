@@ -30,6 +30,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAgentRunner, FakeRecordStore, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.unit.test_engagement_pipeline import (
     MILES,
@@ -175,7 +176,7 @@ def test_words_for_another_room_and_an_outside_servers_tool_count_as_lasting():
     (check_denied(), "refused"), (check_unavailable(), "unavailable")])
 async def test_she_is_told_why_nothing_went_and_never_to_reword_it(answer, status):
     deliverer, *_ = _turn(answer)
-    specs = ToolRegistry().specs(
+    specs = ToolRegistry(zone=HONG_KONG).specs(
         store=FakeRecordStore(), conversation_id="room", conversation_type="group", persons=None,
         deliverer=deliverer, metrics=Metrics(), room=SimpleNamespace(
             platform="signal", conversation_id="room", tagger=None), transcript=())

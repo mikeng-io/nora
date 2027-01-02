@@ -632,7 +632,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     graph_search = _make_graph_search(SimpleNamespace(
         graph_retrieval=tools, metrics=Metrics(), room=room, pass_scope=None,
         bound_conversation_id=ROOM, now_fn=lambda: AT + timedelta(seconds=1),
-        content_checks=True,
+        content_checks=True, zone=HONG_KONG,
     ))
     result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]

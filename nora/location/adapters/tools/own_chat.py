@@ -98,7 +98,7 @@ class _OwnChat:
                 return self._told("location_read", _unchecked(ref))
             shown = next((p for p in read.payload.items if p.person_id == ref.person_id), None)
             note_whereabouts(ref.person_id)
-            answer = _unchecked(ref) if shown is None else _position(ref, shown)
+            answer = _unchecked(ref) if shown is None else _position(ref, shown, self._deps.zone)
             return self._told("location_read", self._said_alone(person, answer))
 
         return location_read
@@ -204,7 +204,7 @@ def _stay(stay: ShownStay) -> dict[str, Any]:
     return {"place": named} if named else {"lat": stay.row.lat, "lng": stay.row.lng}
 
 
-def _position(ref: PersonRef, shown: PersonPosition) -> dict[str, Any]:
+def _position(ref: PersonRef, shown: PersonPosition, zone: ZoneInfo) -> dict[str, Any]:
     if shown.sharing == "not_sharing":
         return {"status": "ok", "person": ref.name, "sharing": False,
                 "note": f"{ref.name} is not sharing their location now. Say that, and nothing of "
@@ -216,7 +216,7 @@ def _position(ref: PersonRef, shown: PersonPosition) -> dict[str, Any]:
     taken = int(at.taken_at.timestamp() * 1000)
     answer: dict[str, Any] = {
         "status": "ok", "person": ref.name, "age_seconds": at.age_seconds,
-        "recorded_iso": recorded_iso(taken),
+        "recorded_iso": recorded_iso(taken, zone),
         **({"place": named} if named else {"lat": at.latitude, "lng": at.longitude}),
         **({"driving": True} if at.driving else {}),
     }
@@ -224,7 +224,7 @@ def _position(ref: PersonRef, shown: PersonPosition) -> dict[str, Any]:
             "Say how old this reading is (age_seconds).")
     if shown.staying is not None:
         since = "there_at_least_since" if shown.staying.longer else "there_since"
-        answer[since] = recorded_iso(int(shown.staying.since.timestamp() * 1000))
+        answer[since] = recorded_iso(int(shown.staying.since.timestamp() * 1000), zone)
     if at.age_seconds * 1000 > STALE_AFTER_MS:
         answer["stale"] = True
         note += (" It is the last recorded position and not where they are now: say when it is "

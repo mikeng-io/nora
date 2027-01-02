@@ -23,7 +23,7 @@ from nora.agent.whereis import Circle
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -221,7 +221,7 @@ def _location_query(
                                              people=people, elsewhere=elsewhere))
     rt = td.RuntimeDeps(clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
                         content_checks=content_checks)
-    deps = td.ToolDeps(turn=turn, collaborators=td.ToolCollaborators(
+    deps = td.ToolDeps(zone=HONG_KONG, turn=turn, collaborators=td.ToolCollaborators(
         location=loc, memory=mem, runtime=rt))
     return next(s for s in build_tool_specs(deps=deps) if s.name == "location_query").call
 

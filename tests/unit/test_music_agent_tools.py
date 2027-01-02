@@ -18,6 +18,7 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.models import PersonRef
 from nora.domain.ports import MusicAsker, MusicBridges, MusicToolOutcome
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 
 class _FakePersons:
@@ -90,6 +91,7 @@ def _specs(*, platform: str, persons=None, music=None, group=None, tagger=None,
     )
     specs = build_tool_specs(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=None,
                         conversation_id="g1/c1",

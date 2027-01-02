@@ -505,8 +505,8 @@ def _make_graph_search(deps):
         ))
         if text is not None:
             kind = "message"
-        since_at = _memory_day(since, end=False) if since is not None else None
-        until_at = _memory_day(until, end=True) if until is not None else None
+        since_at = _memory_day(since, deps.zone, end=False) if since is not None else None
+        until_at = _memory_day(until, deps.zone, end=True) if until is not None else None
         if (since is not None and since_at is None) or (until is not None and until_at is None):
             _record_room(metrics, "graph_search", "unavailable", reason="bad_date")
             return {"status": "unavailable", "note": "Use ISO dates for since and until."}

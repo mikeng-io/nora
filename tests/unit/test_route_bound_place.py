@@ -23,7 +23,7 @@ from nora.domain.mobility import DerivedPlace
 from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.test_location_query import GRANT, IDENTITY, MILES, _circle, _room
 from tests.unit.test_routine_read import _AT, NOW, PLACES, SECOND, _FakeMobility, _history
 
@@ -64,6 +64,7 @@ def _turn(
     """One turn's tools, built once, so a read's names reach `route_search`."""
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None, conversation_id="g", conversation_type="group",
                 persons=persons, deliverer=None, metrics=Metrics(),
@@ -247,6 +248,7 @@ async def test_the_words_are_matched_without_case_and_echoed_as_she_gave_them(pe
 def _location_query_turn(persons, routes, mobility):
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id="g",
@@ -304,6 +306,7 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
     routes = _Routes()
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id="g",

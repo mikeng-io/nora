@@ -43,6 +43,7 @@ def _dispute(engine, *, speaker: str = _PERSON):
     )
     built = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=_NullStore(),
                 conversation_id=_ROOM,

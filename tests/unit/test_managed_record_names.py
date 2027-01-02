@@ -38,6 +38,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender, nobody_is_linked
 from tests.unit.record_query_support import NOW, ROOM, _stream
 from tests.unit.record_query_support import policy as policy
@@ -93,6 +94,7 @@ async def _tools(policy, *, on_rows=None, services=None):
     )
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store,
                 conversation_id=ROOM,

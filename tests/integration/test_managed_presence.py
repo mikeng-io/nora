@@ -23,6 +23,7 @@ from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
 from nora.testing.managed import FakeIdentityRegistry
+from tests.builders import HONG_KONG
 from tests.integration.managed_ory import ory as _ory
 
 ory = _ory
@@ -484,7 +485,7 @@ async def location(case):
         mem = td.MemoryDeps(lineage=LineagePolicy.from_policy(policy, access=access))
         collabs = td.ToolCollaborators(location=loc, memory=mem,
                                        runtime=td.RuntimeDeps(content_checks=True))
-        deps = td.ToolDeps(turn=turn, collaborators=collabs)
+        deps = td.ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
             tools={t.name: t.call for t in build(deps)},
             store=store, room_scope=room_scope, services=services, observations=observations)

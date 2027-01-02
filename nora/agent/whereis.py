@@ -86,12 +86,11 @@ STALE_AFTER_MS = 45 * 60_000
 # A phone that does not answer a ping costs the whole wait. Somebody known not to drive is still
 # about where a fix this young says, and the answer gives its age.
 _FRESH_MS = 3 * 60_000
-_TZ = ZoneInfo("Asia/Hong_Kong")
 
 
-def recorded_iso(ts_ms: int) -> str:
+def recorded_iso(ts_ms: int, zone: ZoneInfo) -> str:
     """Render RFC 3339 in household time so the model need not convert epoch milliseconds."""
-    return datetime.fromtimestamp(ts_ms / 1000, tz=_TZ).isoformat(timespec="seconds")
+    return datetime.fromtimestamp(ts_ms / 1000, tz=zone).isoformat(timespec="seconds")
 
 
 def _fresh(fix: PresenceFix | None, now: int) -> bool:
@@ -237,6 +236,7 @@ class Whereis:
         room: Room,
         circle: Circle,
         presence: PresenceReader,
+        zone: ZoneInfo,
         unit: str | None = None,
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
@@ -250,6 +250,7 @@ class Whereis:
         self._room = room
         self._circle = circle
         self._presence = presence
+        self._zone = zone
         self._unit = unit
         # Ask for a fresh reading before consulting the store. None leaves only the stored fix.
         self._refresher = refresher
@@ -365,7 +366,7 @@ class Whereis:
             stale = {
                 "stale": True,
                 "note": (
-                    f"This is the LAST RECORDED position, from {recorded_iso(fix.ts)}: "
+                    f"This is the LAST RECORDED position, from {recorded_iso(fix.ts, self._zone)}: "
                     f"location tracking has recorded nothing for {ref.name} since"
                     f"{tried}. Where they went after that is unknown; it is not "
                     "where they are now. Say when it is from; do not say they are "
@@ -388,7 +389,7 @@ class Whereis:
             # fix is honest and better than `unavailable`; the model is told how
             # old it is so it can say «20 分鐘前».
             "age_seconds": int(age_seconds),
-            "recorded_iso": recorded_iso(fix.ts),
+            "recorded_iso": recorded_iso(fix.ts, self._zone),
             "wire_state": fix.wire_state.value,
             # Pass coordinates to place_read for address resolution while keeping them out of
             # replies.

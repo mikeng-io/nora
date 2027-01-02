@@ -17,6 +17,7 @@ from nora.domain.models import PersonRef
 from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.obs.metrics import Metrics
 from nora.testing.blobs import FakeBlobStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -100,6 +101,7 @@ def _tools(
     *, search=None, metrics: Metrics | None = None, fetch=None, blobs=None, pages=None, **turn
 ) -> dict:
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=blobs),
             social_web=SocialWebDeps(search_source=search, fetch_source=fetch, fetched_pages=pages),

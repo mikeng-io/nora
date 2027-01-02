@@ -13,13 +13,14 @@ from nora.agent.dreamer import (
     RegistryToolSource,
 )
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 
 def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
     from nora.agent.registry import ToolRegistry
 
     source = RegistryToolSource(
-        registry=ToolRegistry(), store=None, persons=None,
+        registry=ToolRegistry(zone=HONG_KONG), store=None, persons=None,
         metrics=Metrics(),
     )
     asked = frozenset({"message_send", "computer_run", "remind", "clock_read"})
@@ -178,7 +179,7 @@ def test_asking_for_nothing_builds_nothing_and_touches_no_collaborator():
     from nora.agent.registry import ToolRegistry
 
     source = RegistryToolSource(
-        registry=ToolRegistry(), store=None, persons=None,
+        registry=ToolRegistry(zone=HONG_KONG), store=None, persons=None,
         metrics=Metrics(),
     )
 

@@ -34,6 +34,7 @@ from nora.domain.doctrine_check import (
 from nora.language.doctrine_check import DoctrineCheck, render_check_input
 from nora.obs.metrics import Metrics
 from scripts.doctrine_check_labelled import _run_cases
+from tests.builders import HONG_KONG
 
 RULES = (
     LawRule(file="core/constraints.md", line=10, text="Never share where a member is."),
@@ -245,7 +246,7 @@ def test_no_model_surface_reads_a_tension_row():
     from nora.agent.registry import ToolRegistry
     from nora.domain.block_types import BLOCK_TYPES
 
-    assert not [n for n in ToolRegistry().read_only_tools() if "tension" in n]
+    assert not [n for n in ToolRegistry(zone=HONG_KONG).read_only_tools() if "tension" in n]
     assert not [name for name in BLOCK_TYPES if "tension" in name]
     root = Path(__file__).resolve().parents[2] / "nora"
     users = {

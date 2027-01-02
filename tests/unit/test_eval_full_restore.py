@@ -30,6 +30,7 @@ from evals.subject_config import (
     adopted,
 )
 from nora.subject import Sandboxed, SubjectSpec
+from tests.builders import HONG_KONG
 from tests.unit.eval_dispatch_capture import JudgeBindings
 from tests.unit.eval_dispatch_capture import unit_dispatch_capture as unit_dispatch_capture
 
@@ -719,9 +720,8 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     metrics = Metrics()
     doctrine_dir = Path(__file__).resolve().parents[2] / 'nora/doctrine'  # noqa: ASYNC240
     public_name = identity_name(doctrine_dir)
-    doctrine = DoctrineStore(doctrine_dir, display_name=public_name,
-        canary='GENERATED-CANARY', strict=True,
-        tool_names=ToolRegistry().tool_names(), metrics=metrics)
+    doctrine = DoctrineStore(doctrine_dir, display_name=public_name, canary='GENERATED-CANARY',
+        strict=True, tool_names=ToolRegistry(zone=HONG_KONG).tool_names(), metrics=metrics)
     calls = []
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[
         ('message_send', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)

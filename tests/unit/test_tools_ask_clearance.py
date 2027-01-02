@@ -51,6 +51,7 @@ from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.obs.metrics import Metrics
 from nora.testing import FakeComputeJobStore, FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.unit.test_before_sending import (
     ANNA,
@@ -139,6 +140,7 @@ class Tools(World):
         if self.worker is not None:
             desk.attach(self.worker)
         return {spec.name: spec.call for spec in build_tool_specs(deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=self.records, conversation_id=place,
                 conversation_type="dm" if private else "group", persons=self.persons,

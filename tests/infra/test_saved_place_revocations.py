@@ -81,6 +81,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
         spec.name: spec
         for spec in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id=room_id,
@@ -212,6 +213,7 @@ def _mobility_tools(people, registration, store, room_id):
         spec.name: spec.call
         for spec in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id=room_id,

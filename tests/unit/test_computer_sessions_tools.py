@@ -44,7 +44,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 
 GROUP = "g-sessions"
 SCOPE = computer_unit_scope(GROUP)
@@ -88,6 +88,7 @@ def _tools(
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id=GROUP,

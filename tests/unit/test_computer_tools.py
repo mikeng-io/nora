@@ -49,6 +49,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 GROUP = "g-computer"
 OTHER_GROUP = "g-elsewhere"
@@ -93,6 +94,7 @@ def _tools(
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id=conversation_id,

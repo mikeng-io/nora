@@ -90,6 +90,7 @@ async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
                               memory_wire.pass_assembler(
                                   world.engine, *reads, FakeQueryEmbedder(), None, zone=HONG_KONG)),
         registry=ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(
                         memory=MemoryDeps(graph_retrieval=tools, engagement_graph_retrieval=tools),
                         runtime=RuntimeDeps(display_name="Nora", content_checks=False),

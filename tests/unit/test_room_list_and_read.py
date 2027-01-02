@@ -37,6 +37,7 @@ from nora.testing import (
     FakeRecordStore,
     FakeRosterSource,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 9, 24, 4, 0, tzinfo=UTC)          # 12:00 HKT
@@ -180,6 +181,7 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
         (facts.platform, cid): facts for facts in lineage.rooms for cid in facts.ids})
     tools = build_tools(
                 deps=ToolDeps(
+                        zone=HONG_KONG,
                         turn=TurnDeps(
                                 store=store, conversation_id=conversation_id,
                                 conversation_type=conversation_type, persons=persons,

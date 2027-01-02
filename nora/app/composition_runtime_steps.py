@@ -215,7 +215,8 @@ async def compose_capabilities(
     m_search = media_wire.search(cfg=cfg)
     sc = social_wire.clients(
         allowlist=core.allowlist, cfg=cfg, persons=core.persons_view, metrics=metrics,
-        clock=clock, act_envelope=memory_area.wire.act_envelope(core.engine), access=core.access,
+        clock=clock, zone=HER_ZONE, access=core.access,
+        act_envelope=memory_area.wire.act_envelope(core.engine),
         recorded_items=memory_area.wire.recorded_social_items(core.engine, clock, core.access),
     )
     steam_client = people_area.wire.steam(cfg=cfg).steam_client

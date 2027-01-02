@@ -9,6 +9,7 @@ from nora.domain.mobility import hour_of_week
 from nora.infra.sql import mobility as mobility_sql
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.location import wire as location_wire
+from tests.builders import HONG_KONG
 
 
 # The store is BOUND to a build here: these tests script the engine's answers statement by
@@ -109,6 +110,7 @@ def test_the_location_tools_tell_times_in_the_zone_their_store_reads_in():
     """Through the store scoped to the room's unit, which is the one a turn's tools hold."""
     store = SqlMobilityStore(_Engine([]), tz_name="UTC")
     deps = ToolDeps(
+        zone=HONG_KONG,
         turn=TurnDeps(
             store=None, conversation_id="g1", conversation_type="group",
             persons=None, deliverer=None, metrics=None,

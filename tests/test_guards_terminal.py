@@ -22,6 +22,7 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
@@ -136,11 +137,11 @@ def test_replies_end_the_turn_at_the_cap_not_before():
 
     A delivery refusal the call recorded spends one; a pre-tool veto spends none. The (cap+1)th
     call is refused. The cap is READ from the registry, the ONE copy."""
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(
-        conversation_id="g1", budgets=ToolRegistry().budgets(),
-        terminal=ToolRegistry().terminal_tools(), deliverer=_NeverLatches(),
+        conversation_id="g1", budgets=ToolRegistry(zone=HONG_KONG).budgets(),
+        terminal=ToolRegistry(zone=HONG_KONG).terminal_tools(), deliverer=_NeverLatches(),
         metrics=Metrics(),
     )
     # Every recorded reply BUT the last (delivered nothing) leaves the turn open.
@@ -176,7 +177,7 @@ def test_only_a_poll_that_landed_ends_the_turn(status, calls, over):
 
 
 def test_reply_verbs_are_terminal():
-    assert ToolRegistry().terminal_tools() == frozenset(
+    assert ToolRegistry(zone=HONG_KONG).terminal_tools() == frozenset(
         {"message_send", "poll_create"}
     )
 
@@ -188,7 +189,7 @@ def test_every_spec_carries_the_declaration_the_registry_reports():
     for the same reason — DEC-10's "the number enforced and the number declared
     are one object", with a second field travelling the same road.
     """
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     specs = registry.specs(
         store=_Store(), conversation_id="g1", conversation_type="group",
         persons=_Persons(), deliverer=_NeverLatches(),
@@ -300,7 +301,7 @@ async def test_a_second_verb_declared_terminal_ends_the_turn():
 async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
     """The control: identical model and tool, one different declaration, so `calls == 1` above is
     the declaration, not a fake that stopped itself."""
-    model = await _drive(terminal=ToolRegistry().terminal_tools())
+    model = await _drive(terminal=ToolRegistry(zone=HONG_KONG).terminal_tools())
     # The LOOP runs to exactly four — `turns` is 4 and nothing terminal ever
     # stops it, which is the property this control exists to prove. The fifth
     # call is the budget-exhaustion draft: a turn that ends `limit_turns` with
@@ -363,7 +364,7 @@ async def test_a_raised_terminal_budget_buys_a_second_model_call():
 def test_attachment_or_reaction_delivery_respects_more_and_failed_delivery(mode):
     import json
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     for status, more, closes in [
         ('ok', True, False), ('ok', False, True),
         ('unavailable', True, False), ('unavailable', False, False),

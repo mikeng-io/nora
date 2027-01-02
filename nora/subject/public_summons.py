@@ -10,6 +10,7 @@ from nora.agent.tool_deps import RuntimeDeps, ToolCollaborators
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.summons import SummonsOccasion
 from nora.domain.summons import SummonsContext
+from nora.domain.time_text import HER_ZONE
 from nora.subject.obtain import Subject
 from nora.testing import InMemorySummonsLedger
 
@@ -39,6 +40,7 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
         client=None, ledger=InMemorySummonsLedger(), summoners=None,
         persons=subject.deps.persons, doctrine_store=subject.deps.doctrine_store,
         registry=ToolRegistry(
+            zone=HER_ZONE,
             collaborators=ToolCollaborators(
                 runtime=RuntimeDeps(
                     display_name=subject.cfg.doctrine.display_name,

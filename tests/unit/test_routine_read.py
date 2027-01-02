@@ -24,7 +24,7 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.mobility import DerivedPlace, Stay
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.test_location_query import (
     GRANT,
     HK,
@@ -108,7 +108,7 @@ def _tool(persons, mobility, *, members=(MILES, GRANT), fail=False, tagger=None,
           metrics=None, with_pat=False, location=True):
     specs = build_tool_specs(
         deps=ToolDeps(
-            turn=TurnDeps(
+            zone=HONG_KONG, turn=TurnDeps(
                 store=None,
                 conversation_id="g",
                 conversation_type="group",
@@ -275,7 +275,7 @@ async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
     )
     specs = build_tool_specs(
         deps=ToolDeps(
-            turn=TurnDeps(
+            zone=HONG_KONG, turn=TurnDeps(
                 store=None,
                 conversation_id="g",
                 conversation_type="group",
@@ -414,7 +414,7 @@ class _FakeFixes:
 def _tool_live(persons, mobility, fixes):
     specs = build_tool_specs(
         deps=ToolDeps(
-            turn=TurnDeps(
+            zone=HONG_KONG, turn=TurnDeps(
                 store=None,
                 conversation_id="g",
                 conversation_type="group",
@@ -751,7 +751,7 @@ async def test_every_answer_calls_an_unsaved_place_by_the_same_words(persons):
     ]
     specs = build_tool_specs(
         deps=ToolDeps(
-            turn=TurnDeps(
+            zone=HONG_KONG, turn=TurnDeps(
                 store=None,
                 conversation_id="g",
                 conversation_type="group",

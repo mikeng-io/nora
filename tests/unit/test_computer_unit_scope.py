@@ -41,6 +41,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 ROOMS = {
     ("signal", "s"): "team",
@@ -88,6 +89,7 @@ def kit(tmp_path):
         )
         specs = build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id=cid,

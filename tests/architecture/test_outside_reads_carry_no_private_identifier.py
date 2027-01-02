@@ -31,6 +31,7 @@ from nora.social.app.action_policy import SocialActionResult
 from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRuntime
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 
 ROOT = Path(__file__).resolve().parents[2] / "nora"
@@ -163,6 +164,7 @@ def _world(*, content_checks=True):
         tool.name: tool.call
         for tool in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=FakeRecordStore(),
                     conversation_id="guild/room",

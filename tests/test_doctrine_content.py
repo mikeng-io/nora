@@ -8,6 +8,7 @@ import pytest
 from nora.agent.registry import ToolRegistry
 from nora.doctrine.loader import DoctrineStore, parse_section
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
@@ -62,7 +63,8 @@ def _path(name: str) -> Path:
 
 def _shipped(**kw):
     return DoctrineStore(DOCTRINE_DIR, canary="C", strict=True,
-                         tool_names=ToolRegistry().tool_names(), metrics=Metrics(), **kw)
+                         tool_names=ToolRegistry(zone=HONG_KONG).tool_names(),
+                         metrics=Metrics(), **kw)
 
 
 def test_exactly_the_expected_files_ship():
@@ -169,7 +171,7 @@ def test_identity_names_no_registered_tool():
     text = (_path("identity")).read_text()
     body = text.split("---", 2)[2]
     named = sorted(
-        t for t in ToolRegistry().tool_names()
+        t for t in ToolRegistry(zone=HONG_KONG).tool_names()
         if (re.search(rf"\b{re.escape(t)}\b", body) if "_" in t
             else f"`{t}`" in body)
     )

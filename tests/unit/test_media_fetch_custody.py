@@ -16,6 +16,7 @@ from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeMediaObjectStore,
 )
+from tests.builders import HONG_KONG
 from tests.media_fetch_helpers import (
     _DASHES,
     PNG_SHA,
@@ -474,6 +475,7 @@ def test_the_video_reading_cache_is_wired_from_composition_to_the_tool():
     assert "video_readings=SqlVideoReadingStore(engine)" in composition
     sentinel = object()
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(media=MediaDeps(video_readings=sentinel)),
             )
     assert registry._deps.media.video_readings is sentinel

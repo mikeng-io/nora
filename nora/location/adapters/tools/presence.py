@@ -64,6 +64,7 @@ def _make_location_read(deps):
                 room=room,
                 circle=circle,
                 presence=presence_source,
+                zone=deps.zone,
                 unit=unit,
                 refresher=refresher,
                 geocoder=geocoder,

@@ -61,7 +61,7 @@ from nora.persons import Persons
 from nora.platform.portal import PortalSurface
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAgentRunner, FakeMediaInterpreter, FakeTranscriber
-from tests.builders import load_example_config, override_config
+from tests.builders import HONG_KONG, load_example_config, override_config
 from tests.fakes import SinkSender
 from tests.offline_pipeline import build_offline_pipeline
 
@@ -216,6 +216,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     if unknown := set(extra) - known:
         raise TypeError(f"unsupported graph_tools keys: {sorted(unknown)}")
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(media_join=extra.get("media_join")),
             location=LocationDeps(map_reads=extra.get("map_reads")),

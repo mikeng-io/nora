@@ -132,6 +132,7 @@ class World:
         )
         specs = build_tool_specs(
                     deps=ToolDeps(
+                        zone=HONG_KONG,
                         turn=TurnDeps(
                             store=None,
                             conversation_id=key,

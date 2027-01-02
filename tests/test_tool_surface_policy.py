@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from nora.agent.registry import _opening
+from tests.builders import HONG_KONG
 from tests.tool_view import (
     _TOOL_SOURCES,
     _func_docs,
@@ -288,7 +289,8 @@ def _sent_descriptions() -> dict[str, str]:
     from nora.agent.registry import ToolRegistry
 
     skills = _per_pass_skills_tool()  # built per pass, not by the registry; its text is ours
-    return {**ToolRegistry()._descriptions(), skills.tool_name: skills.tool_spec["description"]}
+    return {**ToolRegistry(zone=HONG_KONG)._descriptions(),
+            skills.tool_name: skills.tool_spec["description"]}
 
 
 def _rewritten() -> list[str]:

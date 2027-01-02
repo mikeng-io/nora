@@ -16,8 +16,9 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.tool_hooks import unknown_arguments_veto
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
+from tests.builders import HONG_KONG
 
-REGISTRY = ToolRegistry()
+REGISTRY = ToolRegistry(zone=HONG_KONG)
 BUDGETS = REGISTRY.budgets()
 TERMINAL = REGISTRY.terminal_tools()
 PARAM_NAMES = REGISTRY.tool_param_names()

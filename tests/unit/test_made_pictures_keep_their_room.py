@@ -32,6 +32,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -125,6 +126,7 @@ class World:
             doctrine=self.doctrine, canary="C", tag_id="t1", nora_sender_id="nora",
             message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics())
         specs = build_tool_specs(deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store, conversation_id=place, conversation_type=kind,
                 persons=self.persons, deliverer=deliverer, metrics=Metrics(),

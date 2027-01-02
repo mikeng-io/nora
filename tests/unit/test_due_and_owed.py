@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from nora.domain.prompt import HKT
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, Revise, RowFacts, Scope
@@ -74,7 +73,7 @@ def test_whom_a_claim_held_already_it_keeps_when_they_are_known_here_no_more():
 
 
 def test_a_day_that_has_passed_ends_nothing_and_leaves_the_list_a_month_later():
-    last_moment = datetime(2026, 10, 2, 23, 59, tzinfo=HKT)
+    last_moment = datetime(2026, 10, 2, 23, 59, tzinfo=HONG_KONG)
     over = last_moment + timedelta(minutes=1)
     assert not overdue(DUE, last_moment, HONG_KONG) and overdue(DUE, over, HONG_KONG)
     assert not overdue(None, over, HONG_KONG)

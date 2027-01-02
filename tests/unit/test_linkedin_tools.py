@@ -21,6 +21,7 @@ from nora.domain.models import PersonRef
 from nora.infra.social import SocialRouter
 from nora.obs.metrics import Metrics
 from nora.testing import FakeSocialProvider
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -65,6 +66,7 @@ def _specs(linkedin, **turn) -> tuple:
         tagger=MILES,
     )
     return ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=linkedin)),
         ).specs(
         store=_NoStore(),
@@ -285,6 +287,7 @@ async def test_switched_off_is_not_set_up_and_sends_nothing(tool, kwargs):
         tagger=MILES,
     )
     specs = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             social_web=SocialWebDeps(
                 social_source=SocialRouter(default=x_only, linkedin_enabled=False)

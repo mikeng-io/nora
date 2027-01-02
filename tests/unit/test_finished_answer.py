@@ -21,6 +21,7 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.domain.ports import SendResult
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource, limits_end_once
 from tests.unit.test_engagement_pipeline import _build_pipeline, _drain, _FakeAdapter, _request
 
@@ -205,7 +206,7 @@ async def test_only_a_turn_she_ended_herself_sends_its_words():
 
 async def test_the_text_of_a_cancelled_call_is_not_her_answer():
     """Every send is refused until none is left; the guard then ends the turn in its own words."""
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     model = ScriptedModel([{"text": f"{REFUSED} {i}"} for i in range(cap)])
     room, metrics, _, _ = await _turn(model)
     assert room.texts == [] and _made(metrics, "not_sent") == 0

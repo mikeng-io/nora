@@ -35,6 +35,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 GROUP = "g-browse"
 PAGE = "https://example.com/start"
@@ -58,6 +59,7 @@ def _browse(persons, *, browser, computer=True, events=None, settings=None):
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id=GROUP,

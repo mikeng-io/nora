@@ -21,6 +21,7 @@ from nora.domain.ports import ImageResult
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 GIF = b"GIF89a" + b"\x00" * 16
@@ -61,6 +62,7 @@ def persons(tmp_path):
 def _tool(persons, generator, deliverer):
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id="g",

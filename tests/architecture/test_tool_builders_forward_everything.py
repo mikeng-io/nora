@@ -28,6 +28,7 @@ from nora.agent.tool_deps import (
     ToolDeps,
     TurnDeps,
 )
+from tests.builders import HONG_KONG
 
 
 def _kwonly(name: str) -> set[str]:
@@ -95,6 +96,7 @@ def test_grouped_builders_preserve_bundles_and_reject_flat_kwargs_and_attrs() ->
         "runtime": RuntimeDeps(display_name="Nora"),
     }
     deps = ToolDeps(
+        zone=HONG_KONG,
         turn=TurnDeps(
             store=None, conversation_id="g1", conversation_type="group",
             persons=None, deliverer=None, metrics=None, room=room,
@@ -109,20 +111,20 @@ def test_grouped_builders_preserve_bundles_and_reject_flat_kwargs_and_attrs() ->
     assert deps.observations is sentinels["conversation"].observations
     assert deps.display_name == "Nora"
 
-    registry = ToolRegistry(collaborators=ToolCollaborators(**sentinels))
+    registry = ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(**sentinels))
     assert not hasattr(registry, "_search")
     assert not hasattr(registry, "_search_source")
     assert not hasattr(ToolDeps, "from_kwargs")
     with pytest.raises(AttributeError):
         _ = registry._geocoder
     with pytest.raises(TypeError):
-        ToolRegistry(not_a_real_tool_dep=True)  # type: ignore[call-arg]
+        ToolRegistry(zone=HONG_KONG, not_a_real_tool_dep=True)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
-        ToolRegistry(display_name="Nora")  # type: ignore[call-arg]
+        ToolRegistry(zone=HONG_KONG, display_name="Nora")  # type: ignore[call-arg]
     with pytest.raises(TypeError):
-        ToolRegistry(route=object())  # type: ignore[call-arg]
+        ToolRegistry(zone=HONG_KONG, route=object())  # type: ignore[call-arg]
     with pytest.raises(TypeError):
-        ToolDeps(display_name="Nora")  # type: ignore[call-arg]
+        ToolDeps(zone=HONG_KONG, display_name="Nora")  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         tools_module.build_tools(
             store=None, conversation_id="g1", conversation_type="group",

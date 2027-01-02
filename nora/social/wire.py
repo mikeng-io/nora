@@ -2,6 +2,7 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.domain.ports import SocialProvider
 from nora.social.adapters.tools import build as _build
@@ -23,8 +24,8 @@ class ClientsWiring:
 
 
 def clients(
-    allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None,
-    access=None,
+    allowlist, cfg, persons, *, zone: ZoneInfo, act_envelope=None, recorded_items=None,
+    metrics=None, clock=None, access=None,
 ) -> ClientsWiring:
     # Share one router across social tools so the registry need not distinguish independently wired
     # backends.
@@ -87,6 +88,7 @@ def clients(
         recorded_items=recorded_items,
         metrics=metrics,
         clock=clock,
+        zone=zone,
     )
     return ClientsWiring(
         social_client=social_client,
@@ -98,6 +100,7 @@ def clients(
 def _build_social_actions(
     *, cfg: Any, social_subjects: Any, instagram_social: Any,
     act_envelope: Any, recorded_items: Any, metrics: Any, clock: Any,
+    zone: ZoneInfo,
 ) -> Any:
     actions_cfg = getattr(cfg.social, "actions", None)
     if actions_cfg is None or not actions_cfg.enabled:
@@ -138,6 +141,7 @@ def _build_social_actions(
         accounts=instagram_social,
         envelope=act_envelope,
         signing_secret=signing_secret,
+        zone=zone,
         enabled_tiers=enabled_tiers,
         token_ttl_seconds=actions_cfg.token_ttl_seconds,
         proactive_like_enabled=actions_cfg.proactive_like_enabled,

@@ -26,6 +26,7 @@ from nora.agent.tool_deps import (
 from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeComputerSessionStore, FakeSandboxRuntime
+from tests.builders import HONG_KONG
 from tests.unit.test_tool_registry import (
     _DOCUMENTS,
     _GRAPH_PROFILES,
@@ -47,6 +48,7 @@ from tests.unit.test_tool_registry import (
 def test_the_registry_exposes_every_declared_tool():
     tools = _built_tools(
         ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 computer=ComputerDeps(
                     computer=FakeSandboxRuntime(),
@@ -132,7 +134,7 @@ def test_the_registry_exposes_every_declared_tool():
 def test_non_discord_catalog_omits_music_tools():
     """Where no group's list is served a non-Discord room has no player, so it is never shown
     the music verbs, which would cost prompt tokens and only answer unavailable."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     signal_room = Room(
         platform="signal", conversation_id="g1", roster_source=None,
         persons=_FakePersons(),
@@ -156,6 +158,7 @@ def test_non_discord_catalog_omits_music_tools():
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
     served = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(conversation=ConversationDeps(music=MusicBridges(group=object()))),
             ).surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
@@ -165,7 +168,7 @@ def test_non_discord_catalog_omits_music_tools():
     assert music <= {t.tool_name for t in served.tools}
 
 def test_budgets_match_todays_table():
-    assert dict(ToolRegistry().budgets()) == {
+    assert dict(ToolRegistry(zone=HONG_KONG).budgets()) == {
         "tool_load": 6,
         "transcript_search": 8,
         "clock_read": 8, "transcript_read": 8,
@@ -222,7 +225,7 @@ def test_math_run_is_not_terminal_and_ends_no_turn():
     """`terminal` truncates a turn when it is wrong, and arithmetic is mid-answer: she works a total
     out and still has to say it. `time_shiftable` is meaningless here: unlike `clock_read`, `1485/7`
     does not depend on when it is asked."""
-    assert ToolRegistry().terminal_tools() == frozenset(
+    assert ToolRegistry(zone=HONG_KONG).terminal_tools() == frozenset(
         {"message_send", "poll_create"}
     )
 
@@ -230,12 +233,12 @@ def test_budgets_do_not_require_runtime_dependencies():
     """`budgets()` is what `ReplyGuard` is constructed with, at a point in the
     pipeline before any tag-specific collaborator (store, deliverer, ...)
     exists — it must not need them."""
-    assert ToolRegistry().budgets()
+    assert ToolRegistry(zone=HONG_KONG).budgets()
 
 def test_specs_carry_the_same_budgets_as_budgets():
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     specs = registry.specs(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -261,6 +264,7 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     )
     tools = _built_tools(
         ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 computer=ComputerDeps(
                     computer=FakeSandboxRuntime(),
@@ -283,8 +287,8 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         pre_fill=[],
         guard=ReplyGuard(
             conversation_id="g1",
-            budgets=ToolRegistry().budgets(),
-            terminal=ToolRegistry().terminal_tools(),
+            budgets=ToolRegistry(zone=HONG_KONG).budgets(),
+            terminal=ToolRegistry(zone=HONG_KONG).terminal_tools(),
             metrics=Metrics(),
         ),
         trace_attributes={},
@@ -294,7 +298,7 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     # (no `skills_dir`); `tool_load` is offered only for a nonempty shelf and `build` never defers.
     # Called turns exclude dreamer-only and worker-only tools, plus unwired optional subsystems.
     assert set(agent.tool_names) == (
-        set(ToolRegistry().tool_names())
+        set(ToolRegistry(zone=HONG_KONG).tool_names())
         - {
             LOADER_TOOL,
             *SOCIAL_ACTION_TOOLS,
@@ -343,7 +347,7 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     field would give every tool the dataclass default, and a live-only tool
     quietly declaring it never goes stale is the failure worth catching."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     specs = registry.specs(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -360,7 +364,7 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     assert {s.time_shiftable for s in specs} <= {None, False, True}
 
 def test_web_search_prefers_scoped_sources():
-    description = " ".join(ToolRegistry()._descriptions()["web_search"].split())
+    description = " ".join(ToolRegistry(zone=HONG_KONG)._descriptions()["web_search"].split())
     assert "no other tool covers it" in description
     assert "Other tools come first" in description
 
@@ -430,7 +434,7 @@ def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
 def test_skills_is_budgeted_so_r7_admits_it_but_the_registry_does_not_build_it():
     """The `skills` activation tool is registered by `AgentSkills` (`nora.agent.factory`),
     not by `build_tool_specs`."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     # Admitted by .
     assert "skills" in registry.budgets()
     assert registry.budgets()["skills"] == 4
@@ -450,7 +454,7 @@ def test_skills_declares_terminal_false_and_no_time_dimension():
 
 def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
     """The default budget surface excludes tools from unauthorized MCP servers."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets()
     assert "demo_server_status" not in budgets
     assert "demo_weekly" not in budgets
@@ -458,7 +462,7 @@ def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
     assert budgets["clock_read"] == 8
 
 def test_budgets_includes_mcp_tools_only_for_allowed_servers():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets(allowed_mcp=frozenset({"demo"}))
     assert budgets["demo_server_status"] == 5
     assert budgets["demo_weekly"] == 5
@@ -467,7 +471,7 @@ def test_budgets_includes_mcp_tools_only_for_allowed_servers():
 
 def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
     """ReplyGuard's unknown-tool veto leaves unauthorized tool names private."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     budgets = registry.budgets()  # allowed_mcp defaults empty: unauthorized
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
@@ -502,6 +506,7 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
     server's tools, and calls through those handed-over tools are counted together."""
     ran: list[str] = []
     registry = ToolRegistry(
+        zone=HONG_KONG,
         mcp_act_envelope=_BudgetTestEnvelope(),
         mcp_tools={"demo": McpToolGroup(budget=1, tools=(
             _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
@@ -519,19 +524,19 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
     assert second[0].tool_result["status"] == "error" and ran == ["a"]
 
 def test_registry_derivations_are_unaffected_by_mcp_tools():
-    plain = ToolRegistry()
-    with_mcp = ToolRegistry(mcp_tools=_mcp_groups())
+    plain = ToolRegistry(zone=HONG_KONG)
+    with_mcp = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     assert with_mcp.tool_names() == plain.tool_names()
     assert with_mcp.terminal_tools() == plain.terminal_tools()
 
 def test_build_omits_mcp_tools_when_allowed_mcp_is_empty():
-    tools = _built_tools(ToolRegistry(mcp_tools=_mcp_groups()))
+    tools = _built_tools(ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups()))
     names = {t.tool_name for t in tools}
     assert "demo_server_status" not in names
     assert "demo_weekly" not in names
 
 def test_build_includes_only_the_allowed_mcp_servers_tools():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
+    registry = ToolRegistry(zone=HONG_KONG, mcp_tools=_mcp_groups())
     tools = registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -544,8 +549,8 @@ def test_a_budget_override_moves_exactly_the_named_tool():
     """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
     it, so the advertised cap derives from the resolved value and an override cannot leave the
     schema's guidance stale."""
-    default = ToolRegistry().budgets()
-    overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
+    default = ToolRegistry(zone=HONG_KONG).budgets()
+    overridden = ToolRegistry(zone=HONG_KONG, budget_overrides={"message_send": 9}).budgets()
 
     assert default["message_send"] != 9                 # the table's own value
     assert overridden["message_send"] == 9
@@ -554,12 +559,13 @@ def test_a_budget_override_moves_exactly_the_named_tool():
            {k: v for k, v in default.items() if k != "message_send"}
 
 def test_no_override_leaves_the_table_exactly_as_it_is():
-    assert ToolRegistry(budget_overrides={}).budgets() == ToolRegistry().budgets()
-    assert ToolRegistry(budget_overrides=None).budgets() == ToolRegistry().budgets()
+    for none in ({}, None):
+        assert ToolRegistry(zone=HONG_KONG, budget_overrides=none).budgets() == ToolRegistry(
+            zone=HONG_KONG).budgets()
 
 def test_cacheable_tools_matches_the_declared_set():
     from nora.agent.registry import ToolRegistry
-    assert ToolRegistry().cacheable_tools() == frozenset(
+    assert ToolRegistry(zone=HONG_KONG).cacheable_tools() == frozenset(
         {"place_read", "route_search", "web_search", "web_fetch",
          "music_read", "social_fetch", "social_search"}
         # location_query is deliberately NOT cacheable: the recall
@@ -569,7 +575,7 @@ def test_cacheable_tools_matches_the_declared_set():
 
 def test_cacheable_tools_is_a_frozenset_not_a_list():
     from nora.agent.registry import ToolRegistry
-    assert isinstance(ToolRegistry().cacheable_tools(), frozenset)
+    assert isinstance(ToolRegistry(zone=HONG_KONG).cacheable_tools(), frozenset)
 
 def test_no_act_verb_is_ever_read_only():
     """The hard line: the Dreamer may look and may not act.
@@ -578,7 +584,7 @@ def test_no_act_verb_is_ever_read_only():
     reminder, or write to the events store — with nobody waiting on it is a
     categorically different thing from one that can only read. This is the test
     that makes that a property of the runtime rather than a convention."""
-    assert ACT_VERBS & ToolRegistry().read_only_tools() == frozenset()
+    assert ACT_VERBS & ToolRegistry(zone=HONG_KONG).read_only_tools() == frozenset()
 
 def test_every_registered_tool_declares_whether_it_only_reads():
     """A tool that neither reads nor acts does not exist."""
@@ -598,10 +604,10 @@ def test_read_only_tools_is_the_declared_set():
     declares its own narrower subset by name and the runtime refuses anything
     outside this set — so this test asserts what is GRANTABLE, not what any
     Dreamer run actually holds."""
-    assert ToolRegistry().read_only_tools() == READ_ONLY
+    assert ToolRegistry(zone=HONG_KONG).read_only_tools() == READ_ONLY
 
 def test_read_only_tools_is_a_frozenset_not_a_list():
-    assert isinstance(ToolRegistry().read_only_tools(), frozenset)
+    assert isinstance(ToolRegistry(zone=HONG_KONG).read_only_tools(), frozenset)
 
 def test_the_read_and_act_halves_partition_the_table():
     """Read plus act plus the one plugin is the whole table, with no overlap.
@@ -618,8 +624,8 @@ def test_the_read_and_act_halves_partition_the_table():
 def test_a_dreamer_build_omits_noticed_and_people_tools_that_a_tag_turn_holds():
     """Class access: a Dreamer build holds only look and workspace classes, never noticed or
     people tools."""
-    tag = {t.tool_name for t in _built_tools(ToolRegistry(), dream_adaptor="")}
-    dreamer = {t.tool_name for t in _built_tools(ToolRegistry())}
+    tag = {t.tool_name for t in _built_tools(ToolRegistry(zone=HONG_KONG), dream_adaptor="")}
+    dreamer = {t.tool_name for t in _built_tools(ToolRegistry(zone=HONG_KONG))}
 
     assert dreamer - tag == set()
     assert tag - dreamer == {

@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from strands.tools.decorator import FunctionToolMetadata
 
@@ -140,6 +141,7 @@ class ToolRegistry:
     def __init__(
         self,
         *,
+        zone: ZoneInfo,
         collaborators: ToolCollaborators | None = None,
         # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
         plugins: Sequence[tuple[Plugin, Any]] = (),
@@ -154,6 +156,7 @@ class ToolRegistry:
             descriptions=descriptions,
         )
         self._deps = deps
+        self._zone = zone
         self._budget_overrides = dict(budget_overrides or {})
         self._withheld = _compute_withheld(deps)
         self._plugins = tuple(plugins)
@@ -325,7 +328,7 @@ class ToolRegistry:
             ),
         )
         return build_tool_specs(
-            deps=ToolDeps(turn=turn, collaborators=collaborators),
+            deps=ToolDeps(turn=turn, zone=self._zone, collaborators=collaborators),
             plugins=self._plugins,
         )
 
@@ -445,7 +448,10 @@ class ToolRegistry:
             ),
         )
         return build_tool_specs(
-            deps=ToolDeps(turn=turn, collaborators=replace(self._deps, memory=turn_memory)),
+            deps=ToolDeps(
+                turn=turn, zone=self._zone,
+                collaborators=replace(self._deps, memory=turn_memory),
+            ),
             plugins=self._plugins,
         )
 

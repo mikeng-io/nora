@@ -18,6 +18,7 @@ from nora.agent.plugins import Plugin, PluginError
 from nora.agent.registry import ToolRegistry
 from nora.agent.toolkit.spec import _spec
 from nora.config import ConfigError, load
+from tests.builders import HONG_KONG
 
 
 class _Settings(BaseModel):
@@ -161,7 +162,7 @@ def _surface(registry: ToolRegistry) -> set[str]:
 
 
 def test_an_enabled_plugins_tools_join_the_registry_and_its_budgets():
-    registry = ToolRegistry(plugins=[(SAMPLE, "https://generated.example/feed")])
+    registry = ToolRegistry(zone=HONG_KONG, plugins=[(SAMPLE, "https://generated.example/feed")])
     assert "sample_read" in _surface(registry)
     assert registry.budgets()["sample_read"] == 3
     assert "sample_read" in registry.read_only_tools()
@@ -170,7 +171,7 @@ def test_an_enabled_plugins_tools_join_the_registry_and_its_budgets():
 
 def test_a_plugin_that_is_not_enabled_contributes_nothing():
     """Absent, not `unavailable`: no spec, no budget, no catalogue line."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     assert "sample_read" not in _surface(registry)
     assert "sample_read" not in registry.budgets()
     assert "sample_read" not in registry.tool_catalogue()
@@ -179,7 +180,7 @@ def test_a_plugin_that_is_not_enabled_contributes_nothing():
 def test_a_tool_a_plugin_declares_but_does_not_build_is_a_drifted_surface():
     hollow = Plugin(name="sample", tools=SAMPLE.tools, tool_specs=lambda deps, sources: ())
     with pytest.raises(RuntimeError, match="tool surface drifted"):
-        ToolRegistry(plugins=[(hollow, None)])._introspection_specs()
+        ToolRegistry(zone=HONG_KONG, plugins=[(hollow, None)])._introspection_specs()
 
 
 @pytest.mark.parametrize("core_name", ["web_search", "message_send"])
@@ -189,7 +190,7 @@ def test_a_plugin_that_builds_a_core_tool_beside_its_own_stops_startup(core_name
     rogue = Plugin(name="sample", tools=SAMPLE.tools, tool_specs=lambda deps, sources: (
         _spec("sample_read", sample_read_call), _spec(core_name, sample_read_call)))
     with pytest.raises(PluginError, match=f"built tool '{core_name}'"):
-        ToolRegistry(plugins=[(rogue, None)])
+        ToolRegistry(zone=HONG_KONG, plugins=[(rogue, None)])
 
 
 _OTHER = {"other_read": NativeTool(1, tool_class="look")}
@@ -204,7 +205,7 @@ _OTHER = {"other_read": NativeTool(1, tool_class="look")}
 ], ids=["undeclared", "shared_entry"])
 def test_a_tool_two_plugins_build_stops_startup(second):
     with pytest.raises(PluginError, match="built tool 'sample_read'"):
-        ToolRegistry(plugins=[(SAMPLE, None), (second, None)])
+        ToolRegistry(zone=HONG_KONG, plugins=[(SAMPLE, None), (second, None)])
 
 
 def _skill(directory: Path, name: str) -> None:

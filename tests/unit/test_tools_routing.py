@@ -22,6 +22,7 @@ from nora.persons import Persons
 from nora.testing import (
     FakeRosterSource,
 )
+from tests.builders import HONG_KONG
 from tests.tool_helpers import (
     _DOCTRINE,
     JORDAN_ACI,
@@ -531,7 +532,7 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     from nora.agent.registry import ToolRegistry
 
     tools, metrics = wiring["tools"], wiring["metrics"]
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     for text in sent:
         assert await _call(tools["message_send"], text=text) == {"status": "ok"}
@@ -618,6 +619,7 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     source = _GifSource()
     tools = {tool.tool_name: tool for tool in build_tools(
                                                 deps=ToolDeps(
+                                                    zone=HONG_KONG,
                                                     turn=TurnDeps(
                                                         store=wiring["store"],
                                                         conversation_id="g1",

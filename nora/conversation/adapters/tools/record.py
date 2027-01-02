@@ -4,7 +4,6 @@ import logging
 from types import SimpleNamespace
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _asked_about, _name_rows, note_this_room
 from nora.agent.toolkit.transcript import (
@@ -122,6 +121,7 @@ def _make_transcript_read(deps):
             _room_source_events=_make__room_source_events(deps),
             bound_conversation_id=deps.bound_conversation_id,
             now_fn=deps.now_fn,
+            zone=deps.zone,
         )
         k_, _, v_ = await _transcript_read__window(c)
         if k_:
@@ -192,10 +192,10 @@ async def _transcript_search__query(c):
 
 
 async def _transcript_read__window(c):
-    c.now = c.now_fn().astimezone(_HKT)
+    c.now = c.now_fn().astimezone(c.zone)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
-        c.before_ts = _before_bound(c.before, c.now)
+        c.before_ts = _before_bound(c.before, c.now, c.zone)
     except (ValueError, OverflowError):
         _record(c.metrics, "transcript_read", "unavailable", reason="before")
         return (True, None, {"status": "unavailable", "messages": [], "note": _BEFORE_UNREADABLE})

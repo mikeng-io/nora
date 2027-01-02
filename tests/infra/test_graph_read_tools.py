@@ -76,7 +76,7 @@ def specs(
         memory=MemoryDeps(graph_retrieval=graph_retrieval),
         runtime=RuntimeDeps(clock=clock, display_name="Nora", content_checks=content_checks),
     )
-    built = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    built = build_tool_specs(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs))
     return {s.name: s.call for s in built}
 
 
@@ -480,7 +480,7 @@ def _managed_tools(scenario, access, roster):
                     persons=access.persons_view(), deliverer=SinkSender(), metrics=Metrics())
     collabs = ToolCollaborators(memory=MemoryDeps(graph_retrieval=reader),
                                 runtime=RuntimeDeps(clock=lambda: NOW))
-    built = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    built = build_tool_specs(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs))
     return {s.name: s.call for s in built}
 
 

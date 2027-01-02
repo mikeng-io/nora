@@ -5,6 +5,7 @@ from pathlib import Path
 from nora.agent.registry import ToolRegistry
 from nora.doctrine.loader import DoctrineStore
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 # Keep these runtime_context values shared by tests and the captured
 # tests/fixtures/tag_doctrine_bodies.txt, which uses the same builder.
@@ -24,6 +25,6 @@ def build_test_doctrine_store() -> DoctrineStore:
         Path("nora/doctrine"), strict=True, reload="startup",
         canary=DOCTRINE_CANARY, display_name=DOCTRINE_DISPLAY_NAME,
         trigger=DOCTRINE_TRIGGER, language_hint="zh-HK",
-        tool_names=ToolRegistry().tool_names(),
+        tool_names=ToolRegistry(zone=HONG_KONG).tool_names(),
         metrics=Metrics(),
     )

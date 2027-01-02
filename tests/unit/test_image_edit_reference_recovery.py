@@ -14,6 +14,7 @@ from nora.domain.ports import ImageResult
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
@@ -67,7 +68,7 @@ async def test_image_edit_reference_recovery(tmp_path):
     media_deps = MediaDeps(image_generator=provider, image_refs_allowed=True, blob_store=blobs,
                            media_store=media, vision_source=object())
     collabs = ToolCollaborators(media=media_deps, runtime=RuntimeDeps(clock=lambda: NOW))
-    deps = ToolDeps(turn=turn, collaborators=collabs)
+    deps = ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs)
     tools = {s.name: s.call for s in build_tool_specs(deps=deps)}
 
     visual = await tools["media_search"](scope="room", query="red paper")

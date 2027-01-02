@@ -21,6 +21,7 @@ from nora.agent.tools import build_tools
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -97,6 +98,7 @@ def _build(
     )
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=_NullStore(),
                         conversation_id=group_id,

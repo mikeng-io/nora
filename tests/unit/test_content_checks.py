@@ -24,6 +24,7 @@ from nora.domain.models import ConversationTarget, PersonRef
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 # Generated fictional contact/position data, never a production row or private config.
@@ -48,6 +49,7 @@ def test_schema_default_and_process_lineage_use_the_same_switch(example_config, 
     boundary = lineage_policy(cfg, policy=policy, persons=Persons(by_person={}, index={}))
     assert boundary.content_checks is enabled
     assert ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(runtime=RuntimeDeps(content_checks=cfg.content_checks.enabled)),
         ).content_checks is enabled
 
@@ -108,6 +110,7 @@ async def test_registry_routes_known_names_and_coordinates_through_the_configure
     persons = Persons(by_person={"member": MEMBER}, index={})
     room = Room(platform="signal", conversation_id="room", roster_source=None, persons=persons)
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     location=LocationDeps(route_source=source),
                     runtime=RuntimeDeps(content_checks=enabled),

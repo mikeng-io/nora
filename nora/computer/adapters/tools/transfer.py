@@ -94,7 +94,7 @@ def _make_computer_import(deps):
             media_store=deps.media_store,
             _computer_copy_in=_make__computer_copy_in(deps),
             _media_window=deps._media_window,
-            _now_ms=deps._now_ms, closed_lines=deps.closed_lines,
+            _now_ms=deps._now_ms, zone=deps.zone, closed_lines=deps.closed_lines,
             _queued_run=deps.computer_ctx._queued_run,
             room=deps.room, bound_conversation_id=deps.bound_conversation_id,
         )
@@ -382,7 +382,7 @@ async def _computer_import__define_copied(c):
             "kind": c.described.kind,
             "path": path,
             "size": len(got.data),
-            "modified": _file_modified(c.described.modified_ms),
+            "modified": _file_modified(c.described.modified_ms, c.zone),
         }
 
     c.copied = copied

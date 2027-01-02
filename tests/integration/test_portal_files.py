@@ -60,6 +60,7 @@ from nora.testing.documents import FakeDocumentReaders, FakeDocumentStore
 from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.builders import HONG_KONG
 from tests.integration.portal_world import (
     OTHER,
     PERSON,
@@ -267,6 +268,7 @@ async def _imported(door: Door, handle: str) -> tuple[list[bytes], dict[str, Any
         t.name: t.call
         for t in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=records,
                     conversation_id=PERSON,

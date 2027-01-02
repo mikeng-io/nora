@@ -210,6 +210,7 @@ def build_registry(
     )
     return RegistryWiring(
         tool_registry=ToolRegistry(
+            zone=HER_ZONE,
             collaborators=collaborators,
             plugins=plugin_tools(cfg),
             descriptions=media_descriptions,
