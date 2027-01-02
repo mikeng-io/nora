@@ -33,16 +33,32 @@ async def _closed(engine, tool, base, witness=_WITNESS):
 _OWN = {"is_nora": 1, "person_id": None, "delivery_status": "sent"}
 
 
-@pytest.mark.parametrize("said", [{}, _OWN], ids=["by-a-person", "by-nora"])
-async def test_what_code_cannot_check_is_kept_on_a_named_later_message(engine, said):
+_UNTYPED = {"condition": {"form": "untyped", "value": "When the fixture is ready."},
+            "deadline": "2029-01-01T12:00:00Z"}
+
+
+@pytest.mark.parametrize(("said", "kept"), [
+    ({}, True),
+    (_OWN, False),
+    ({"hidden_at": 3000}, False),
+], ids=["by-a-person", "by-nora", "hidden"])
+async def test_what_code_cannot_check_is_kept_on_what_a_person_wrote_later(engine, said, kept):
     tool = _tool(engine)
-    base = await _opened(
-        tool, condition={"form": "untyped", "value": "When the fixture is ready."},
-        deadline="2029-01-01T12:00:00Z",
-    )
+    base = await _opened(tool, **_UNTYPED)
     assert await _closed(engine, tool, base, "item-1") == ("closing_evidence_not_met", None)
     await _said(engine, **said)
-    assert await _closed(engine, tool, base) == (None, "achieved")
+    assert await _closed(engine, tool, base) == (
+        (None, "achieved") if kept else ("closing_evidence_not_met", None))
+
+
+async def test_one_message_keeps_one_plan(engine):
+    """Three plans closed on one message would pass for three experiences and make a lesson."""
+    tool = _tool(engine)
+    first, second = await _opened(tool, **_UNTYPED), await _opened(tool, **{
+        **_UNTYPED, "content": "Ask about something else entirely."})
+    await _said(engine)
+    assert await _closed(engine, tool, first) == (None, "achieved")
+    assert await _closed(engine, tool, second) == ("closing_evidence_not_met", None)
 
 
 async def test_what_holds_while_code_cannot_check_is_not_closed(engine):
@@ -54,16 +70,20 @@ async def test_what_holds_while_code_cannot_check_is_not_closed(engine):
     assert await _closed(engine, tool, "held") == ("untyped_condition", None)
 
 
+@pytest.mark.parametrize("room", ["room-1", "signal:room-1"])
 @pytest.mark.parametrize(("said", "kept"), [
     (_OWN, True),
+    ({**_OWN, "origin_room": "signal:room-1"}, True),
     ({}, False),
     ({**_OWN, "delivery_status": "failed"}, False),
     ({**_OWN, "origin_room": "room-2", "conversation_id": "room-2"}, False),
-], ids=["said", "by-somebody-else", "never-sent", "in-another-room"])
-async def test_a_plan_said_in_passing_is_kept_on_the_message_that_said_it(engine, said, kept):
+], ids=["said", "said-by-full-room", "by-somebody-else", "never-sent", "in-another-room"])
+async def test_a_plan_said_in_passing_is_kept_on_the_message_that_said_it(
+    engine, said, kept, room,
+):
     tool = _tool(engine)
     await _intention(engine, "passing", "act_event", {"own_delivery": True}, unit=PASS.unit,
-                     origin_room="room-1", exposure="external")
+                     origin_room=room, exposure="external")
     await _said(engine, **said)
     assert await _closed(engine, tool, "passing") == (
         (None, "achieved") if kept else ("closing_evidence_not_met", None))

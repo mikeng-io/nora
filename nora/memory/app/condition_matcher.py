@@ -51,11 +51,11 @@ class IntentionBatch(Protocol):
         self, intention: Mapping[str, object], condition: IdentityEvent, witness_id: str,
     ) -> Witness | None: ...
 
-    async def named_record(
+    async def named_message(
         self, intention: Mapping[str, object], witness_id: str, *, own: bool,
     ) -> Witness | None:
-        """What was really said after the intention opened: with `own` only what Nora said, in the
-        intention's room when it names one; else what anybody said."""
+        """A message sent after the intention opened that keeps no other one: with `own` Nora's,
+        in the intention's room when it names one; else a person's."""
 
     async def end(
         self, intention: Mapping[str, object], ending: Ending, witness: Witness,
@@ -94,9 +94,9 @@ class ConditionMatcher:
             return Refusal("untyped_condition", "base")
         loose = intention.get("done_when_form") == "untyped"
         if loose or self._said_in_passing(intention):
-            # Code cannot tell by itself, so a pass names the record: reading it is Nora's part,
-            # that it was said is observed.
-            witness = await batch.named_record(intention, witness_id, own=not loose)
+            # Code cannot tell by itself, so a pass names the message. Nora's own word shows only
+            # that she said it, so it keeps a plan to say something and nothing else.
+            witness = await batch.named_message(intention, witness_id, own=not loose)
             if witness is None or not await batch.end(intention, "achieved", witness):
                 return Refusal("closing_evidence_not_met", "closing_evidence")
             return None

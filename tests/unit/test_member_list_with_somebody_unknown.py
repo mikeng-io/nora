@@ -768,3 +768,23 @@ async def test_a_plan_is_made_by_who_can_read_its_room_now(unknown, rests_on, li
     row = SimpleNamespace(id="generated-plan", kind="intention", unit=UNIT.id, origin_room=here,
                           lineage=Lineage.of({ROW: entries}))
     assert await admission.delivery_permits(row, SimpleNamespace(id=here, is_dm=False)) is passes
+
+
+async def test_a_plan_on_words_of_its_own_room_asks_nobody_who_is_there(unknown):
+    async def stored(room, _unit):
+        return SimpleNamespace(id=room, unit=UNIT.id, is_dm=False, location=True)
+
+    async def nobody_is_linked(_unit):
+        return ()
+
+    async def who_is_there(_platform, _chat):
+        raise AssertionError("the platform was asked")
+
+    unknown.access.acquaintance_links = nobody_is_linked
+    admission = object.__new__(AdmissionIdentity)
+    admission._lineage, admission._access, admission.stored_room, admission._who_is_there = (
+        unknown.lineage, unknown.access, stored, who_is_there)
+    here = "signal:games"
+    row = SimpleNamespace(id="generated-plan", kind="intention", unit=UNIT.id, origin_room=here,
+                          lineage=Lineage.of({ROW: [message(here)]}))
+    assert await admission.delivery_permits(row, SimpleNamespace(id=here, is_dm=False))

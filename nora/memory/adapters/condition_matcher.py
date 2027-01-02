@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import ROW, Lineage
+from nora.domain.lineage import ROW, Lineage, split_room
 from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -332,39 +333,25 @@ class SqlIntentionBatch:
             sources=sources, identities=identities,
         ))))
 
-    async def named_record(
+    async def named_message(
         self, intention: Mapping[str, Any], witness_id: str, *, own: bool,
     ) -> Witness | None:
-        unit, room, opened = intention["unit"], intention["origin_room"], _opened(intention)
-        m = MESSAGES.c
+        unit, room = intention["unit"], intention["origin_room"]
+        m, e = MESSAGES.c, EDGE.c
         said = sa.select(MESSAGES).where(
-            m.unit == unit, m.graph_id == witness_id, m.asserted_at > opened,
-            visible_message_parent(), sa.not_(never_sent(m)),
+            m.unit == unit, m.graph_id == witness_id, m.is_nora == int(own),
+            m.asserted_at > _opened(intention), visible_message_parent(), sa.not_(never_sent(m)),
             ~sa.exists().where(MESSAGE_DELETE.c.message_id == m.id),
+            # One message keeps one plan: three plans on one word are no three experiences.
+            ~sa.exists().where(e.unit == unit, e.type == "closed_by", e.dst_id == witness_id),
         )
-        later = NORA_ACT_OUTCOME.alias("later_outcome").c
-        sent = sa.select(NORA_ACT_OUTCOME, _ACT.destination, _ACT.act_kind).join(
-            NORA_ACT, sa.and_(_ACT.id == _OUTCOME.act_id, _ACT.unit == _OUTCOME.unit),
-        ).where(
-            _OUTCOME.unit == unit, _OUTCOME.graph_id == witness_id, ~sa.exists().where(
-                later.unit == unit, later.act_id == _ACT.id, later.id > _OUTCOME.id),
-            _OUTCOME.verdict == "done", _OUTCOME.state == "live", _ACT.state == "live",
-            _ACT.act_kind == "delivery", _ACT.asserted_at > opened,
-            graph_visible(NORA_ACT), graph_visible(NORA_ACT_OUTCOME),
-        )
-        if own:
-            said = said.where(m.is_nora == 1)
-            if room is not None:
-                said = said.where(m.origin_room == room)
-                sent = sent.where(_ACT.destination == room)
+        if own and room is not None:
+            platform, bare = split_room(room)  # An old plan names its room without the platform.
+            said = said.where(m.conversation_id == bare,
+                              *((m.platform == platform,) if platform is not None else ()))
         message = (await self._conn.execute(
             said.with_for_update(read=True))).mappings().one_or_none()
-        if message is not None:
-            return _witness(message, message["asserted_at"])
-        outcome = (await self._conn.execute(sent)).mappings().one_or_none()
-        if outcome is None:
-            return None
-        return _witness(outcome, outcome["asserted_at"], source=NORA_ACT_OUTCOME.name)
+        return _witness(message, message["asserted_at"]) if message is not None else None
 
     async def named_answer(
         self, intention: Mapping[str, Any], condition: IdentityEvent, witness_id: str,

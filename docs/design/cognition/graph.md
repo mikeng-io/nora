@@ -210,7 +210,7 @@ review is unavailable and writes nothing. It has no verdict of its own: its
 track record is its children's verdicts.
 
 **Conditions** are one of a closed set of forms, each evaluated by code to
-true, false or unknown; a person's response only once a pass has named it. The
+true, false or unknown; what somebody said only once a pass has named it. The
 form decides the witness and who writes the ending:
 
 | what it waits for | form | closing witness | written by |
@@ -220,7 +220,7 @@ form decides the witness and who writes the ending:
 | a state reached | predicate over an aggregate or current head, such as a poll having a winner or an [offer](../web/cards.md#offers) being answered by everyone asked | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |
 | that Nora says it when it comes up | her own delivery | her message that said it | observe's compute, once a pass names it |
-| nothing code can evaluate | untyped | a later message, a person's or her own | observe's compute, once a pass names it; else study's verify, at its deadline |
+| nothing code can evaluate | untyped | a person's later message | observe's compute, once a pass names it; else study's verify, at its deadline |
 
 **An answer is named, never matched by its words.** Nobody can predict how a
 person will say yes. Only an achieve intention waits this way, and its condition
@@ -230,7 +230,7 @@ if that person wrote it, in that room, after the intention was opened, and it
 still stands. Whether it says yes is Nora's reading; that they said it is
 observed. A no is a drop citing the item. Nothing else ends the wait, so such an
 intention carries a deadline, and one nobody answers ends unknown: silence is no answer.
-What Nora said in passing and what is untyped are named the same way: a message that was sent, after the intention was opened.
+What Nora said in passing and what is untyped are named the same way: a message sent after the intention was opened, that closes no other. Her own word shows only that she said it, so it never closes an untyped one.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.

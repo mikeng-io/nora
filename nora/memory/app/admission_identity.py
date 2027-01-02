@@ -11,6 +11,7 @@ from nora.domain.access_contract import Action
 from nora.domain.clearance import Clearance
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
+    MESSAGE,
     PORTAL,
     LiveRoom,
     RenderRoom,
@@ -232,19 +233,23 @@ class AdmissionIdentity:
                 one.permits(row.lineage.to_json(), origin=row.origin_room, source=row.kind)
                 for one in await self.clearances(row.unit, (destination.id,)))):
                 return False
-            if not destination.is_dm and await self._closed_there(row, platform, room_id):
+            if not destination.is_dm and await self._closed_there(row, target, platform, room_id):
                 return False
             subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
-    async def _closed_there(self, row: RowFacts, platform: str, room_id: str) -> bool:
+    async def _closed_there(
+        self, row: RowFacts, target: RenderRoom, platform: str, room_id: str,
+    ) -> bool:
         """Whether those who can read the room now may not be told what the row rests on."""
         # Somebody nobody registered may be on no stored list, and the plan would be held until
         # it ends. Where nobody can say who is there, delivery asks.
-        if self._who_is_there is None:
-            return False
+        here = target.room.references if target.room is not None else frozenset()
+        if self._who_is_there is None or (target.links == () and all(
+                entry.kind == MESSAGE and entry.origin in here for entry in row.lineage.entries())):
+            return False  # What was said in a room is open to whoever is there.
         live = await self._who_is_there(platform, room_id)
         if not live.available or live.degraded or not (live.person_ids or live.unnamed):
             return False
