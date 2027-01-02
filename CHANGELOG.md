@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.147](https://github.com/mikeng-io/nora/compare/v8.0.146...v8.0.147) (2027-01-02)
+
+
+### Bug Fixes
+
+* **portal:** count down in her own zone ([26621a7](https://github.com/mikeng-io/nora/commit/26621a718e8e57fd7e591b1fea80b4a31115061a))
+
 ## [8.0.146](https://github.com/mikeng-io/nora/compare/v8.0.145...v8.0.146) (2027-01-02)
 
 
