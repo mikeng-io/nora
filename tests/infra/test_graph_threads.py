@@ -256,12 +256,10 @@ class _World:
 
     async def deed(self, room: str | None, intention: str, pass_id: str) -> None:
         context = self.context(room, pass_id=pass_id)
-        authority = replace(ActAuthority(UNIT, room=room, pass_context=context),
-                            intention=intention)
-        envelope = ActEnvelope(self.acts)
+        authority = ActAuthority(UNIT, intention=intention, room=room, pass_context=context)
+        envelope, look = ActEnvelope(self.acts), tool_use("web_search", query=ASKED)
         with act_pass(authority, envelope):
-            await envelope.record_tool(
-                authority, 0, tool_use("web_search", query=ASKED), "ok", {}, native=True)
+            await envelope.record_tool(authority, 0, look, "ok", {}, native=True)
             await settle_pass()
 
     async def edge(self, source: str, target: str, kind: str) -> None:
