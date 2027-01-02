@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Action, Change, Place, Statement } from "../api/managed";
+import { waitEnds } from "../testWait";
 
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useBlocker: () => {}, useNavigate: () => async () => {}, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }) }));
 // The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
@@ -125,6 +126,8 @@ test("everyone stands against every room with what was given there, and what was
 test("the first change asks for proof, goes on by itself once it is given, and is said not to be in force until it is", async () => {
   const { manage } = await open("people", unproven);
   await openUp("Jonas");
+  // It comes into force when the test says so: on a slow machine it was in force before anybody looked.
+  const settled = waitEnds((ms) => ms === 1_400);
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   expect(knots("Jonas")[1]).toBe("none");
@@ -135,6 +138,7 @@ test("the first change asks for proof, goes on by itself once it is given, and i
   // Asked again after the proof, it is the same operation.
   expect(manage).toHaveBeenCalledTimes(2);
   expect(new Set(manage.mock.calls.map(([{ id }]) => id)).size).toBe(1);
+  await settled();
   await sees(() => expect(at("Flat 12").textContent).not.toContain("Not in force yet"));
 });
 
