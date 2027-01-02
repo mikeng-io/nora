@@ -86,7 +86,8 @@ class GraphReadTools:
             return {"status": "unavailable", "note": "No graph read tool on the operator occasion."}
         clock = context.ceiling if context is not None else None
         historical = scope.as_of if scope is not None and clock is None else None
-        now, zone = clock or now, self._engine.zone
+        zone = self._engine.zone
+        now = (clock or now).astimezone(zone)  # each row tells its time in the zone of `now`
         bounds = declaration(occasion).bounds(historical or now, clock=clock)
         start = since if search and since is not None else (
             max(bounds.since, since) if since is not None else bounds.since

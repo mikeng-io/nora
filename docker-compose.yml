@@ -559,19 +559,8 @@ services:
       # verifying B-2; first fix landed on the web portal by mistake and the
       # daemon still lacked it, caught by `docker compose config`).
       - MINIMAX_CN_API_KEY=${MINIMAX_CN_API_KEY:-}
-      # The group is in Hong Kong. Without this the container runs UTC, and
-      # `nora.agent.prefill._now_line` — which calls `datetime.now().astimezone()`
-      # — tells her it is 07:05 when the group's clock says 15:05.
-      #
-      # Found live 2026-08-06: asked 「今日係幾時？幾點？」 she answered
-      # 「凌晨2:55」 in the middle of a Hong Kong afternoon. Nothing failed, no
-      # error was logged, and the only symptom was a confident wrong answer —
-      # R-5's shape, in the one module written specifically to stop it (that
-      # docstring's whole purpose is grounding 今晚 / 琴日 / 而家 / 尋日).
-      #
-      # This is a floor, not the fix. A container-level default still means the
-      # same code gives different answers in different environments and no test
-      # can catch it; the timezone belongs in config.toml, read explicitly.
+      # Where `[cognition] timezone` is not set, this decides the zone she lives in. Without it she
+      # once told a group in Hong Kong that its afternoon was the middle of the night.
       - TZ=${TZ:-Asia/Hong_Kong}
     volumes:
       # `${NORA_DATA_HOST_ROOT:-./data}`: the host directory this bind mounts

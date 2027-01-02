@@ -164,6 +164,9 @@ as that day's midnight in the zone of the time: Hong Kong, whatever the setting 
 8.0.149. In another zone such a note then reads as an hour, or as the day before, and a later change
 of it drops «evening». Tell her the day again where it matters. With Hong Kong set, nothing differs.
 
+A repeating reminder keeps the zone it was made in, so «every day at 09:00» goes on at nine in the
+old zone. Ask her to set it again.
+
 ## File access
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to

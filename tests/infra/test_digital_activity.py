@@ -420,7 +420,7 @@ async def test_outage_bound_is_not_play_time(world):
     assert found["status"] == "ok", found
     rows = found["rows"]
     assert "end unconfirmed" in rows and "coverage outage" in rows, rows
-    assert "00:01" in rows and "08:00" not in rows and "Valid to" not in rows, rows
+    assert "T08:01+08:00" in rows and "T16:00" not in rows and "Valid to" not in rows, rows
     # N7: item-level graph_search must also never present recovery time as confirmed end of play.
     item_found = await tools["graph_search"](kind="item", person="b")
     assert item_found["status"] == "ok", item_found

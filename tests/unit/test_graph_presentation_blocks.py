@@ -1,6 +1,7 @@
 """Graph presentation blocks keep the registry, retrieval status and subject."""
 
 from dataclasses import replace
+from datetime import UTC
 from xml.etree import ElementTree
 
 import pytest
@@ -82,6 +83,11 @@ def test_a_full_block_names_its_limit_and_an_empty_one_is_not_called_empty_for_i
     whole = RetrievalResult("ok", BOUNDS, (CLAIM,))
     assert blocks.related_block(whole, whole.rows).attrs == ()
     assert blocks.lessons_block(whole, ()).attrs == (("status", "empty"),)
+
+
+def test_a_row_tells_its_time_in_her_zone_whatever_the_clocks_is() -> None:
+    blocks = GraphPresentationBlocks(NOW.astimezone(UTC), GROUP, DM_ROOMS, zone=HONG_KONG)
+    assert "+08:00" in blocks.graph_rows((CLAIM,)) and "+00:00" not in blocks.graph_rows((CLAIM,))
 
 
 def test_live_standing_keeps_status_without_a_redundant_description() -> None:

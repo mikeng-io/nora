@@ -291,6 +291,7 @@ async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):
     wide = await read("claim:base", depth=1)
     assert ["item", "item:support"] in wide["keys"]
     assert "Generated observation" in wide["rows"]
+    assert "+08:00" in wide["rows"] and "+00:00" not in wide["rows"]  # the clock is in UTC
     assert await read("claim:base", depth=100) == await read("claim:base", depth=2)
 
 
@@ -362,6 +363,7 @@ async def test_search_narrows_the_time_window(scenario):
     assert result["status"] == "ok"
     assert "2026-11-01T00:00+08:00 to 2026-11-01T21:00+08:00" in result["note"]
     assert "coverage was not measured" in result["note"]
+    assert "+08:00" in result["rows"] and "+00:00" not in result["rows"]
 
 
 @pytest.mark.parametrize("name", ["graph_search", "graph_read"])

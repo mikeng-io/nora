@@ -614,7 +614,8 @@ async def test_review_records_the_tally_refreshed_between_due_read_and_docket(
 
     assert refreshed is not None and judge.turn == 1
     assert 'contradiction 2' in judge.prompt()
-    assert refreshed["asserted_at"].isoformat(timespec="minutes") in judge.prompt()
+    assert refreshed["asserted_at"].astimezone(HONG_KONG).isoformat(
+        timespec="minutes") in judge.prompt()
     await review(now + timedelta(seconds=1))
     assert await grade_rows(scenario) == []
     assert judge.turn == 1, f"{judge.turn} judge calls for the same tally revision"
@@ -624,7 +625,8 @@ async def test_review_records_the_tally_refreshed_between_due_read_and_docket(
     assert judge.turn == 2
     prompt = judge.seen[1][0]["content"][0]["text"]
     assert 'contradiction 3' in prompt
-    assert later["asserted_at"].isoformat(timespec="minutes") in prompt
+    assert later["asserted_at"].astimezone(HONG_KONG).isoformat(
+        timespec="minutes") in prompt
 
 
 @pytest.mark.parametrize("supports", [2, 3])
