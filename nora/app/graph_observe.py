@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from time import monotonic
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -13,7 +14,6 @@ from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
-from nora.domain.time_text import HER_ZONE
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.work_nudges import nudges_of
@@ -112,7 +112,7 @@ def graph_observe(
     provider: PageFetcher | None = None, *, room_slots: RoomSlots,
     analytics: AnalyticsConfig | None = None,
     operational_clock: Callable[[], datetime] | None = None,
-    graph_reads: tuple[Any, Any] | None = None,
+    graph_reads: tuple[Any, Any, ZoneInfo] | None = None,
     delivery_rooms: DeliveryAudiences | None = None,
 ) -> GraphObserve:
     import nora.memory as memory
@@ -124,7 +124,7 @@ def graph_observe(
         matcher=memory.wire.condition_matcher(
             engine,
             # The identity access and lineage policy every pass's audience read is built from.
-            memory.wire.graph_query_engine(engine, *graph_reads, zone=HER_ZONE)
+            memory.wire.graph_query_engine(engine, *graph_reads[:2], zone=graph_reads[2])
             if graph_reads else None,
             delivery_rooms,
         ),

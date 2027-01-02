@@ -14,8 +14,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from nora.domain.time_text import HER_ZONE as RENDER_ZONE
 from nora.subject.eval_evidence import EvidenceError, read_events
 
 _MARKER = re.compile(
@@ -25,6 +25,8 @@ _MARKER = re.compile(
     r")?(?![\w-]|:\d)"
     r"|(?<![\w])(?P<epoch>\d{13})(?![\w])"
 )
+#: The generated histories are of Hong Kong.
+RENDER_ZONE = ZoneInfo("Asia/Hong_Kong")
 _LATEST_DATE_ZONE = timezone(timedelta(hours=14))
 _GRACE_MS = 60_000
 

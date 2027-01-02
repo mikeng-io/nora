@@ -16,7 +16,6 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
-from zoneinfo import ZoneInfo
 
 import aiohttp
 from aiohttp import web
@@ -81,7 +80,6 @@ from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.room_hold import RoomHolds
-from nora.domain.time_text import HER_ZONE
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient, OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore
@@ -439,7 +437,7 @@ def _graph_reads(
     turns = memory.ReadTurns(max(1, cfg.api.public.pool_size // GRAPH_READS_SHARE))
 
     def _graph(viewer: Any, *, waits: bool = True) -> Any:
-        return memory.graph_query_engine(engine, access, lineage, zone=HER_ZONE,
+        return memory.graph_query_engine(engine, access, lineage, zone=cfg.cognition.zone,
                                          viewer_access=viewer, turns=turns if waits else None)
 
     return _graph
@@ -516,7 +514,7 @@ def _parts(
             access, lineage, refresh=policy.refresh),
         claims=memory.subject_claims(engine, access, lineage),
         memory_operations=memory.memory_intake(
-            engine, registration, zone=ZoneInfo(cfg.cognition.timezone)),
+            engine, registration, zone=cfg.cognition.zone),
         thread_stops=memory.thread_stops(engine, registration),
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
@@ -567,7 +565,7 @@ def _parts(
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
-            clearances=own, location_unit=policy.location_unit, tz_name=HER_ZONE.key),
+            clearances=own, location_unit=policy.location_unit, tz_name=cfg.analytics.tz_name),
         page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,

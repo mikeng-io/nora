@@ -31,6 +31,7 @@ from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_pass_leftovers import opening
@@ -151,7 +152,8 @@ async def test_an_operator_shows_and_retires_a_lesson_of_the_unit(alone, clean_p
     assert await lessons_cli.show_lesson(clean_pg_url, alone.policy, f"lesson-{ALONE}") == 0
     assert f"lesson-{ALONE} [live]" in capsys.readouterr().out
     assert await lessons_cli.retire_lesson(
-        clean_pg_url, alone.policy, f"lesson-{ALONE}", apply=True, why="Generated") == 0
+        clean_pg_url, alone.policy, f"lesson-{ALONE}", zone=HONG_KONG,
+        apply=True, why="Generated") == 0
     with pytest.raises(lessons_cli.GraphLessonError):
         await lessons_cli.show_lesson(clean_pg_url, alone.policy, f"lesson-{ELSEWHERE}")
     states = {(row["unit"], row["state"]) for row in (

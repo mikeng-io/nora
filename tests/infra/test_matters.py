@@ -137,7 +137,7 @@ async def test_a_part_hangs_under_its_matter_stays_there_and_can_be_taken_off(
         {"unit": UNIT, "part": "names", "main": "dinner"},
         {"unit": UNIT, "part": "dinner", "main": "reels-gone"}]}))
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     said = capsys.readouterr().out
     assert "1 written" in said and "1 refused" in said and "Dinner" not in said
     assert await _hanging(scenario) == {("names", "dinner")}
@@ -151,13 +151,13 @@ async def test_a_part_hangs_under_its_matter_stays_there_and_can_be_taken_off(
     assert new["status"] == "admitted", new
     assert (new["id"], "dinner") in await _hanging(scenario), "a revision hangs where it hung"
 
-    assert await apply(clean_pg_url, scenario.policy, plan, back=True) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=True) == 0
     assert await _hanging(scenario) == set(), "also the link its revision took over"
     plan.write_text(json.dumps({"joins": [
         {"unit": UNIT, "part": "direct", "main": "dinner"}]}))
     for back, hanging in ((False, {("direct", "dinner")}), (True, set()),
                           (False, {("direct", "dinner")})):
-        assert await apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+        assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=back) == 0
         assert await _hanging(scenario) == hanging
 
 
@@ -172,7 +172,7 @@ async def test_the_operator_hangs_only_open_situations_under_each_other(
     plan.write_text(json.dumps({"joins": [
         {"unit": UNIT, "part": part, "main": main}
         for part, main in (("fact", "dinner"), ("dinner", "gone"), ("dinner", "dinner"))]}))
-    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    assert await apply(clean_pg_url, scenario.policy, plan, zone=HONG_KONG, back=False) == 0
     assert await _hanging(scenario) == {("fact", "dinner")}
     async with scenario.engine.connect() as conn:
         assert await conn.scalar(sa.select(sa.func.count()).select_from(CLAIM)) == 3

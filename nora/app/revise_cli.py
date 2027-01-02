@@ -14,7 +14,6 @@ from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_models import lane
 from nora.app.usage import operator_usage
 from nora.config import Config
-from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.written_language import SqlWrittenLanguage
@@ -92,7 +91,7 @@ async def revise_claims(
             report = await memory.wire.revise_claims(
                 memory.wire.SqlClaimsToRevise(engine), asked, screen,
                 language=lambda unit, room: written(unit, room, now=datetime.now(UTC)),
-                zone=HER_ZONE, per_minute=per_minute, limit=limit, parallel=parallel,
+                zone=cfg.cognition.zone, per_minute=per_minute, limit=limit, parallel=parallel,
                 progress=_told)
     finally:
         if close is not None:

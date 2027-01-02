@@ -255,6 +255,11 @@ class CognitionConfig(BaseModel):
     # Prompt budget for Record rows; the oldest messages drop first.
     record_chars: int = Field(default=40000, ge=500)
 
+    @property
+    def zone(self) -> ZoneInfo:
+        """Her zone, as composition hands it on."""
+        return ZoneInfo(self.timezone)
+
     @field_validator("timezone")
     @classmethod
     def _zone_exists(cls, value: str) -> str:

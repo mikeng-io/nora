@@ -52,7 +52,7 @@ def end_of(
             return "too recent"
         end, why = held.told_at, "a one-off exchange"
     elif kind == "event" and said is not None:
-        last = _day_in(said, held)
+        last = _day_in(said, held, zone)
         if last is None:
             return "no day in its words"
         end = datetime.combine(last + timedelta(days=1), time(), zone)
@@ -66,7 +66,9 @@ def end_of(
     return SituationEnd(held.unit, held.id, end, why)  # type: ignore[arg-type]
 
 
-def _day_in(said: Mapping[str, object], held: OpenSituation) -> date | None:
+def _day_in(
+    said: Mapping[str, object], held: OpenSituation, zone: tzinfo,
+) -> date | None:
     """The last day, only where the words given for it stand in the note and name that day."""
     given, words = said.get("last_day"), said.get("words")
     if not isinstance(given, str) or not isinstance(words, str) or not words.strip():
@@ -79,4 +81,4 @@ def _day_in(said: Mapping[str, object], held: OpenSituation) -> date | None:
         return None
     if last.day not in {int(number) for number in re.findall(r"\d+", words)}:
         return None
-    return last if last >= (held.told_at - _TOLD_WITHIN).date() else None
+    return last if last >= (held.told_at - _TOLD_WITHIN).astimezone(zone).date() else None

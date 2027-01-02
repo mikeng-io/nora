@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 from nora import memory, music, people
 from nora.app.connection_operations import connection_operations_route
@@ -87,7 +86,7 @@ def operator_parts(
             cfg, policy, health, SqlSetupReads(engine), features=features, names=names),
         lessons=lessons, units=policy.named_units,
         corrections=memory.wire.lesson_corrections(
-            engine, policy, access, zone=ZoneInfo(cfg.cognition.timezone)),
+            engine, policy, access, zone=cfg.cognition.zone),
         suspensions=None if services is None else SuspendOperations(services=services))
 
 

@@ -51,7 +51,6 @@ from nora.app.lifecycle import StartupOwner
 from nora.config import Config
 from nora.config.reload import BootConfig, ReloadFiles
 from nora.domain.computer_vms import ScopedEndpoint
-from nora.domain.time_text import HER_ZONE
 from nora.infra.google.cloud_auth import shared_google_cloud_credentials
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.obs.metrics import Metrics
@@ -366,7 +365,7 @@ async def compose_platforms_and_models(
     m_runner = build_runner(
         cfg=cfg, metrics=metrics, models=models, tier=m_lane.tier,
         learned=memory_area.wire.learned_skills(
-            core.engine, core.access, lineage, zone=HER_ZONE),
+            core.engine, core.access, lineage, zone=cfg.cognition.zone),
         answers=rt_tasks.model_answers,
     )
     m_runners = runners(

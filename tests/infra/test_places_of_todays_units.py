@@ -264,7 +264,7 @@ async def test_a_trip_two_units_hold_is_checked_once(engine, clean_pg_url):
     assert (await live(engine, "a-other", "presence_trips"),
             await live(engine, "z-stays", "presence_trips")) == (
         {"presence_trips": 1}, {"presence_trips": 1})
-    assert len(await past_trips(clean_pg_url, 60)) == 1
+    assert len(await past_trips(clean_pg_url, 60, tz_name="Asia/Hong_Kong")) == 1
 
 
 async def test_hours_and_habits_of_a_place_are_written_only_by_its_unit(engine):

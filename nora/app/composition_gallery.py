@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import nora.memory as memory_area
 from nora.agent.own_pages import OwnClearances
@@ -35,7 +34,7 @@ def door_gallery(
             engine, blobs=shared.blobs, social_off=access.social_off_ids, screen=screen,
             names_person=memory.names_person, references=references,
             told=None if references is None else memory.told_sightings(
-                engine, registration, policy, access, zone=ZoneInfo(cfg.cognition.timezone)),
+                engine, registration, policy, access, zone=cfg.cognition.zone),
             rooms=media.room_authority(**room_rules(
                 shared, policy, screen, clearances, line_files, source="files.media",
                 room_names=room_names)),
