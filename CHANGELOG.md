@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.144](https://github.com/mikeng-io/nora/compare/v8.0.143...v8.0.144) (2027-01-02)
+
+
+### Bug Fixes
+
+* **privacy:** find each element of a position first, then its neighbour ([8b8b4c0](https://github.com/mikeng-io/nora/commit/8b8b4c0f88f3b78f009ccfa00282d2962b9f3095))
+* **privacy:** judge a compass letter on both sides of each number ([a496706](https://github.com/mikeng-io/nora/commit/a496706f346a8b149130b7af6a7f797581326a18))
+* **privacy:** withhold coordinates written with letters apart, in Markdown or in minutes ([602f1a2](https://github.com/mikeng-io/nora/commit/602f1a2a6a63e6faf55ad31e8bc3b7a4a1279b02))
+
 ## [8.0.143](https://github.com/mikeng-io/nora/compare/v8.0.142...v8.0.143) (2027-01-02)
 
 
