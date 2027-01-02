@@ -99,7 +99,10 @@ test("where her voice can come out is offered only where there is a choice", asy
 });
 
 test("that it ends soon is said with a way to stay, and that she sees to something stands until it is answered", async () => {
-  await show({ ...OPEN, quiet: performance.now() + 9_500, asked: { x: "waiting" } });
+  // The clock stands still: on a slow machine more than the half second would go by before it is drawn.
+  const at = performance.now();
+  vi.spyOn(performance, "now").mockReturnValue(at);
+  await show({ ...OPEN, quiet: at + 9_500, asked: { x: "waiting" } });
   expect(box.querySelector(".callquiet")!.textContent).toContain("The call ends in 10 seconds");
   expect(box.querySelector(".callnotes")!.textContent).toContain("Nora is seeing to it");
   await press("Stay");
