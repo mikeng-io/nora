@@ -1,6 +1,6 @@
 """Resolve graph references through the selected identity backend and room topology."""
 
-from collections.abc import Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
@@ -11,6 +11,7 @@ from nora.domain.access_contract import Action
 from nora.domain.clearance import Clearance
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
+    MESSAGE,
     PORTAL,
     LiveRoom,
     RenderRoom,
@@ -37,7 +38,10 @@ class AdmissionIdentity:
         access: IdentityAccess | None = None,
         nora_accounts: Iterable[tuple[str, str]] = (),
         content_checks: bool = False,
+        who_is_there: Callable[[str, str], Awaitable[LiveRoom]] | None = None,
     ) -> None:
+        #: Who can read a room now, by its platform and address, as the due turn will read it.
+        self._who_is_there = who_is_there
         if access is None:
             if persons is None:
                 raise ValueError("admission requires a selected identity backend")
@@ -229,10 +233,30 @@ class AdmissionIdentity:
                 one.permits(row.lineage.to_json(), origin=row.origin_room, source=row.kind)
                 for one in await self.clearances(row.unit, (destination.id,)))):
                 return False
+            if not destination.is_dm and await self._closed_there(row, target, platform, room_id):
+                return False
             subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def _closed_there(
+        self, row: RowFacts, target: RenderRoom, platform: str, room_id: str,
+    ) -> bool:
+        """Whether those who can read the room now may not be told what the row rests on."""
+        # Somebody nobody registered may be on no stored list, and the plan would be held until
+        # it ends. Where nobody can say who is there, delivery asks.
+        here = target.room.references if target.room is not None else frozenset()
+        if self._who_is_there is None or (target.links == () and all(
+                entry.kind == MESSAGE and entry.origin in here for entry in row.lineage.entries())):
+            return False  # What was said in a room is open to whoever is there.
+        live = await self._who_is_there(platform, room_id)
+        if not live.available or live.degraded or not (live.person_ids or live.unnamed):
+            return False
+        _, clearance = await Readers(self._access, self._lineage).clearance_for(
+            platform, room_id, live)
+        return not clearance.permits(
+            row.lineage.to_json(), origin=row.origin_room, source=row.kind, record=row.id)
 
     async def social_off(self, person: str) -> bool:
         """Whether this person switched off social reading: their posts are no longer recorded."""

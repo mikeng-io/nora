@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import ROW, Lineage
+from nora.domain.lineage import ROW, Lineage, split_room
 from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -36,6 +37,7 @@ from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_items import ITEM_FAMILIES, ItemKey, item_keys
+from nora.memory.adapters.query_engine_ranges import never_sent
 from nora.memory.app.condition_matcher import (
     ConditionMatcher,
     DeliveryAudiences,
@@ -331,17 +333,31 @@ class SqlIntentionBatch:
             sources=sources, identities=identities,
         ))))
 
+    async def named_message(
+        self, intention: Mapping[str, Any], witness_id: str, *, own: bool,
+    ) -> Witness | None:
+        unit, room = intention["unit"], intention["origin_room"]
+        m, e = MESSAGES.c, EDGE.c
+        said = sa.select(MESSAGES).where(
+            m.unit == unit, m.graph_id == witness_id, m.is_nora == int(own),
+            m.asserted_at > _opened(intention), visible_message_parent(), sa.not_(never_sent(m)),
+            ~sa.exists().where(MESSAGE_DELETE.c.message_id == m.id),
+            # One message keeps one plan: three plans on one word are no three experiences.
+            ~sa.exists().where(e.unit == unit, e.type == "closed_by", e.dst_id == witness_id),
+        )
+        if own and room is not None:
+            platform, bare = split_room(room)  # An old plan names its room without the platform.
+            said = said.where(m.conversation_id == bare,
+                              *((m.platform == platform,) if platform is not None else ()))
+        message = (await self._conn.execute(
+            said.with_for_update(read=True))).mappings().one_or_none()
+        return _witness(message, message["asserted_at"]) if message is not None else None
+
     async def named_answer(
         self, intention: Mapping[str, Any], condition: IdentityEvent, witness_id: str,
     ) -> Witness | None:
         unit = intention["unit"]
-        i = INTENTION.c
-        lineage = intention_lineages(unit, sa.select(
-            i.id.label("head"), i.replaces, i.asserted_at,
-        ).where(i.unit == unit, i.id == intention["id"]))
-        opened = sa.select(lineage.c.asserted_at).where(
-            lineage.c.replaces.is_(None),
-        ).scalar_subquery()
+        opened = _opened(intention)
         m, d, r = MESSAGES.c, MESSAGE_DELETE.c, MESSAGE_REACTION.c
         parent = (
             m.unit == unit, m.platform == condition.platform, m.conversation_id == condition.room,
@@ -458,6 +474,15 @@ class SqlIntentionBatch:
             "condition_matcher", intention["origin_room"], intention["owed_to"],
             occurrence=witness.graph_id,
         ))
+
+
+def _opened(intention: Mapping[str, Any]) -> sa.ScalarSelect[datetime]:
+    """When the first version of the intention was opened."""
+    i, unit = INTENTION.c, intention["unit"]
+    lineage = intention_lineages(unit, sa.select(
+        i.id.label("head"), i.replaces, i.asserted_at,
+    ).where(i.unit == unit, i.id == intention["id"]))
+    return sa.select(lineage.c.asserted_at).where(lineage.c.replaces.is_(None)).scalar_subquery()
 
 
 def _covers(scope: Any, value: Any) -> sa.ColumnElement[bool]:

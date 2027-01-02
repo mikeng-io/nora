@@ -113,14 +113,15 @@ _REFUSALS = {
     "date_move_bound": "Its dates moved three times with no news from a person, a source "
         "or a finished job. Drop it, or ask the person it is owed to and cite their answer.",
     "scope_widening": "Use evidence and links that share the intended scope.",
-    "closing_evidence_not_met": "An intention done when sent closes by itself after the send, so "
-        "leave it open. For any other, cite the record that meets its closing condition, "
-        "such as the person's answer.",
+    "closing_evidence_not_met": "An intention sent at a chosen moment closes by itself after the "
+        "send, so leave it open. For any other, cite the record that meets its closing condition: "
+        "what a person wrote, or for something you meant to say the message in which you "
+        "said it. It was sent after the intention opened and closes no other.",
     "no_answer_due": "This deed needs no answer from you, so nothing was stored. Go on.",
     "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
         "already recorded, leave out written and give a dismissal_reason that says so.",
-    "untyped_condition": "Code cannot check this condition, so it cannot be closed. If what it "
-        "waited for has happened, drop it and cite what shows that. Otherwise leave it open.",
+    "untyped_condition": "Code cannot check what this holds while, so it cannot be closed. If it "
+        "is over, drop it and cite what shows that. Otherwise leave it open.",
     "not_open": "This intention has already ended, so nothing changed. Go on.",
     "credential": "Remove credentials from the named field.",
     "doctrine": "Use only information safe to record here.",
@@ -508,7 +509,8 @@ def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
-        ends = " Once you said it in passing, drop it." if data.condition == when_sent() else ""
+        ends = (" Said in passing, it is closed later, by a reflection that reads the message."
+                ) if data.condition == when_sent() else ""
         return f"{note} It waits until the subject comes up: nothing is sent at a set time.{ends}"
     if (trigger := decode_time_trigger(stored)) is None:
         return note
@@ -742,6 +744,9 @@ def _repair(
     if outcome.reason == "scope_widening" and outcome.field == "source":
         return (f"{_REFUSALS['scope_widening']} When the target tells of a person who is no "
                 "member, revise the source first so that it is about them too.")
+    if outcome.reason == "scope_widening" and outcome.field == "rooms":
+        return ("Everyone who can read that room, guests too, must be allowed to hear all that "
+                "this rests on. Rest it on what was said there, or leave it.")
     if asked and outcome.reason == "missing_evidence":
         return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
     if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)

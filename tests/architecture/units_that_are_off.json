@@ -101,6 +101,7 @@
   "memory/adapters/act_store.py:SqlActStore.latest",
   "memory/adapters/act_store.py:SqlActStore.observe",
   "memory/adapters/act_store.py:SqlActStore.reserve",
+  "memory/adapters/condition_matcher.py:_opened",
   "memory/adapters/memory_intake.py:find_operation",
   "memory/adapters/memory_intake.py:write_operation",
   "memory/adapters/offer_holder.py:_holder",
