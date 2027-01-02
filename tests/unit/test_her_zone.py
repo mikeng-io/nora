@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from nora.agent.clock import state_time
 from nora.agent.toolkit.interval import parse_interval
 from nora.app import cli
 from nora.config import load
@@ -66,6 +67,13 @@ def test_a_copied_time_is_still_in_the_one_zone() -> None:
     told = datetime.now(HERS)
     for made in (copy.deepcopy(told), pickle.loads(pickle.dumps(told))):  # noqa: S301 -- our own
         assert made == told and made.tzinfo is HERS
+
+
+def test_her_clock_is_in_her_zone_whatever_the_container_was_given(monkeypatch) -> None:
+    monkeypatch.setenv("TZ", "Asia/Hong_Kong")
+    live_in("Europe/Berlin")
+    assert state_time(datetime(2027, 1, 5, 8, tzinfo=UTC).astimezone()) == (
+        "Tue 2027-01-05T09:00+01:00 (Europe/Berlin)")
 
 
 def test_what_starts_with_a_config_lives_where_it_says(example_config_path: Path) -> None:

@@ -25,6 +25,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.run_budget import RunBudget, active_run_budget
+from nora.domain.zone import live_in
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, MEDIA_ITEM
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
@@ -391,6 +392,7 @@ async def _compose_and_walk(
 
     model = tomllib.loads(args.config.read_text(encoding="utf-8"))["llm"]["model"]
     cfg = read_eval_model_config(args.config, model)
+    live_in(cfg.cognition.timezone)
     upstream, models = subject_model_names(cfg)
     bridge = BridgeStubs({}, {}, discord_channels())
     spec = SubjectSpec(

@@ -6,6 +6,8 @@ whoever starts the process, and everything that reads or writes a time of hers u
 
 from __future__ import annotations
 
+import os
+import time
 from datetime import datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -36,8 +38,11 @@ HERS = _HerZone()
 
 
 def live_in(name: str) -> None:
-    """Set the zone of this process, by its IANA name, before anything of hers is read."""
+    """Set the zone of this process, by its IANA name, before anything of hers is read. Its local
+    time is hers too, whatever `TZ` the container was given."""
     HERS.zone = ZoneInfo(name)
+    os.environ["TZ"] = name
+    time.tzset()
 
 
 def zone_name() -> str:

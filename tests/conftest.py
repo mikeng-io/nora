@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import socket
 import threading
 import time
@@ -589,11 +590,15 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
 @pytest.fixture(autouse=True)
 def her_zone_is_this_test_s() -> Iterator[None]:
     """A program started inside a test lives in its own config's zone; the next test does not."""
-    from nora.domain.zone import live_in, zone_name
+    from nora.domain.zone import HERS
 
-    zone = zone_name()
+    zone, local = HERS.zone, os.environ.get("TZ")
     yield
-    live_in(zone)
+    HERS.zone = zone
+    if os.environ.get("TZ") != local:
+        os.environ.pop("TZ", None)
+        os.environ.update({} if local is None else {"TZ": local})
+        time.tzset()
 
 
 @pytest.fixture(autouse=True)

@@ -249,7 +249,7 @@ _DECLARED = (
             falls_to="media.vision_model"),
     Setting("cognition.quiet_seconds", "quiet-before-reflection", "cognition", "thinks"),
     Setting("cognition.timezone", "time-zone", "cognition", "thinks", one_of=_time_zones,
-            readers=("public_door",)),
+            readers=("position_collector", "public_door")),
     Setting("search.enabled", "web-search", "agent", "does", more="costs"),
     Setting("search.provider", "search-service", "agent", "does"),
     Setting("image_gen.enabled", "picture-making", "media", "does", more="costs"),

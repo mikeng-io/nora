@@ -272,11 +272,14 @@ def test_each_setting_names_the_other_processes_whose_work_goes_by_it():
     """By where the collectors' own code reads one. What the public door serves by one is named by
     hand: it reads most of them only to show what she has."""
     root = Path(config_settings.__file__).parents[1]
-    for area, reader in (("presence", "position_collector"), ("analytics", None)):
+    # The analytics process lives in her zone too, and nobody is told yet that it waits for a start.
+    for area, reader, untold in (("presence", "position_collector", set()),
+                                 ("analytics", None, {"cognition.timezone"})):
         code = "".join(path.read_text("utf-8") for path in (root / area).glob("*.py"))
         found = {name for name in SETTINGS
                  if re.search(rf"\b{re.escape('.'.join(name.split('.')[-2:]))}\b(?! is| =)", code)}
-        assert found == {name for name, one in SETTINGS.items() if reader in one.readers}, area
+        assert found - untold == {
+            name for name, one in SETTINGS.items() if reader in one.readers}, area
     assert {name for name, one in SETTINGS.items() if "public_door" in one.readers} == {
         "cognition.timezone", "presence.enabled"}
 
