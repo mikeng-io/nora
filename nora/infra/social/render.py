@@ -8,7 +8,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ...domain.blocks import wrap_outside_text
 from .readings import MAX_READ_ITEMS, MAX_READ_VIDEOS
@@ -217,7 +219,7 @@ _PAST_THE_CAP = f"not read here (past the first {MAX_READ_ITEMS}); media_fetch r
 
 def render(
     result: Result, *, max_chars: int, frame_code: Callable[[str], str] | None = None,
-    now: int | None = None,
+    zone: ZoneInfo, now: int | None = None,
 ) -> dict[str, Any]:
     """`result` → the model-facing dict. A non-`ok` result is its status and
     Nora's sentence, nothing else; an `ok` one is rendered from its view.
@@ -230,9 +232,9 @@ def render(
     if isinstance(view, SearchView):
         return _search(view, max_chars)
     if isinstance(view, PostsView):
-        return _posts(view, max_chars, now)
+        return _posts(view, max_chars, now, zone)
     if isinstance(view, PostView):
-        return _post(view, max_chars, now)
+        return _post(view, max_chars, now, zone)
     if isinstance(view, StoryView):
         return _story(view, max_chars, frame_code, now)
     raise TypeError(f"no render for {type(view).__name__}")
@@ -341,12 +343,12 @@ def _accounts_text(view: SearchView) -> str:
 # ---- post ---------------------------------------------------------------------
 
 
-def _posts(view: PostsView, max_chars: int, now: int) -> dict[str, Any]:
+def _posts(view: PostsView, max_chars: int, now: int, zone: ZoneInfo) -> dict[str, Any]:
     """Summaries only: opening a listed link uses the existing post read."""
     entries = []
     budget = max_chars // max(1, len(view.posts))
     for post in view.posts:
-        head = post.kind + _post_age(post.taken_at, now)
+        head = post.kind + _post_age(post.taken_at, now, zone)
         if post.collab:
             head += " (co-authored)"
         blocks: list[_Block] = [[head]]
@@ -367,8 +369,8 @@ def _posts(view: PostsView, max_chars: int, now: int) -> dict[str, Any]:
     }
 
 
-def _post(view: PostView, max_chars: int, now: int) -> dict[str, Any]:
-    text, shortened = _lay_out(_post_blocks(view, now), max_chars)
+def _post(view: PostView, max_chars: int, now: int, zone: ZoneInfo) -> dict[str, Any]:
+    text, shortened = _lay_out(_post_blocks(view, now, zone), max_chars)
     out: dict[str, Any] = {
         "status": "ok",
         "source_kind": POST_SOURCE_KIND,
@@ -387,11 +389,11 @@ def _post(view: PostView, max_chars: int, now: int) -> dict[str, Any]:
     return out
 
 
-def _post_blocks(view: PostView, now: int) -> list[_Block]:
+def _post_blocks(view: PostView, now: int, zone: ZoneInfo) -> list[_Block]:
     """Put the labeled caption last so no trusted statement follows outside prose."""
     head = f"Post by @{view.author}" if view.author is not None else "Post"
     if view.taken_at is not None:
-        head += _post_age(view.taken_at, now)
+        head += _post_age(view.taken_at, now, zone)
     count = len(view.items)
     head += f" · {count} item" + ("" if count == 1 else "s")
     blocks: list[_Block] = [[head]]
@@ -675,7 +677,7 @@ def _yes_no(value: bool | None) -> str | None:
     return "yes" if value else "no"
 
 
-def _post_age(taken_at: int, now: int) -> str:
+def _post_age(taken_at: int, now: int, zone: ZoneInfo) -> str:
     """Show relative age for recent posts and dates beyond two months."""
     delta = now - taken_at
     if delta < 0:
@@ -686,7 +688,7 @@ def _post_age(taken_at: int, now: int) -> str:
         return f" · {delta // 3600}h ago"
     if delta < 60 * 86400:
         return f" · {delta // 86400}d ago"
-    return " · posted " + time.strftime("%Y-%m-%d", time.gmtime(taken_at))
+    return f" · posted {datetime.fromtimestamp(taken_at, tz=zone).date()}"
 
 
 def _age(taken_at: int | None, now: int) -> str:

@@ -35,6 +35,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from tests.builders import HONG_KONG
 
 HELD, OTHER, FILED = "generated-held", "generated-other", "generated-filed"
 UNIT, ROOM, OPEN, PRIVATE = "generated-unit", "generated-room", "generated-open", "100000150"
@@ -90,7 +91,7 @@ async def test_what_a_platform_recorded_names_the_person_who_did_it():
     access = (await _world()).access
     assembler = TranscriptInjection(
         record_store=FakeRecordStore(), persons=access.persons_view(), context_window=10,
-        metrics=Metrics(), access=access)
+        metrics=Metrics(), access=access, zone=HONG_KONG)
     name_of = _make__source_name_of(SimpleNamespace(
         persons=access.persons_view(),
         room=Room(platform="telegram", conversation_id="r", roster_source=None, access=access)))

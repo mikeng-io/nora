@@ -26,6 +26,7 @@ from nora.testing import (
     FakeRecordStore,
 )
 from scripts.ci_shards import NAMED_TEST_FILES
+from tests.builders import HONG_KONG
 
 # R-90's fixture: one real image, and a roster that can name its sender — the
 # assembler resolves the transcript's speakers before the media join runs.
@@ -607,7 +608,7 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
         # test_media_join_reaches_every_transcript.py` is what makes «every»
         # true).
         media_join=MediaJoin(
-            store=media, screen=scan_identifiers, metrics=Metrics()),
+            store=media, screen=scan_identifiers, metrics=Metrics()), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=EngagementRequest(

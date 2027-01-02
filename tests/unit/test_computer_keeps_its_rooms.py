@@ -220,7 +220,7 @@ class World:
         injection = TranscriptInjection(
             record_store=FakeRecordStore(), persons=self.persons, context_window=5,
             metrics=Metrics(), policy=policy, access=access, computer=self.reader,
-            lineage=self.lineage(policy, access), rosters=self.rosters(there))
+            lineage=self.lineage(policy, access), rosters=self.rosters(there), zone=HONG_KONG)
         got = await injection.assemble(request=EngagementRequest(
             message=NormalizedMessage(
                 platform=platform, conversation_id=key, sender_id=ANNA, sender_name="Anna",

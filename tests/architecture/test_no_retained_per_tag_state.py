@@ -105,6 +105,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
     persons = Persons(by_person={}, index={})
     assembler = TranscriptInjection(
         record_store=record_store, persons=persons, context_window=10, metrics=metrics,
+        zone=HONG_KONG,
     )
     pipeline = EngagementPipeline(
         zone=HONG_KONG,

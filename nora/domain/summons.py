@@ -373,7 +373,7 @@ def age(then: datetime | None, now: datetime) -> str:
         return f"{delta // 3600}h ago"
     if delta < 60 * 86400:
         return f"{delta // 86400}d ago"
-    return "on " + then.strftime("%Y-%m-%d")
+    return f"on {then.astimezone(now.tzinfo).date()}"
 
 
 def _epoch(value: int | None) -> datetime | None:

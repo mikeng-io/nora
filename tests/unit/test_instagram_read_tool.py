@@ -215,8 +215,10 @@ def world(bridge, persons):
         router = SocialRouter(
             default=None,
             exceptions={
-                ("instagram", "story"): InstagramSocialClient(base_url=root, timeout_seconds=5.0),
-                ("instagram", "profile"): InstagramSocialClient(base_url=root, timeout_seconds=5.0),
+                ("instagram", "story"): InstagramSocialClient(base_url=root, timeout_seconds=5.0,
+                    zone=HONG_KONG),
+                ("instagram", "profile"): InstagramSocialClient(base_url=root, timeout_seconds=5.0,
+                    zone=HONG_KONG),
             },
             subjects=PersonsSubjectIndex(
                 persons,
@@ -535,7 +537,7 @@ async def test_an_unreadable_room_is_unavailable_never_nothing_found(persons, br
     fake, root = bridge
     router = SocialRouter(
         default=None,
-        exceptions={("instagram", "profile"): InstagramSocialClient(base_url=root)},
+        exceptions={("instagram", "profile"): InstagramSocialClient(base_url=root, zone=HONG_KONG)},
         subjects=PersonsSubjectIndex(persons, Policy(conversations=(_G1,))),
     )
     read = _tools(persons, router, roster=FakeRosterSource(fail=True))["social_fetch"]
@@ -580,7 +582,7 @@ async def test_the_call_is_counted_under_its_status(persons):
         exceptions={
             ("instagram", "story"): InstagramSocialClient(
                 base_url="http://127.0.0.1:1",
-                timeout_seconds=1.0,
+                timeout_seconds=1.0, zone=HONG_KONG,
             )
         },
         subjects=PersonsSubjectIndex(persons, Policy(conversations=(_G1,))),

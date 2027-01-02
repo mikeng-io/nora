@@ -79,6 +79,7 @@ from nora.platform.signal.parser import (
     parse_event,
     parse_observations,
 )
+from tests.builders import HONG_KONG
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "platform_observations"
@@ -335,7 +336,7 @@ def test_signal_contacts_and_previews_are_artifacts() -> None:
     head = fold_observation(None, StoredObservation(
         id=1, event_id="contact-event", source_digest="contact-digest",
         observation=contact))
-    summary = head_summary(head)
+    summary = head_summary(head, zone=HONG_KONG)
     assert "Fixture Contact" in summary and "Example Org" in summary
     assert md["phones"][0] in summary
 
@@ -969,13 +970,12 @@ def test_thread_lifecycle_observations() -> None:
     head = fold_observation(None, StoredObservation(
         id=1, event_id="thread-created", source_digest="thread-created", observation=obs))
     # Native identifiers stay in source storage, never in any model projection.
-    for rendered in (observation_summary(obs), head_summary(head), str(head_detail(head))):
-        assert d["owner_id"] not in rendered
-        assert d["parent_id"] not in rendered
-    def name_of(ref):
-        return "Thread Creator" if ref == d["owner_id"] else None
-    assert head_detail(head, name_of=name_of)["fields"]["owner_id"] == "Thread Creator"
-    assert "Thread Creator" in observation_summary(obs, name_of=name_of)
+    for rendered in (observation_summary(obs, zone=HONG_KONG), head_summary(head, zone=HONG_KONG),
+                     str(head_detail(head, zone=HONG_KONG))):
+        assert d["owner_id"] not in rendered and d["parent_id"] not in rendered
+    named = {"zone": HONG_KONG, "name_of": {d["owner_id"]: "Thread Creator"}.get}
+    assert head_detail(head, **named)["fields"]["owner_id"] == "Thread Creator"
+    assert "Thread Creator" in observation_summary(obs, **named)
 
     d = _load(FIXTURES / "discord" / "thread_update.json")["payload"]["d"]
     obs = parse_discord_thread_update(

@@ -28,6 +28,7 @@ from nora.domain.observation_render import (
     target_context,
 )
 from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
+from nora.domain.time_text import local_ms
 
 log = logging.getLogger("nora.tools")
 
@@ -163,7 +164,7 @@ def _make__room_source_events(deps):
                     thread=o.scope.thread,
                 ),
                 summary=observation_summary(
-                    o,
+                    o, zone=deps.zone,
                     name_of=lambda ref, o=o: _source_name_of(o.scope.platform, ref),
                     option_label=lambda ref, r=r: option_label(r, ref),
                 ),
@@ -278,7 +279,7 @@ async def _observation_query__discover_heads(c):
             {
                 "object": handle_of(h),
                 "state": head_summary(
-                    h, name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
+                    h, zone=c.zone, name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
                 ),
                 ("ordering"): h.ordering,
                 **({"time": h.observed_quality} if h.observed_quality != "upstream" else {}),
@@ -346,12 +347,14 @@ async def _observation_query__discover_heads(c):
                     "kind": c.kind,
                     "object": c.object,
                     ("state"): head_summary(
-                        c.folded, name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
+                        c.folded, zone=c.zone,
+                        name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
                     )
                     if c.folded
                     else "no state",
                     "detail": head_detail(
-                        c.folded, name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
+                        c.folded, zone=c.zone,
+                        name_of=lambda ref: c._source_name_of(c.scope.platform, ref)
                     )
                     if c.folded
                     else None,
@@ -379,20 +382,20 @@ async def _observation_query__read_history(c):
                 "event": f"platform_observation:{r.id}",
                 "op": r.observation.operation,
                 **(
-                    {("at_ms"): r.observation.occurred_ms}
+                    {"at": local_ms(r.observation.occurred_ms, c.zone)}
                     if r.observation.occurred_ms is not None
                     and r.observation.time_quality != "unknown"
                     else {}
                 ),
                 "time": r.observation.time_quality,
                 **(
-                    {"received_ms": r.observation.received_ms}
+                    {"received_at": local_ms(r.observation.received_ms, c.zone)}
                     if r.observation.received_ms and r.observation.time_quality != "upstream"
                     else {}
                 ),
                 "coverage": coverage_label(r.observation.coverage),
                 "summary": observation_summary(
-                    r.observation,
+                    r.observation, zone=c.zone,
                     name_of=lambda ref, o=r.observation: c._source_name_of(o.scope.platform, ref),
                 ),
                 **(
@@ -419,7 +422,8 @@ async def _observation_query__read_history(c):
                 }
             ),
         )
-    c.detail = head_detail(c.head, name_of=lambda ref: c._source_name_of(c.room.platform, ref))
+    c.detail = head_detail(
+        c.head, zone=c.zone, name_of=lambda ref: c._source_name_of(c.room.platform, ref))
     c.target = await c._head_target(c.scope, c.head)
     if c.target is not None:
         c.detail["target"] = c.target

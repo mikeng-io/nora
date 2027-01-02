@@ -594,7 +594,7 @@ def world(bridge, tmp_path, monkeypatch):
     videos = FakeVideoReadingStore()
     descriptions = FakeMediaDescriptionStore()
     metrics = Metrics()
-    client = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
+    client = InstagramSocialClient(base_url=root, timeout_seconds=5.0, zone=HONG_KONG)
     router = SocialRouter(
         default=None, exceptions=dict.fromkeys(EXCEPTION_ROUTES, client),
         subjects=PersonsSubjectIndex(persons, Policy(conversations=(Conversation(

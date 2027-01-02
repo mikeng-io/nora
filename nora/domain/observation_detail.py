@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.domain.models import REACTION_PAIRS_MAX, display_reactions
 from nora.domain.observation_fold import _FOLD_CLOCK_KEYS, ObservationHead
@@ -25,6 +26,7 @@ from nora.domain.observation_render import (
     object_handle,
     revision_label,
 )
+from nora.domain.time_text import local_ms
 
 
 def _poll_detail(head: ObservationHead, *, name_of: Any) -> dict[str, Any]:
@@ -129,7 +131,7 @@ def _membership_detail(head: ObservationHead, *, name_of: Any) -> dict[str, Any]
     return out
 
 
-def _artifact_detail(head: ObservationHead, *, name_of: Any) -> dict[str, Any]:
+def _artifact_detail(head: ObservationHead, *, zone: ZoneInfo, name_of: Any) -> dict[str, Any]:
     """Project bounded artifact entries and kinds without exposing raw metadata."""
     arts = head.state.get("artifacts") or {}
     out: dict[str, Any] = {"artifact_count": len(arts)}
@@ -146,7 +148,7 @@ def _artifact_detail(head: ObservationHead, *, name_of: Any) -> dict[str, Any]:
          **({"preview": True} if (e or {}).get("preview") else {}),
          **({"perception": (e or {}).get("perception_ref")}
             if (e or {}).get("perception_ref") else {}),
-         **_artifact_meta_detail(e or {}, name_of=name_of)}
+         **_artifact_meta_detail(e or {}, zone=zone, name_of=name_of)}
         for ref, e in list(arts.items())[:_ARTIFACT_ENTRIES_MAX]
     ]
     if entries:
@@ -196,7 +198,7 @@ def _metadata_detail(head: ObservationHead, *, name_of: Any) -> dict[str, Any]:
     return out
 
 
-def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]:
+def head_detail(head: ObservationHead, *, zone: ZoneInfo, name_of: Any = None) -> dict[str, Any]:
     """Expose structured details beyond the summary, including poll options, lifecycle and
     recorded tallies.
     """
@@ -205,15 +207,15 @@ def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]
         "handle": handle_of(head),
         "ordering": head.ordering,
         "applied": head.applied,
-        "summary": head_summary(head, name_of=name_of),
-        #: Which clock `observed_ms` reads; non-upstream clocks are stated explicitly.
+        "summary": head_summary(head, zone=zone, name_of=name_of),
+        #: Which clock `observed_at` reads; non-upstream clocks are stated explicitly.
         "time_quality": head.observed_quality,
     }
     if head.observed_ms is not None:
-        out["observed_ms"] = head.observed_ms
+        out["observed_at"] = local_ms(head.observed_ms, zone)
     received = head.received_ms
     if received and head.observed_quality != "upstream":
-        out["received_ms"] = received
+        out["received_at"] = local_ms(received, zone)
     rev = revision_label(head.position, head.scope)
     if rev:
         out["revision"] = rev
@@ -234,7 +236,7 @@ def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]
     elif head.kind == "pin":
         out["pin_count"] = len(head.state.get("pins") or {})
     elif head.kind == "artifact":
-        out.update(_artifact_detail(head, name_of=name_of))
+        out.update(_artifact_detail(head, zone=zone, name_of=name_of))
     elif head.kind == "reaction":
         out.update(_reaction_detail(head, name_of=name_of))
     elif head.kind == "message_metadata":

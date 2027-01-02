@@ -6,6 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.domain.external_files import render_file_links
 from nora.domain.models import (
@@ -26,6 +27,7 @@ from nora.domain.observations import (
     RoomPayload,
 )
 from nora.domain.offers import OfferPayload, offer_summary
+from nora.domain.time_text import local_time
 
 #: The most text of one affected message a surface carries: a bounded quote,
 #: not a retransmission of the row.
@@ -258,11 +260,10 @@ def _who(ref: str, name_of: Any) -> str:
     return name or "a member"
 
 
-def _iso_s(value: Any) -> str:
-    """Format epoch seconds in UTC or clip invalid input without guessing a time."""
+def _local_s(value: Any, zone: ZoneInfo) -> str:
+    """Format epoch seconds in `zone` or clip invalid input without guessing a time."""
     try:
-        return datetime.fromtimestamp(
-            int(value), tz=UTC).strftime("%Y-%m-%d %H:%MZ")
+        return local_time(datetime.fromtimestamp(int(value), tz=UTC), zone)
     except (TypeError, ValueError, OverflowError, OSError):
         return _clip(str(value), 32)
 
@@ -298,7 +299,7 @@ def _contact_summary(c: Any) -> str:
 
 
 def _artifact_fields(
-    md: dict[str, Any], *, name_of: Any = None,
+    md: dict[str, Any], *, zone: ZoneInfo, name_of: Any = None,
 ) -> dict[str, Any]:
     """Share bounded metadata across views and preserve each responder's attribution."""
     out: dict[str, Any] = {}
@@ -308,7 +309,7 @@ def _artifact_fields(
             out[key] = _clip(v, 120)
     for key in _ARTIFACT_TIME_FIELDS:
         if key in md and md[key] is not None:
-            out[key[:-2]] = _iso_s(md[key])
+            out[key[:-2]] = _local_s(md[key], zone)
     for key in _ARTIFACT_BOOL_FIELDS:
         if isinstance(md.get(key), bool):
             out[key] = md[key]
@@ -372,11 +373,11 @@ def _artifact_fields(
 
 
 def artifact_field_summary(
-    artifact_kind: str, metadata: dict[str, Any], *, name_of: Any = None,
+    artifact_kind: str, metadata: dict[str, Any], *, zone: ZoneInfo, name_of: Any = None,
 ) -> str:
     """Render declared artifact fields only, excluding internal ids, coordinates and credentials."""
     md = metadata if isinstance(metadata, dict) else {}
-    f = _artifact_fields(md, name_of=name_of)
+    f = _artifact_fields(md, zone=zone, name_of=name_of)
     parts: list[str] = []
     for key in _ARTIFACT_TEXT_FIELDS:
         if key in f:
@@ -421,11 +422,11 @@ def artifact_field_summary(
 
 
 def _artifact_entry_label(
-    artifact_kind: str, entry: dict[str, Any], *, name_of: Any = None,
+    artifact_kind: str, entry: dict[str, Any], *, zone: ZoneInfo, name_of: Any = None,
 ) -> str:
     """Derive short labels from the detail projection so the two views agree."""
     md = entry.get("metadata") or {}
-    f = _artifact_fields(md, name_of=name_of)
+    f = _artifact_fields(md, zone=zone, name_of=name_of)
     bits = [str(entry.get("artifact_kind") or artifact_kind or "object")]
     name = next((f[k] for k in ("name", "display_name", "formatted_name",
                                 "title", "organization", "url") if f.get(k)),
@@ -461,11 +462,11 @@ def _artifact_entry_label(
 
 
 def _artifact_meta_detail(
-    entry: dict[str, Any], *, name_of: Any = None,
+    entry: dict[str, Any], *, zone: ZoneInfo, name_of: Any = None,
 ) -> dict[str, Any]:
     """Count unprojected fields because raw metadata can expose private information."""
     md = entry.get("metadata") or {}
-    out = _artifact_fields(md, name_of=name_of)
+    out = _artifact_fields(md, zone=zone, name_of=name_of)
     stored = len(md)
     shown_keys = (sum(1 for k in _ARTIFACT_TEXT_FIELDS + _ARTIFACT_TIME_FIELDS
                       + _ARTIFACT_BOOL_FIELDS + _ARTIFACT_LIST_FIELDS
@@ -477,7 +478,7 @@ def _artifact_meta_detail(
 
 
 def observation_summary(
-    obs: Observation, *, name_of: Any = None, option_label: Any = None,
+    obs: Observation, *, zone: ZoneInfo, name_of: Any = None, option_label: Any = None,
 ) -> str:
     """Summarize one reported change using resolved display names and option labels without
     inferring motive.
@@ -550,7 +551,7 @@ def observation_summary(
             return _clip(
                 f"artifact {op}: {p.artifact_kind or 'object'} — {who} {tail}")
         fields = artifact_field_summary(
-            p.artifact_kind, p.metadata, name_of=name_of)
+            p.artifact_kind, p.metadata, zone=zone, name_of=name_of)
         return _clip(f"artifact {op}: {p.artifact_kind or 'object'}"
                      + (f" — {fields}" if fields else "")
                      + f" ({p.custody or 'custody unknown'})")
@@ -610,7 +611,7 @@ def _merged_counts(state: dict[str, Any]) -> dict[str, int]:
     return merged
 
 
-def head_summary(head: ObservationHead, *, name_of: Any = None) -> str:
+def head_summary(head: ObservationHead, *, zone: ZoneInfo, name_of: Any = None) -> str:
     """Summarize the current head with coverage and ordering so gaps remain visible."""
     s = head.state
 
@@ -655,7 +656,7 @@ def head_summary(head: ObservationHead, *, name_of: Any = None) -> str:
         return _clip(f"pin set: {len(s.get('pins') or ())} pin(s)")
     if head.kind == "artifact":
         arts = s.get("artifacts") or {}
-        labels = [_artifact_entry_label("", a, name_of=name_of)
+        labels = [_artifact_entry_label("", a, zone=zone, name_of=name_of)
                   for a in list(arts.values())[:_ARTIFACT_ENTRIES_MAX]]
         more = (f" (+{len(arts) - len(labels)})"
                 if len(arts) > len(labels) else "")

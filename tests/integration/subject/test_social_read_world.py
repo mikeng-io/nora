@@ -14,6 +14,7 @@ from nora.infra.social.bridge_client import OpenCliBridgeClient
 from nora.infra.social.instagram_client import InstagramSocialClient
 from nora.infra.vision.preprocess import download_media
 from nora.subject.eval_evidence import read_events
+from tests.builders import HONG_KONG
 from tests.integration.subject.eval_runner_support import evidence_run
 
 CORPUS = Path(__file__).resolve().parents[3] / "evals/corpora/social_read_v1.yaml"
@@ -63,7 +64,7 @@ async def test_social_read_world_serves_every_declared_client_and_refuses_off_li
             bridge = OpenCliBridgeClient(bridge_url=env.urls["social.bridge_url"])
             bridge_read = await bridge.read(platform=platform, what=what, target=target, limit=5)
 
-            ig = InstagramSocialClient(base_url="http://instagram-bridge:18082")
+            ig = InstagramSocialClient(base_url="http://instagram-bridge:18082", zone=HONG_KONG)
             found = await ig.igid_for_username(username="synth.example")
             search = await ig.read(
                 platform="instagram", what="search", target="Synth Example", limit=5,

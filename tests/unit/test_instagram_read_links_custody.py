@@ -598,7 +598,7 @@ async def test_an_unreadable_roster_makes_a_handle_story_unavailable(persons, br
     """No roster to scope the check to: «I couldn't check», nothing looked up.
     A profile by handle needs no roster."""
     fake, root = bridge
-    client = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
+    client = InstagramSocialClient(base_url=root, timeout_seconds=5.0, zone=HONG_KONG)
     router = SocialRouter(
         default=None,
         exceptions=dict.fromkeys(EXCEPTION_ROUTES, client),

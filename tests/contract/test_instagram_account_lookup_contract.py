@@ -29,6 +29,7 @@ from aiohttp.test_utils import TestServer
 from nora.domain.ports import InstagramAccountLookup, UsernameLookup
 from nora.infra.social import InstagramSocialClient
 from nora.testing import FakeInstagramAccountLookup
+from tests.builders import HONG_KONG
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
 _FOUND = json.loads((_FIXTURES / "accounts_by_username_found.json").read_text())
@@ -84,19 +85,21 @@ async def bridge_url():
 async def lookup(request, bridge_url):
     if request.param == "fake":
         return FakeInstagramAccountLookup({_USERNAME: _IGID})
-    return InstagramSocialClient(base_url=await bridge_url(), timeout_seconds=5.0)
+    return InstagramSocialClient(base_url=await bridge_url(), timeout_seconds=5.0, zone=HONG_KONG)
 
 
 @pytest.fixture(params=["fake", "client"])
 async def broken(request, bridge_url):
     if request.param == "fake":
         return FakeInstagramAccountLookup({_USERNAME: _IGID}, unavailable=True)
-    return InstagramSocialClient(base_url=await bridge_url(status=503), timeout_seconds=5.0)
+    return InstagramSocialClient(base_url=await bridge_url(status=503), timeout_seconds=5.0,
+        zone=HONG_KONG)
 
 
 def test_both_satisfy_the_port():
     assert isinstance(FakeInstagramAccountLookup(), InstagramAccountLookup)
-    assert isinstance(InstagramSocialClient(base_url="http://127.0.0.1:1"), InstagramAccountLookup)
+    assert isinstance(InstagramSocialClient(base_url="http://127.0.0.1:1",
+        zone=HONG_KONG), InstagramAccountLookup)
 
 
 def test_the_username_is_keyword_only():

@@ -251,7 +251,7 @@ class World:
             limits={"turns": 8, "total_tokens": 64000, "output_tokens": 8000},
             timeout_seconds=30,
             clock=clock or (lambda: NOW),
-            **extra,
+            **extra, zone=HONG_KONG,
         )
 
     def post_block(self) -> str:
@@ -397,7 +397,7 @@ async def test_the_ages_she_reads_are_measured_after_the_reading(world):
     world.items(_image(0))
     await world.occasion(clock=lambda: next(ticks, NOW + timedelta(minutes=3))).run(_card())
     text = world.seen["tag_message"]
-    assert "It is now 2026-09-25 12:03 UTC" in text
+    assert "It is now 2026-09-25T20:03+08:00." in text  # the clock is in UTC
     assert "@miles_example tagged you 8m ago" in text
 
 

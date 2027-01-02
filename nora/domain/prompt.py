@@ -8,6 +8,8 @@ import re
 from datetime import datetime
 from xml.sax.saxutils import escape as _escape
 
+from nora.domain.time_text import local_ms, local_time
+
 #: Strip forbidden XML controls because escaping alone cannot produce a valid element.
 _XML_FORBIDDEN = {
     c: None for c in [*range(0x20), 0x7F]
@@ -95,11 +97,11 @@ def ago(delta_ms: int) -> str:
 
 def evidence_time(then: datetime, now: datetime) -> str:
     """Date the evidence in the reader's zone without dating the read itself."""
-    return then.astimezone(now.tzinfo).isoformat(timespec="minutes")
+    return local_time(then, now.tzinfo)
 
 
 def event_time(ts_ms: int, now: datetime) -> str:
-    return evidence_time(datetime.fromtimestamp(ts_ms / 1000, tz=now.tzinfo), now)
+    return local_ms(ts_ms, now.tzinfo)
 
 
 def stamp(ts_ms: int, now: datetime) -> str:

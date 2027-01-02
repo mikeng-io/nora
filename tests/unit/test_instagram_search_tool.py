@@ -125,7 +125,7 @@ def world(bridge):
         router = SocialRouter(
             default=None,
             exceptions={("instagram", "search"): InstagramSocialClient(
-                base_url=root, timeout_seconds=5.0,
+                base_url=root, timeout_seconds=5.0, zone=HONG_KONG,
             )},
         )
         return fake, _tool(router, **turn)

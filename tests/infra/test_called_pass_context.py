@@ -120,7 +120,7 @@ async def build_called_context(scenario, *, clock=None, stored_row=None):
         await write_edge(scenario, "room-claim", ROOM_ENTITY, "about")
     assembler = TranscriptInjection(
         record_store=records, persons=persons, context_window=10,
-        metrics=Metrics(), policy=scenario.policy, access=access,
+        metrics=Metrics(), policy=scenario.policy, access=access, zone=HONG_KONG,
     )
     ctx = await assembler.assemble(request=_request(msg))
     return access, ctx, stored_row, clock if clock is not None else await scenario.now()

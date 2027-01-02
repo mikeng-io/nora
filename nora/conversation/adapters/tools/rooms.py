@@ -249,7 +249,8 @@ def _make_poll_list(deps):
             more = len(heads) > _DISCOVERY_LIMIT
             polls = []
             for h in heads[:_DISCOVERY_LIMIT]:
-                detail = head_detail(h, name_of=lambda ref: _source_name_of(room.platform, ref))
+                detail = head_detail(
+                    h, zone=deps.zone, name_of=lambda ref: _source_name_of(room.platform, ref))
                 entry: dict[str, Any] = {
                     "object": handle_of(h),
                     "question": detail.get("question"),
@@ -335,7 +336,8 @@ def _make_poll_read(deps):
             if head is None:
                 _record(metrics, "poll_read", "nothing_found")
                 return {"status": "nothing_found", "note": "No recorded poll has that handle here."}
-            detail = head_detail(head, name_of=lambda ref: _source_name_of(room.platform, ref))
+            detail = head_detail(
+                head, zone=deps.zone, name_of=lambda ref: _source_name_of(room.platform, ref))
             target = await _head_target(scope, head)
             if target is not None:
                 detail["target"] = target
@@ -414,7 +416,8 @@ def _make_observation_query(deps):
                     if shown > 4:
                         out[f"{family}s_more"] = True
                         break
-                    detail = head_detail(h, name_of=lambda ref: _source_name_of(room.platform, ref))
+                    detail = head_detail(
+                        h, zone=deps.zone, name_of=lambda ref: _source_name_of(room.platform, ref))
                     target = await _head_target(scope, h)
                     if target is not None:
                         detail["target"] = target

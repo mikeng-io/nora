@@ -88,7 +88,7 @@ def summons(
                 max_age=timedelta(minutes=summons_cfg.max_age_minutes),
                 limits=limits,
                 timeout_seconds=tier.timeout_seconds,
-                clock=clock,
+                clock=clock, zone=cfg.cognition.zone,
                 content_checks=content_checks,
             ),
             ledger=summons_ledger,

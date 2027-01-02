@@ -22,6 +22,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 
 
 def _msg(sender_id: str = "+852111", conversation_id: str = "g1") -> NormalizedMessage:
@@ -53,7 +54,7 @@ async def test_a_transcript_read_failure_yields_an_empty_transcript_not_an_error
     store = FakeRecordStore()
     store.fail_on_recent = True
     assembler = TranscriptInjection(
-        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -66,7 +67,7 @@ async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context(
     store.fail_on_recent = True
     metrics = Metrics()
     assembler = TranscriptInjection(
-        record_store=store, persons=_MILES, context_window=10, metrics=metrics,
+        record_store=store, persons=_MILES, context_window=10, metrics=metrics, zone=HONG_KONG,
     )
 
     await assembler.assemble(request=_request())
@@ -78,7 +79,7 @@ async def test_an_unmapped_tagger_yields_no_tagger():
     assembler = TranscriptInjection(
         record_store=FakeRecordStore(),
         persons=Persons(by_person={}, index={}),   # nobody mapped
-        context_window=10, metrics=Metrics(),
+        context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request(_msg(sender_id="+85299999999")))
@@ -94,7 +95,7 @@ async def test_the_transcript_is_oldest_first_and_window_bounded():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        record_store=store, persons=_MILES, context_window=3, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=3, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -120,7 +121,7 @@ async def _seeded(
         ))
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES,
-        context_window=context_window, metrics=Metrics(), quote_window=quote_window,
+        context_window=context_window, metrics=Metrics(), quote_window=quote_window, zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -150,7 +151,7 @@ async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
         ))
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
-        quote_window=_quote_window(store),
+        quote_window=_quote_window(store), zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -185,7 +186,7 @@ async def test_a_resolvable_quote_inside_the_window_does_not_grow_it():
         ))
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
-        quote_window=_quote_window(store),
+        quote_window=_quote_window(store), zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -212,7 +213,7 @@ async def test_a_quote_beyond_the_cap_falls_back_to_the_plain_window():
         ))
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
-        quote_window=_quote_window(store, quote_window_multiplier=2),
+        quote_window=_quote_window(store, quote_window_multiplier=2), zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -238,7 +239,7 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
         ))
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES, context_window=3, metrics=Metrics(),
-        quote_window=_quote_window(store),
+        quote_window=_quote_window(store), zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",
@@ -261,7 +262,7 @@ async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
         sender_id="+852111", sender_name="陳志明 Chi Ming", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -281,7 +282,7 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
         sender_id="+85299999999", sender_name="A Stranger", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -293,7 +294,7 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
 def test_it_satisfies_the_context_assembler_port():
     assembler: ContextAssembler = TranscriptInjection(
         record_store=FakeRecordStore(), persons=_MILES, context_window=10,
-        metrics=Metrics(),
+        metrics=Metrics(), zone=HONG_KONG,
     )
     assert isinstance(assembler, ContextAssembler)
 
@@ -324,11 +325,11 @@ async def test_the_tag_path_reads_presence_at_turn_start():
 
     wired = TranscriptInjection(
         record_store=FakeRecordStore(), persons=_MILES,
-        context_window=10, metrics=Metrics(), presence=_Reader(),
+        context_window=10, metrics=Metrics(), presence=_Reader(), zone=HONG_KONG,
     )
     bare = TranscriptInjection(
         record_store=FakeRecordStore(), persons=_MILES,
-        context_window=10, metrics=Metrics(),
+        context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await wired.assemble(request=_request())
@@ -362,7 +363,7 @@ async def test_a_store_read_span_carries_row_count_and_duration(exported_spans):
     await store.append(message=_msg())
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES,
-        context_window=10, metrics=Metrics(),
+        context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     await assembler.assemble(request=_request())
@@ -384,7 +385,7 @@ async def test_the_called_presence_read_is_traced(exported_spans):
 
     assembler = TranscriptInjection(
         record_store=FakeRecordStore(), persons=_MILES,
-        context_window=10, metrics=Metrics(), presence=Reader(), policy=_policy(),
+        context_window=10, metrics=Metrics(), presence=Reader(), policy=_policy(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -406,7 +407,7 @@ async def test_a_failing_read_ends_its_span_with_error_status(exported_spans):
     store.fail_on_recent = True
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES,
-        context_window=10, metrics=Metrics(),
+        context_window=10, metrics=Metrics(), zone=HONG_KONG,
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -434,7 +435,7 @@ async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
     assembler = TranscriptInjection(
         record_store=store, persons=_MILES, context_window=context_window,
         prompt_window=prompt_window, metrics=Metrics(),
-        quote_window=_quote_window(store) if quote_window_for_store else None,
+        quote_window=_quote_window(store) if quote_window_for_store else None, zone=HONG_KONG,
     )
     msg = NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",

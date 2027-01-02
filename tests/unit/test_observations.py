@@ -36,6 +36,7 @@ from nora.platform.bridge.rehydrate import (
     observation_from_dict,
     observation_to_dict,
 )
+from tests.builders import HONG_KONG
 
 SCOPE = SourceScope(platform="discord", account_key="acct",
                     conversation_id="room1")
@@ -543,7 +544,7 @@ def test_partial_snapshot_grain_survives_model_facing_current_state():
         coverage=Coverage(complete=False, covered="guild:source-id"))))
     label = coverage_label(head.coverage)
     assert "partial" in label and "guild:" in label and "source-id" not in label
-    detail = head_detail(head)
+    detail = head_detail(head, zone=HONG_KONG)
     assert detail["member_count"] == 1
     assert detail["coverage"]["partial"] is True
     assert "source-id" not in str(detail)

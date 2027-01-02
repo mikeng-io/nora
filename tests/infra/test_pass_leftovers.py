@@ -162,7 +162,7 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
                        tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
     with act_pass(AUTHORITY, ActEnvelope(acts)):
         for index, (link, view, term) in enumerate(views):
-            result = render(Result("ok", view=view), max_chars=1000)
+            result = render(Result("ok", view=view), max_chars=1000, zone=HONG_KONG)
             assert term in result["text"]
             call = event(tool_use("social_fetch", key=f"use-{index}", link=link), result)
             hook._before_pass_tool(call)

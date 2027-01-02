@@ -280,6 +280,7 @@ def _build_pipeline(
     background = background if background is not None else BackgroundTasks()
     context_assembler = context_assembler or TranscriptInjection(
         record_store=record_store, persons=PERSONS, context_window=10, metrics=metrics,
+        zone=HONG_KONG,
     )
     if adapters is None:
         the_adapter = adapter or _FakeAdapter()
@@ -2519,7 +2520,7 @@ async def test_transcript_read_can_read_before_the_prompt_slice():
         tool_registry=_Spy(zone=HONG_KONG),
         context_assembler=TranscriptInjection(
             record_store=record_store, persons=PERSONS, context_window=10,
-            prompt_window=4, metrics=metrics,
+            prompt_window=4, metrics=metrics, zone=HONG_KONG,
         ),
     )
     await pipeline.run(_req(body="q", tag_id="t1", ts=500))

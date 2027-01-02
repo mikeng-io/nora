@@ -13,6 +13,7 @@ import urllib.parse
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, TypeGuard
+from zoneinfo import ZoneInfo
 
 import aiohttp
 
@@ -116,6 +117,7 @@ class InstagramSocialClient(SocialProvider):
         self,
         *,
         base_url: str,
+        zone: ZoneInfo,
         timeout_seconds: float = 30.0,
         content_max_chars: int = 4000,
         clock: Callable[[], datetime] = now_utc,
@@ -123,7 +125,7 @@ class InstagramSocialClient(SocialProvider):
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
         self._content_max_chars = content_max_chars
-        self._clock = clock
+        self._clock, self._zone = clock, zone
 
     async def read(
         self, *, platform: str, what: str, target: str, limit: int,
@@ -259,7 +261,7 @@ class InstagramSocialClient(SocialProvider):
         if not posts and after is None:
             return {"status": "nothing_found", "note": "The account's post list ended."}
         out = render(Result("ok", view=PostsView(tuple(posts))), max_chars=self._content_max_chars,
-                     now=int(self._clock().timestamp()))
+                     zone=self._zone, now=int(self._clock().timestamp()))
         out["next_cursor"] = after
         return out
 
@@ -356,7 +358,7 @@ class InstagramSocialClient(SocialProvider):
         return render(
             Result("ok", view=view), max_chars=self._content_max_chars,
             frame_code=look.frame_code if look is not None else None,
-            now=int(self._clock().timestamp()),
+            zone=self._zone, now=int(self._clock().timestamp()),
         )
 
     async def _get(self, path: str) -> tuple[int, Any]:

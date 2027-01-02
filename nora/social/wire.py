@@ -54,7 +54,7 @@ def clients(
         )
 
         instagram_social = InstagramSocialClient(
-            base_url=cfg.social.instagram.base_url,
+            base_url=cfg.social.instagram.base_url, zone=zone,
             timeout_seconds=cfg.social.instagram.timeout_seconds,
             content_max_chars=cfg.social.content_max_chars,
             **({"clock": clock} if clock is not None else {}),
