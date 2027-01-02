@@ -68,7 +68,7 @@ async def test_rhythm_bins_uses_the_substrate_local_hour_of_week(monkeypatch):
     ])
     monkeypatch.setattr(mobility_sql.time, "time", lambda: (start + 86_400_000) / 1000)
 
-    bins = await SqlMobilityStore(engine, build_id=1).rhythm_bins(
+    bins = await SqlMobilityStore(engine, build_id=1, tz_name=HONG_KONG.key).rhythm_bins(
         subject_id="miles", window_ms=24 * 60 * 60 * 1000,
     )
 
@@ -84,7 +84,7 @@ async def test_rhythm_bins_splits_an_overnight_stay_across_the_hours_it_covers(m
     engine = _Engine([_Result([SimpleNamespace(started_ts=start, ended_ts=end)])])
     monkeypatch.setattr(mobility_sql.time, "time", lambda: (end + 3_600_000) / 1000)
 
-    bins = await SqlMobilityStore(engine, build_id=1).rhythm_bins(
+    bins = await SqlMobilityStore(engine, build_id=1, tz_name=HONG_KONG.key).rhythm_bins(
         subject_id="miles", window_ms=2 * 86_400_000,
     )
 
@@ -142,7 +142,7 @@ async def test_places_and_routes_reads_are_select_only_and_capped():
         _Result([]),
         _Result([]),
     ])
-    store = SqlMobilityStore(engine, build_id=1)
+    store = SqlMobilityStore(engine, build_id=1, tz_name=HONG_KONG.key)
 
     assert await store.places_with_aggregates(subject_id="miles") == [
         {
@@ -192,7 +192,7 @@ async def test_stays_for_subject_window_is_select_only_capped_and_carries_latlng
         _Result([]),
     ])
     monkeypatch.setattr(mobility_sql.time, "time", lambda: (start + 86_400_000) / 1000)
-    store = SqlMobilityStore(engine, build_id=1)
+    store = SqlMobilityStore(engine, build_id=1, tz_name=HONG_KONG.key)
 
     assert await store.stays_for_subject_window(subject_id="miles", window_ms=0) == []
     assert engine.connection.statements == []

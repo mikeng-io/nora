@@ -50,6 +50,7 @@ from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.web.v1 import build_door
+from tests.builders import HONG_KONG
 from tests.infra.test_item_registration import _FixedRevisions
 from tests.web.own_pages import own_pages
 
@@ -204,7 +205,8 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
     made.places = door_places(
         engine, positions=made.store, bindings=bindings, member_units=made.member_units,
         clearances=made.clearances, current_circles=made.current_circles,
-        location_unit=lambda platform, room: made.units.get((platform, room)))
+        location_unit=lambda platform, room: made.units.get((platform, room)),
+        tz_name=HONG_KONG.key)
     app: web.Application = build_door(
         routes=(places_route(made.places.reads, lambda _p, _r: "Family", _primary, lambda: UNIT),),
         identify=_identify,
@@ -712,7 +714,7 @@ async def test_a_place_a_person_saves_is_none_of_the_provider_s(world: World) ->
     await world.saved()
     await world.provider_lists()
     assert await world.names("ada") == ["Climbing hall"]
-    assert await SqlMobilityStore(world.engine).tagged_places() == []
+    assert await SqlMobilityStore(world.engine, tz_name=HONG_KONG.key).tagged_places() == []
 
 
 async def test_a_snapshot_that_cannot_be_compared_is_written_and_told_all_the_same(

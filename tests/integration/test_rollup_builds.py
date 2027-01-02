@@ -41,6 +41,7 @@ from nora.infra.sql.schema import (
     ROLLUP_TIE,
     SOURCE_HEALTH,
 )
+from tests.builders import HONG_KONG
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 _MIN = 60_000
@@ -51,12 +52,12 @@ _WATERMARK = _START + 2 * 86_400_000 - 30 * _MIN  # day 2, 23:30 HKT
 CFG = RollupConfig(
     tick_seconds=120, batch_limit=200, grace_seconds=60, stay_radius_m=120,
     stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=2, min_nights=1,
-    min_weekdays=1, label_freshness_days=45,
+    min_weekdays=1, label_freshness_days=45, tz_name=HONG_KONG.key,
 )
 UNITS = UnitConfig(
     colocation_radius_m=150.0, colocation_min_overlap_seconds=600.0,
     response_window_seconds=3600.0,
-    deviation_silence_days=1, health_max_poll_gap_seconds=900.0,
+    deviation_silence_days=1, health_max_poll_gap_seconds=900.0, tz_name=HONG_KONG.key,
 )
 HOME = {"a": (22.4000, 114.1000), "b": (22.3500, 114.2000)}
 PUB = (22.2800, 114.1500)
@@ -169,7 +170,7 @@ async def _seed(engine, mobility, *, polls_fail_at: int | None = None) -> None:
 def _runner(engine, areas=None, *, units=(UNIT,)) -> RollupRunner:
     rollups = SqlRollupStore(engine)
     return RollupRunner(
-        mobility=SqlMobilityStore(engine), rollups=rollups, config=CFG,
+        mobility=SqlMobilityStore(engine, tz_name=HONG_KONG.key), rollups=rollups, config=CFG,
         unit_rollups=UnitRollups(
             store=rollups, config=UNITS, units=units, people=PEOPLE,
             areas=areas,
@@ -200,7 +201,7 @@ async def _presence_rows(engine, build_id: int) -> dict:
 
 async def test_every_rollup_recomputes_identically_from_the_record(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
     rollups = SqlRollupStore(engine)
@@ -345,7 +346,7 @@ async def test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_ti
     message person "a" sent, and rebuild fresh: the replies that quoted them
     must be GONE from the tie rollup, not merely relabelled."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
     rollups = SqlRollupStore(engine)
@@ -377,7 +378,7 @@ async def test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_ti
 
 async def test_a_citation_resolves_by_overlap_after_a_rebuild_switches_the_pointer(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
     rollups = SqlRollupStore(engine)
@@ -406,7 +407,7 @@ async def test_a_citation_resolves_by_overlap_after_a_rebuild_switches_the_point
 
 async def test_ensure_build_rebuilds_a_build_of_other_code_and_keeps_its_own(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
     rollups = SqlRollupStore(engine)
@@ -431,7 +432,7 @@ async def test_a_run_with_nothing_new_rewrites_no_settled_row(clean_pg_url):
     row's `as_of_ms` is its own newest evidence, so a later run whose Record
     adds only polls changes nothing that has settled."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
     rollups = SqlRollupStore(engine)
@@ -476,7 +477,8 @@ _SAVED_NAME = "Hidden Den"  # a saved place's name: its existence is the secret 
 
 def _outing_keys(rows) -> set[str]:
     return {
-        episode_key(f"{r['unit']}|{','.join(r['persons'])}", r["valid_from_ms"], r["valid_to_ms"])
+        episode_key(f"{r['unit']}|{','.join(r['persons'])}", r["valid_from_ms"], r["valid_to_ms"],
+                    HONG_KONG.key)
         for r in rows
     }
 
@@ -502,7 +504,7 @@ async def test_a_switch_that_fails_abandons_the_build(clean_pg_url, monkeypatch)
     """A rebuild whose switch raises leaves no build `building` forever: the
     switch rolled back whole, and the build is abandoned."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     runner = _runner(engine)
 
@@ -532,7 +534,7 @@ async def test_an_outing_is_located_in_the_cached_area_of_its_place(clean_pg_url
     the nearest cached geocode, the cache its place labels come from. The area is a
     public name and never a street (the cached address is not copied)."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed(engine, mobility)
     cache = await _cache_an_area_at_the_pub(engine)
     build = await _runner(engine, areas=cache).rebuild(through_ms=_WATERMARK)
@@ -547,7 +549,7 @@ async def test_an_outing_at_a_saved_place_has_no_area_even_where_one_is_cached(c
     never placed, though the cache holds an area within reach (the positive
     control) and the same outing elsewhere would be."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = SqlMobilityStore(engine)
+    mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
     await _seed_with_outing_talk(engine, mobility)
     cache = await _cache_an_area_at_the_pub(engine)
     assert await cache.area_within(lat=PUB[0], lng=PUB[1], radius_m=UNITS.colocation_radius_m)

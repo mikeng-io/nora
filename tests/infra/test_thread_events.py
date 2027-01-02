@@ -119,7 +119,7 @@ def _admission(scenario: Scenario, *, events: bool) -> Any:
         scenario.engine, scenario.persons, scenario.policy,
         LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary"), content_checks=False,
         room_slots=FakeRoomSlots({}), zone=ZoneInfo("Europe/London"),
-        event_places=saved_place_names(scenario.engine) if events else None)
+        event_places=saved_place_names(scenario.engine, tz_name=HONG_KONG.key) if events else None)
 
 
 async def _learn_homes(scenario: Scenario, person: str, *place_ids: str) -> None:
@@ -183,7 +183,8 @@ def _threads(
         bindings=SimpleNamespace(
             rosters_of=_rosters, standings_of=_Bindings().standings_of,
             canonical_person=_same, person=_nobody),  # type: ignore[arg-type]
-        member_units=_units, location_unit=lambda _platform, _room: UNIT).reads))
+        member_units=_units, location_unit=lambda _platform, _room: UNIT,
+        tz_name=HONG_KONG.key).reads))
 
 
 async def _event(reads: Any, viewer: str, key: str) -> Any:
@@ -256,7 +257,7 @@ async def test_nothing_of_the_providers_is_linked_while_nobody_knows_who_lives_w
 async def test_a_place_saved_for_the_unit_is_told_to_its_members_until_it_is_removed(
     world, scenario,
 ):
-    store = SqlPlaceStore(scenario.engine)
+    store = SqlPlaceStore(scenario.engine, tz_name=HONG_KONG.key)
     ids = [(await store.save(A, PlaceAsk(
         id=str(uuid4()), kind="save_place", unit=UNIT, name=name, lat=1.0, lng=1.0))).subject
         for name in ("Climbing hall", "Harbour Lane")]
@@ -502,6 +503,6 @@ async def test_while_events_are_off_every_stored_event_is_null(world, scenario):
 
 
 async def test_a_home_and_a_name_of_two_places_are_saved_and_never_told(scenario):
-    found = await saved_place_names(scenario.engine)(
+    found = await saved_place_names(scenario.engine, tz_name=HONG_KONG.key)(
         UNIT, {CIRCLE: (A, B)}, ("Harbour Lane", "Twin", "Home", "Nowhere"))
     assert found == {"Harbour Lane": (CIRCLE, "p1"), "Twin": ("", ""), "Home": ("", "")}

@@ -19,6 +19,7 @@ from nora.infra.sql.schema import PRESENCE_PLACES, PRESENCE_STAYS
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 
 _CIRCLE = "test-circle"
 _PERSON = "test-person"
@@ -267,7 +268,7 @@ async def _build_mobility(engine: AsyncEngine, build: int, reg: SqlItemRegistrat
     from nora.domain.mobility import Stay, Trip
     from nora.infra.sql.mobility import SqlMobilityStore
 
-    store = SqlMobilityStore(engine, build_id=build, registration=reg)
+    store = SqlMobilityStore(engine, build_id=build, registration=reg, tz_name=HONG_KONG.key)
     await store.commit_fold(
         subject_id=_PERSON,
         state=FoldState(),
@@ -443,7 +444,9 @@ async def test_a_stay_keeps_one_identity_when_its_source_circle_changes(engine):
     stay = Stay(_PERSON, _PERSON, _CIRCLE, _UPDATED, _END, 1.0, 2.0, 5.0, 2)
     for circles in ((_CIRCLE, "second-circle"), ("third-circle",)):
         build = await rollups.create_build(code_version="test", params_sha256="test")
-        await SqlMobilityStore(engine, build_id=build, registration=registration).commit_fold(
+        await SqlMobilityStore(
+            engine, build_id=build, registration=registration, tz_name=HONG_KONG.key,
+        ).commit_fold(
             subject_id=_PERSON, state=FoldState(), trips=[],
             stays=[replace(stay, circle_id=circle) for circle in circles],
         )
@@ -753,7 +756,8 @@ async def test_growing_presence_span_keeps_the_first_registered_identity(
 
     async def save(build: int, id_: int | None, end: int) -> int:
         [(_, mobility)] = await SqlMobilityStore(
-            engine, build_id=build, registration=registration).for_each_unit(subject_id=_PERSON)
+            engine, build_id=build, registration=registration, tz_name=HONG_KONG.key,
+        ).for_each_unit(subject_id=_PERSON)
         if family == "presence_corridors":
             return await mobility.save_corridor(
                 subject_id=_PERSON, corridor_id=id_, sequence=("Generated way",),

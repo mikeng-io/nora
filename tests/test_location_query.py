@@ -900,7 +900,7 @@ async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, cle
 
     engine = create_sql_engine(clean_pg_url)
     try:
-        mobility = SqlMobilityStore(engine)
+        mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
         location_query = _location_query(
             persons, mobility, members=(MILES,), supplied_unit="generated"
         )

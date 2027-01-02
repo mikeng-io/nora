@@ -8,20 +8,14 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 from nora.domain.mobility import RawFix, Stay, TaggedPlace
 
-#: Hong Kong: the unit's local day and ISO week.
-LOCAL_TZ = "Asia/Hong_Kong"
-
 #: Before every event, whatever its time (a synthetic Record may start before the epoch).
 NEVER = -(2**62)
-
-#: The offset a cited interval is printed in: Hong Kong's, fixed.
-_CITED_TZ = timezone(timedelta(hours=8), "HKT")
 
 
 class EventPosition(NamedTuple):
@@ -136,11 +130,11 @@ def room_key(platform: str, conversation_id: str) -> str:
     return f"{platform}:{conversation_id}"
 
 
-def local_date(ts_ms: int, tz_name: str = LOCAL_TZ) -> str:
+def local_date(ts_ms: int, tz_name: str) -> str:
     return datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(tz_name)).date().isoformat()
 
 
-def local_day_bounds(day: str, tz_name: str = LOCAL_TZ) -> tuple[int, int]:
+def local_day_bounds(day: str, tz_name: str) -> tuple[int, int]:
     """`[start, end)` of a local date, epoch ms."""
     tz = ZoneInfo(tz_name)
     d = date.fromisoformat(day)
@@ -149,7 +143,7 @@ def local_day_bounds(day: str, tz_name: str = LOCAL_TZ) -> tuple[int, int]:
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-def days_touched(start_ms: int, end_ms: int, tz_name: str = LOCAL_TZ) -> list[str]:
+def days_touched(start_ms: int, end_ms: int, tz_name: str) -> list[str]:
     """Every local date an interval touches, oldest first."""
     first = date.fromisoformat(local_date(start_ms, tz_name))
     last = date.fromisoformat(local_date(max(start_ms, end_ms), tz_name))
@@ -161,12 +155,12 @@ def days_touched(start_ms: int, end_ms: int, tz_name: str = LOCAL_TZ) -> list[st
     return out
 
 
-def iso_week(ts_ms: int, tz_name: str = LOCAL_TZ) -> str:
+def iso_week(ts_ms: int, tz_name: str) -> str:
     y, w, _ = datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(tz_name)).isocalendar()
     return f"{y}-W{w:02d}"
 
 
-def iso_week_bounds(week: str, tz_name: str = LOCAL_TZ) -> tuple[int, int]:
+def iso_week_bounds(week: str, tz_name: str) -> tuple[int, int]:
     year, w = week.split("-W")
     monday = date.fromisocalendar(int(year), int(w), 1)
     tz = ZoneInfo(tz_name)
@@ -217,16 +211,17 @@ def resolve_by_overlap(
     return Resolution(citation=citation, row_ids=tuple(sorted(hits)))
 
 
-def iso(ts_ms: int) -> str:
-    """Render citation times to seconds in Hong Kong time because epoch milliseconds are hard
+def iso(ts_ms: int, tz_name: str) -> str:
+    """Render citation times to seconds in local time because epoch milliseconds are hard
     for a model to interpret.
     """
-    return datetime.fromtimestamp(ts_ms / 1000, tz=_CITED_TZ).isoformat(timespec="seconds")
+    at = datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(tz_name))
+    return at.isoformat(timespec="seconds")
 
 
-def episode_key(subject: str, start_ms: int, end_ms: int) -> str:
+def episode_key(subject: str, start_ms: int, end_ms: int, tz_name: str) -> str:
     """Key by subject and interval so equivalent rebuilt episodes retain their identity."""
-    return f"{subject}|{iso(start_ms)}/{iso(end_ms)}"
+    return f"{subject}|{iso(start_ms, tz_name)}/{iso(end_ms, tz_name)}"
 
 
 @dataclass(frozen=True)

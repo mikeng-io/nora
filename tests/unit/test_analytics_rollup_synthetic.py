@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from nora.analytics.rollup import MobilityRollup, RollupConfig
 from nora.testing.mobility import FakeMobilityStore
+from tests.builders import HONG_KONG
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 _MIN = 60_000
@@ -20,7 +21,7 @@ _DAY = 24 * _HOUR
 CFG = RollupConfig(
     tick_seconds=120, batch_limit=50, grace_seconds=60, stay_radius_m=120,
     stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3, min_nights=3,
-    min_weekdays=3, label_freshness_days=45, corridor_min_samples=2,
+    min_weekdays=3, label_freshness_days=45, corridor_min_samples=2, tz_name=HONG_KONG.key,
 )
 
 PLACE_A = (22.3000, 114.1700)

@@ -431,7 +431,7 @@ async def test_a_represented_null_unit_fix_is_counted_and_left_for_the_fold(engi
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(PRESENCE_FIXES.c.unit))).scalars().all()
     assert len(rows) == 3 and rows.count(None) == 1
-    events = await SqlMobilityStore(engine).fixes_since(
+    events = await SqlMobilityStore(engine, tz_name=HONG_KONG.key).fixes_since(
         person_ids=[_PERSON], after=EventPosition(0, 0), through_ms=_UPDATED, limit=10,
     )
     assert len(events) == 1

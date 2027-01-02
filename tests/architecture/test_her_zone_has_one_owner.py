@@ -19,21 +19,15 @@ _CONSTANTS = frozenset({"HER_ZONE", "HKT", "_HKT", "LOCAL_TZ"})
 _STANDING = {
     "nora/agent/clock.py": {"process zone": 1},
     "nora/agent/runtime_tools.py": {"process zone": 1},
-    "nora/analytics/rollup.py": {"named zone": 1, "default": 1},
-    "nora/analytics/units.py": {"named zone": 1, "default": 1},
     "nora/app/fire.py": {"process zone": 1},
     "nora/app/proactive_fire.py": {"process zone": 1},
-    "nora/app/social_poller.py": {"named zone": 1, "default": 1},
     "nora/config/cognition.py": {"named zone": 1, "default": 1},  # the setting itself
     "nora/config/obs.py": {"named zone": 1, "default": 1},
     "nora/domain/blocks.py": {"process zone": 1},
     "nora/domain/framing.py": {"process zone": 1},
-    "nora/domain/rollup.py": {"named zone": 1, "fixed offset": 1, "default": 5},
-    "nora/domain/rollup_unit.py": {"default": 2},
     "nora/domain/time_text.py": {"named zone": 1},  # what composition hands on for now
     "nora/engagement/live.py": {"process zone": 1},
     "nora/engagement/pipeline.py": {"process zone": 1},
-    "nora/infra/sql/mobility.py": {"default": 1},
     "nora/subject/story.py": {"named zone": 1},
 }
 
@@ -48,8 +42,8 @@ def _is_a_zone(default: ast.expr) -> bool:
     if isinstance(default, ast.Constant):
         return bool(default.value)
     return _called(default) not in ("field", "Field") or any(
-        given.arg == "default_factory" or given.arg == "default" and not (
-            isinstance(given.value, ast.Constant) and not given.value.value)
+        given.arg == "default_factory" or (given.arg == "default" and not (
+            isinstance(given.value, ast.Constant) and not given.value.value))
         for given in default.keywords
     ) or bool(default.args)
 

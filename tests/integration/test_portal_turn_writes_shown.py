@@ -133,4 +133,5 @@ def _placing(web):
         web.world.engine, None, web.world.policy,
         LeakGuard(web.world.doctrine.get(applies_to="tag"), web.world.cfg.doctrine.canary),
         content_checks=False, access=web.access, room_slots=FakeRoomSlots({}),
-        event_places=location_wire.saved_place_names(web.world.engine), zone=HONG_KONG)
+        event_places=location_wire.saved_place_names(web.world.engine, tz_name=HONG_KONG.key),
+        zone=HONG_KONG)
