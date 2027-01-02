@@ -18,6 +18,7 @@ def hk_specs(
     from nora.agent.tool_deps import ToolCollaborators, ToolDeps, TurnDeps
     from nora.agent.tools import build_tool_specs
     from nora.obs.metrics import Metrics
+    from tests.builders import HONG_KONG
 
     bound_turn = turn if turn is not None else TurnDeps(
         store=None, conversation_id="c", conversation_type="group",
@@ -26,6 +27,7 @@ def hk_specs(
     specs = build_tool_specs(
         deps=ToolDeps(
             turn=bound_turn,
+            zone=HONG_KONG,
             collaborators=collaborators if collaborators is not None else ToolCollaborators(),
         ),
         plugins=[(PLUGIN, sources or HkSources())],

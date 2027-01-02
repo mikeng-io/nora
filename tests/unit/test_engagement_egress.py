@@ -28,6 +28,7 @@ from nora.memory.domain.act_executors import EXECUTORS
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_relay import _policy, _relay, _send
 from tests.unit.test_card_checker import block, card
@@ -129,6 +130,7 @@ async def test_only_engagement_can_compose_a_delivery(reflection):
         tool.name: tool.call
         for tool in build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=None,
                     conversation_id="room",

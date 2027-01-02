@@ -50,6 +50,7 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
 SCOPE = "a1b2c3d4e5f6a7b8"
@@ -226,6 +227,7 @@ def _authority_harness(tmp_path, *, requester: str):
     tasks, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
     admission = ComputerAdmission(tasks=tasks, clock=lambda: NOW)
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             computer=ComputerDeps(
@@ -332,6 +334,7 @@ async def test_deferred_task_refused_when_scope_moved(tmp_path):
     )
     moved = ComputerToolDispatch(
         registry=ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 media=MediaDeps(blob_store=FakeBlobStore()),
                 computer=ComputerDeps(

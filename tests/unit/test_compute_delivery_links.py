@@ -31,6 +31,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy, load_policy
 from nora.testing import FakeAgentRunner, FakeComputeBackend, FakeComputeJobStore, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 from tests.unit.test_document_links_are_minted import PUBLIC, _service
 from tests.unit.test_document_tools import _doc
@@ -74,6 +75,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=Metrics(), adapter=adapter,
         registry=ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
                 ),
         runner=FakeAgentRunner([

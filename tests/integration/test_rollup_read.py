@@ -130,6 +130,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
                 persons=persons, access=access)
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id=room_id,
@@ -143,7 +144,8 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
             ),
             collaborators=ToolCollaborators(
                 location=LocationDeps(
-                    mobility=SqlMobilityStore(engine) if name == "location_query" else None,
+                    mobility=(SqlMobilityStore(engine, tz_name=HONG_KONG.key)
+                              if name == "location_query" else None),
                     presence_circles=(circle,) if name == "location_query" else (),
                 ),
                 memory=MemoryDeps(

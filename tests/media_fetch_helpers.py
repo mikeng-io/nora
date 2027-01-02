@@ -34,6 +34,7 @@ from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.vision import MediaComprehender, VisionCache, VisionResult
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
@@ -138,6 +139,7 @@ async def wiring(tmp_path, record_pg_url):
             media_kwargs["video_chunk_seconds"] = video_chunk_seconds
         tools = build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=store, conversation_id="g1", conversation_type="group",
                     persons=persons, deliverer=deliverer, metrics=metrics,
@@ -155,6 +157,7 @@ async def wiring(tmp_path, record_pg_url):
         memory = kw.pop("memory", MemoryDeps())
         tools = build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=store, conversation_id=cid, conversation_type="group",
                     persons=persons, deliverer=deliverer, metrics=metrics,

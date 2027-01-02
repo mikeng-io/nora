@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -12,11 +13,11 @@ from nora.app import end_situations_cli
 from nora.app.date_plans_cli import apply
 from nora.domain.api import ReadOutcome
 from nora.domain.lineage import ROW, Lineage, message
-from nora.domain.prompt import HKT
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.memory import wire
 from nora.memory.adapters.graph_clock import _unpublished_expiry
 from nora.memory.adapters.threads_api import _to_item
+from tests.builders import HONG_KONG
 from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
 from tests.infra.test_graph_threads import GROUP_KEY, ROOM, UNIT, A, B, _Graph, _reads
@@ -25,17 +26,17 @@ from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import OTHER_ROOM
 
 # One moment for all that is asked here, so that a run over midnight has one day.
-NOW = datetime.now(HKT)
+NOW = datetime.now(HONG_KONG)
 TODAY = NOW.date()
 DAY, NEXT = TODAY + timedelta(days=3), TODAY + timedelta(days=4)
 
 
 def _start(day) -> datetime:
-    return datetime.combine(day, datetime.min.time(), HKT)
+    return datetime.combine(day, datetime.min.time(), HONG_KONG)
 
 
 def _end(day) -> datetime:
-    return datetime.combine(day, datetime.max.time(), HKT)
+    return datetime.combine(day, datetime.max.time(), HONG_KONG)
 
 
 async def _plan(world, key: str, title: str, **fields) -> str:
@@ -86,6 +87,23 @@ async def test_reflection_gives_a_plan_its_day_and_a_revision_moves_it(scenario)
     row = (await _claims(scenario))[moved["id"]]
     assert (row["valid_from"], row["valid_to"], row["part_of_day"]) == (
         datetime.fromisoformat(hour), _end(NEXT), None)
+
+
+async def test_a_revision_keeps_the_part_of_day_whatever_zone_counts_the_support(scenario):
+    await scenario.item("observed-source")
+    await scenario.entity("entity-ann", pointer_kind="identity", pointer_ref=A)
+    await scenario.claim(
+        "claim:dinner", part="situation", sort="plan", title="Dinner", valid_from=_start(DAY),
+        valid_to=_end(DAY), part_of_day="evening", asserted_at=NOW)
+    with wake_scope("observed-source", "entity-ann", "claim:dinner"):
+        [told] = (await propose(scenario, [{
+            **claim_payload(part="situation", sort="plan", title="Dinner", content="At Ann's.",
+                            about=[about("entity-ann")]),
+            "op": "revise", "base": "claim:dinner"}],
+            counted_by=ZoneInfo("America/New_York")))["operations"]
+        assert told["status"] == "admitted", told
+    row = (await _claims(scenario))[told["id"]]
+    assert (row["valid_from"], row["part_of_day"]) == (_start(DAY), "evening")
 
 
 async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(world):
@@ -227,9 +245,10 @@ async def test_a_noted_hour_is_not_the_hour_of_a_step_of_that_day(world, scenari
     step = await world.intention(ROOM, content="Bring the cake", rests_on=[party])
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == step).values(
-            event={"date": noted.astimezone(HKT).date().isoformat(), "zone": "Asia/Hong_Kong"}))
+            event={"date": noted.astimezone(HONG_KONG).date().isoformat(),
+                   "zone": "Asia/Hong_Kong"}))
     [listed] = await _threads(world)
-    assert (listed.event.date, listed.event.since) == (noted.astimezone(HKT).date(), None)
+    assert (listed.event.date, listed.event.since) == (noted.astimezone(HONG_KONG).date(), None)
 
 
 async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(world):

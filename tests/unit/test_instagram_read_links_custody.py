@@ -20,6 +20,7 @@ from nora.infra.social import (
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.testing import FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.unit.instagram_read_links_helpers import (
     _G1,
@@ -515,7 +516,7 @@ def test_the_schema_takes_one_of_person_handle_or_link_and_an_optional_read():
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=_NoPersons())
     (spec,) = [
         s
-        for s in ToolRegistry().specs(
+        for s in ToolRegistry(zone=HONG_KONG).specs(
             store=_NoStore(),
             conversation_id="g1",
             conversation_type="group",
@@ -612,6 +613,7 @@ async def test_an_unreadable_roster_makes_a_handle_story_unavailable(persons, br
         tagger=persons.by_person["p_quinn"],
     )
     specs = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
             ).specs(
         store=_NoStore(),

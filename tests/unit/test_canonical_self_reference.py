@@ -28,6 +28,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
 from scripts.ingest_self_asset import ingest_self, skill_self_handle
+from tests.builders import HONG_KONG
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSET = ROOT / "assets" / "nora-canonical-self.png"
@@ -95,6 +96,7 @@ def persons(tmp_path):
 def _tool(persons, *, store, media_store, blob_store, generator, refs_allowed=True):
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store,
                 conversation_id=HERE,

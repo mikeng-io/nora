@@ -30,6 +30,7 @@ from nora.infra.social.router import SocialRouter
 from nora.obs.metrics import Metrics
 from nora.social.adapters.tools.shared import _INSTAGRAM_SEARCH_MAX_ACCOUNTS
 from nora.testing import FakeSocialProvider
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -98,6 +99,7 @@ class _NoPersons:
 def _specs(social, *, metrics=None, fire_turn=False, dream_adaptor=""):
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=_NoPersons())
     return ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
         ).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",

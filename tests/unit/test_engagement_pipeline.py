@@ -60,6 +60,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY, SkippedTime
 
 MILES = PersonRef(person_id="miles", name="Miles")
@@ -290,10 +291,9 @@ def _build_pipeline(
         doctrine_store=_FakeDoctrineStore(),
         context_assembler=context_assembler,
         runner=runner or ScriptedRunner(_reply_turns()),
-        tool_registry=tool_registry or ToolRegistry(),
+        tool_registry=tool_registry or ToolRegistry(zone=HONG_KONG),
         debounce=Debounce(debounce_seconds, clock=clock or _FakeClock()),
-        canary="CANARY-XYZ",
-        display_name="Nora",
+        canary="CANARY-XYZ", display_name="Nora",
         ai_peer="nora",
         context_window=10,
         timeout_seconds=timeout_seconds,
@@ -351,7 +351,7 @@ def _registry_with_demo() -> ToolRegistry:
     groups = {
         "demo": McpToolGroup(budget=5, tools=(_FakeMcpTool("demo_server_status"),)),
     }
-    return ToolRegistry(mcp_tools=groups)
+    return ToolRegistry(zone=HONG_KONG, mcp_tools=groups)
 
 
 class _FakeMcpTool:
@@ -410,8 +410,8 @@ async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
 
     mem = MemoryDeps(engagement_graph_retrieval=object(), intention_admission=object())
-    pipeline, _metrics, _record_store, background = _build_pipeline(
-        defer_tools=True, tool_registry=ToolRegistry(collaborators=ToolCollaborators(memory=mem)))
+    pipeline, _metrics, _record_store, background = _build_pipeline(defer_tools=True,
+        tool_registry=ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(memory=mem)))
     await pipeline.run(_request())
     await _drain(background)
     call = pipeline._runner.calls[-1]
@@ -442,7 +442,7 @@ async def test_a_spoken_tag_is_handed_the_voice_tools_and_a_typed_one_is_not():
     for voice in (True, False):
         pipeline, _metrics, _record_store, background = _build_pipeline(
             defer_tools=True,
-            tool_registry=_Spy(collaborators=ToolCollaborators(memory=mem)),
+            tool_registry=_Spy(zone=HONG_KONG, collaborators=ToolCollaborators(memory=mem)),
             adapters={"discord": _DiscordFakeAdapter(account="555000111")},
         )
         spoken = dataclasses.replace(_discord_msg(), voice=voice)
@@ -1356,7 +1356,7 @@ async def test_reactions_do_not_consume_the_reply_budget():
     """Reactions are not tools and never touch `Deliverer`, so they neither consume nor re-arm
     the reply budget: (cap+1) `message_send` calls still deliver exactly `cap`, read from the
     registry, not spelled here, because a literal would go stale."""
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     adapter = _ReactingAdapter()
     pipeline, metrics, _record_store, background = _build_pipeline(
@@ -1604,7 +1604,7 @@ class _RaisedCap(ToolRegistry):
     `deliver.build` reads `message_cap` from the same mapping."""
 
     def __init__(self, messages: int) -> None:
-        super().__init__()
+        super().__init__(zone=HONG_KONG)
         self._messages = messages
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()):
@@ -1827,7 +1827,7 @@ async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string(
     # model call is attempted, and `_before_model` cancels it — cancelling
     # without setting the flag would deliver «Reply already sent — the turn is
     # finished.» to the group in exactly this scripting.
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     adapter = _FakeAdapter()
     pipeline, metrics, _record_store, background = _build_pipeline(
         adapter=adapter,
@@ -2492,7 +2492,7 @@ async def test_the_tag_s_room_carries_the_record_row_of_the_message_that_raised_
     await record_store.append(message=_msg("g1", "+852222"), person_id=None)      # someone else's
     mine = await record_store.append(message=_msg(), person_id=None)
     pipeline, _metrics, _record_store, background = _build_pipeline(
-        record_store=record_store, tool_registry=_Spy(),
+        record_store=record_store, tool_registry=_Spy(zone=HONG_KONG),
     )
     await pipeline.run(_request())
     await _drain(background)
@@ -2518,7 +2518,7 @@ async def test_transcript_read_can_read_before_the_prompt_slice():
     runner = _RoomRunner("transcript_read", limit=10)
     pipeline, _m, _a, background = _build_pipeline(
         record_store=record_store, metrics=metrics, runner=runner,
-        tool_registry=_Spy(),
+        tool_registry=_Spy(zone=HONG_KONG),
         context_assembler=TranscriptInjection(
             record_store=record_store, persons=PERSONS, context_window=10,
             prompt_window=4, metrics=metrics,

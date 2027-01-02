@@ -36,6 +36,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeRecordStore, FakeRosterSource
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.social_units import give_posts_to
 
@@ -169,6 +170,7 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", wired=True, metrics=None,
                 persons=persons)
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id=room_id,

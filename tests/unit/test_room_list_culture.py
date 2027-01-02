@@ -165,6 +165,7 @@ async def test_room_list_marks_every_undisclosed_culture_preview_claim(
     )
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id=GROUP_ID,

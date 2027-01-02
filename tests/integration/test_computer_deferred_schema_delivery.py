@@ -38,6 +38,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 UNIT = "unit-x"
@@ -84,6 +85,7 @@ def _rig(persons):
     )
     runtime = FakeSandboxRuntime()
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             computer=ComputerDeps(

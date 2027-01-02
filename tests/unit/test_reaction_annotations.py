@@ -34,6 +34,7 @@ from nora.domain.models import (
 )
 from nora.infra.sql.record_store import reaction_states
 from nora.testing import FakeRecordStore
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
@@ -405,6 +406,7 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
         t.tool_name: t
         for t in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=store,
                     conversation_id="g1",

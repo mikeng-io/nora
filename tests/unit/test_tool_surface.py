@@ -35,13 +35,14 @@ from nora.agent.tool_deps import (
     ToolCollaborators,
 )
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
 
 def _surface(platform: str = "signal", **kw: Any):
     room = Room(platform=platform, conversation_id="g1", roster_source=None,
                 persons=_FakePersons())
-    return ToolRegistry().surface(
+    return ToolRegistry(zone=HONG_KONG).surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=room, **kw,
@@ -67,7 +68,7 @@ def test_build_is_the_surface_without_deferral():
     """`build()` delegates — there is one path, not two that could drift."""
     room = Room(platform="signal", conversation_id="g1", roster_source=None,
                 persons=_FakePersons())
-    built = ToolRegistry().build(
+    built = ToolRegistry(zone=HONG_KONG).build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=room,
@@ -381,8 +382,9 @@ def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
 def test_social_read_is_withheld_until_its_reader_is_wired():
     from nora.agent.registry import ToolRegistry
 
-    assert "social_read" in ToolRegistry()._withheld
+    assert "social_read" in ToolRegistry(zone=HONG_KONG)._withheld
     assert "social_read" not in ToolRegistry(
+                                    zone=HONG_KONG,
                                     collaborators=ToolCollaborators(social_web=SocialWebDeps(social_items=object())),
                                 )._withheld
 

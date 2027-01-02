@@ -15,6 +15,7 @@ from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
 from nora.engagement.stages import indicate
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAdapter, FakeRecordStore
+from tests.builders import HONG_KONG
 
 TARGET = ConversationTarget('signal', 'room', 'group')
 ROW = TranscriptRow(1, 'sender', None, 1000, 'a message', False, DeliveryStatus.SENT, None)
@@ -30,6 +31,7 @@ def rig(*, fails=False, permitted=True, observer=None, cap=3, metrics=None, rela
                          message_cap=cap, audience='tag', metrics=metrics,
                          send_permitted=permitted, on_delivered=observer)
     specs = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(conversation=ConversationDeps(relay=relay)),
             ).specs(store=store, conversation_id='room',
                                 conversation_type='group', persons=None,

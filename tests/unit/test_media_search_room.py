@@ -68,6 +68,7 @@ def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
     there = {room_id: (frozenset({"+10000000001"}),)}
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=world["store"], conversation_id=room_id, conversation_type="group",
                 persons=persons, deliverer=None, metrics=Metrics(),
@@ -291,6 +292,7 @@ async def test_a_video_sent_in_another_room_is_not_found(persons, world):
 # ---- a code room search returned resolves in media_fetch -------------------
 
 from nora.testing import FakeBlobStore  # noqa: E402
+from tests.builders import HONG_KONG  # noqa: E402
 from tests.media_fetch_helpers import PNG_SHA, RED_PNG, CountingVision  # noqa: E402
 
 
@@ -299,6 +301,7 @@ def _fetch(persons, world, room_id: str = ROOM_B):
     blobs.blobs[PNG_SHA] = RED_PNG
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=world["store"],
                 conversation_id=room_id,

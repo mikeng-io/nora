@@ -72,6 +72,7 @@ from nora.testing import (
     FakeSandboxRuntime,
 )
 from nora.testing.social_actions import FakeSocialActionAdapter, InMemoryActStore
+from tests.builders import HONG_KONG
 from tests.fakes import answering
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
@@ -120,6 +121,7 @@ def _wired_registry(
     *, documents: Any = None, unit_for: Any = None, computer_scope_for: Any = None,
 ) -> ToolRegistry:
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             computer=ComputerDeps(
@@ -173,7 +175,7 @@ def test_reflection_holds_only_look_workspace_and_graph_classes() -> None:
 
 def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     """Called turns are unchanged. Proactive passes lose music and gain the whole workspace."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     assert _surface_names(registry, platform="signal") == _BEFORE_CALLED_SIGNAL
     assert _surface_names(registry, platform="discord") == _BEFORE_CALLED_DISCORD
 
@@ -197,6 +199,7 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
 
     # Document writes stay off proactive passes even when documents are wired.
     with_docs = ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(conversation=ConversationDeps(documents=object())),
                 )
     pro_docs = _surface_names(with_docs, platform="signal", fire_turn=True)
@@ -528,6 +531,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
 
     envelope = ActEnvelope(InMemoryActStore(clock=lambda: NOW))
     executor = SocialActionExecutor(
+        zone=HONG_KONG,
         adapters={"instagram": FakeSocialActionAdapter(write_caps=frozenset({WriteCap.LIKE}))},
         subjects=None, accounts=None, envelope=envelope, signing_secret=b"test-secret",
         enabled_tiers={"instagram": frozenset({1})},
@@ -536,6 +540,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
         permitted_callers=frozenset({ALICE}), clock=lambda: NOW,
     )
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(image_generator=object()),
                     computer=ComputerDeps(computer=FakeSandboxRuntime()),

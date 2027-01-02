@@ -41,6 +41,7 @@ from nora.testing import (
     InMemorySummonsLedger,
     ScriptedTurn,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import HeldLoopTime, settle
 from tests.unit.summons_bridge import (
     MEDIA_ID,
@@ -181,10 +182,11 @@ class World:
             DOCTRINE_DIR,
             canary="CANARY-7f3a",
             strict=True,
-            tool_names=ToolRegistry().tool_names(),
+            tool_names=ToolRegistry(zone=HONG_KONG).tool_names(),
             metrics=self.metrics,
         )
         self.registry = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 media=MediaDeps(
                     vision_source=self.vision,

@@ -13,6 +13,7 @@ import pytest
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.registry import ToolRegistry
+from tests.builders import HONG_KONG
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ("config.toml", "config.example.toml")
@@ -86,6 +87,7 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     # stay under a third of the turn. The budget RESOLVES through the registry (`[llm.budgets]`
     # moves it), so each config is checked against ITS OWN caps.
     effective = ToolRegistry(
+        zone=HONG_KONG,
         budget_overrides=llm.get("budgets", {})).budgets()["transcript_read"]
     worst_transcript_read = (
         TRANSCRIPT_READ_MAX * MEASURED_TOKENS_PER_TRANSCRIPT_READ_ROW * effective

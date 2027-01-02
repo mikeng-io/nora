@@ -21,7 +21,7 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 
 GROUP = "g1"
 FUNG_PHONE = "+85298765432"
@@ -86,6 +86,7 @@ def _tools(
     rt_kwargs = {} if content_checks is None else {"content_checks": content_checks}
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None, conversation_id=GROUP, conversation_type="group",
                 persons=persons, deliverer=None, metrics=Metrics(),
@@ -240,6 +241,7 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
     client = _RecordingClient()
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None,
                 conversation_id=GROUP,

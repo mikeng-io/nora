@@ -567,7 +567,7 @@ def _parts(
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
-            clearances=own, location_unit=policy.location_unit),
+            clearances=own, location_unit=policy.location_unit, tz_name=HER_ZONE.key),
         page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,

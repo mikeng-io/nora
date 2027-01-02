@@ -42,6 +42,7 @@ from nora.testing import (
 )
 from nora.testing.records import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY, SkippedTime
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
@@ -348,10 +349,9 @@ def _fire_path(
         adapters=adapters if adapters is not None else {
             "signal": adapter if adapter is not None else _FireAdapter()
         },
-        registry=registry if registry is not None else ToolRegistry(),
+        registry=registry if registry is not None else ToolRegistry(zone=HONG_KONG),
         rosters=rosters,
-        canary="test-canary", display_name="Nora",
-        ai_peer="nora", context_window=40,
+        canary="test-canary", display_name="Nora", ai_peer="nora", context_window=40,
         limits=LIMITS, timeout_seconds=timeout_seconds, clock=clock,
         defer_tools=defer_tools, graph=graph,
         proactive_runner=proactive_runner,
@@ -578,9 +578,8 @@ async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, registry=_Recording(),
-        runner=FakeAgentRunner(_send_turns("記得食藥")),
-    )
+        adapter=adapter, registry=_Recording(zone=HONG_KONG),
+        runner=FakeAgentRunner(_send_turns("記得食藥")))
 
     assert await path.speak(_job_occasion()) == "sent"
     assert adapter.texts == ["記得食藥"]
@@ -960,7 +959,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     path = FirePath(
         sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=runner,
-        adapters={"signal": adapter}, registry=ToolRegistry(),
+        adapters={"signal": adapter}, registry=ToolRegistry(zone=HONG_KONG),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
         proactive_runner=proactive_runner,
@@ -987,7 +986,7 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
     path = FirePath(
         sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
-        adapters={"signal": adapter}, registry=ToolRegistry(),
+        adapters={"signal": adapter}, registry=ToolRegistry(zone=HONG_KONG),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
         proactive_runner=FakeAgentRunner(_send_turns("星期六食飯，大家幾點到？")),
@@ -1007,7 +1006,7 @@ def _intent_path(persons, doctrine_store, metrics):
     path = FirePath(
         sending=ANYBODY, persons=persons, records=records,
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
-        adapters={"signal": _FireAdapter()}, registry=ToolRegistry(),
+        adapters={"signal": _FireAdapter()}, registry=ToolRegistry(zone=HONG_KONG),
         canary="test-canary", display_name="Nora", ai_peer="nora",
         context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
         proactive_runner=FakeAgentRunner(_send_turns("大家幾點到？")),
@@ -1047,7 +1046,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
         sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
-        registry=ToolRegistry(), canary="test-canary", display_name="Nora",
+        registry=ToolRegistry(zone=HONG_KONG), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
         timeout_seconds=5.0, clock=lambda: T0,
         proactive_runner=FakeAgentRunner([
@@ -1079,7 +1078,7 @@ async def test_a_proactive_send_is_readable_as_a_determination(
         sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
-        registry=ToolRegistry(), canary="test-canary", display_name="Nora",
+        registry=ToolRegistry(zone=HONG_KONG), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
         timeout_seconds=5.0, clock=lambda: T0,
         proactive_runner=FakeAgentRunner(_send_turns("星期六幾點到？")),
@@ -1334,7 +1333,8 @@ async def test_a_fire_turn_carries_its_rooms_location_trust_into_location_read(
     policy = Policy(conversations=(room,), _by_id={("signal", "conv-1"): room})
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        registry=_Spy(), policy=policy, runner=FakeAgentRunner(_send_turns("記得食藥")),
+        registry=_Spy(zone=HONG_KONG), policy=policy,
+        runner=FakeAgentRunner(_send_turns("記得食藥")),
     )
 
     await path.speak(_job_occasion())
@@ -1363,7 +1363,7 @@ async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_finished_job_is_not(
     policy = Policy(conversations=(room,), _by_id={("signal", "conv-1"): room})
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        registry=_Spy(), policy=policy, runner=FakeAgentRunner(_send_turns("好")),
+        registry=_Spy(zone=HONG_KONG), policy=policy, runner=FakeAgentRunner(_send_turns("好")),
     )
 
     await path.speak(relay_occasion(
@@ -1392,7 +1392,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
     path = FirePath(
         sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
-        runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
+        runner=None, registry=ToolRegistry(zone=HONG_KONG),  # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
         timeout_seconds=120.0, clock=lambda: T0,
@@ -1432,7 +1432,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
     path = FirePath(
         sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
-        runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
+        runner=None, registry=ToolRegistry(zone=HONG_KONG),  # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
         timeout_seconds=120.0, clock=lambda: T0,
@@ -1498,7 +1498,7 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
                      intention_admission=object())
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, policy=policy,
-        registry=ToolRegistry(collaborators=ToolCollaborators(memory=mem)),
+        registry=ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(memory=mem)),
         runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append))
 
     assert await path.speak(occasion) == "sent"

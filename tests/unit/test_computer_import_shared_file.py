@@ -56,6 +56,7 @@ from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRunti
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.google_drive import GDOC, GSHEET, GSLIDES, DriveFile, FakeDriveServer
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 
 GROUP = "g1"
 DOC = "1SynthDocLink000000000000"
@@ -147,6 +148,7 @@ def _tools(source, computer: _Computer, store=None, blobs=None) -> dict:
                 persons=_NoPersons())
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=store or FakeRecordStore(),
                 conversation_id=GROUP,
@@ -435,7 +437,7 @@ async def test_with_no_sent_file_matched_an_unreadable_link_lookup_is_unavailabl
 
 def test_file_fetch_stays_read_only():
     """Only computer_import copies the file into the computer."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     assert "file_fetch" in registry.read_only_tools()
     assert "computer_import" not in registry.read_only_tools()
     assert NATIVE_TOOLS["file_fetch"].side_effect_state == "none"

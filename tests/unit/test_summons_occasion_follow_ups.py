@@ -12,6 +12,7 @@ from nora.agent.registry import ToolRegistry
 from nora.app.summons import PUBLIC_GRANT, UNSENT_REPLY_FOLLOW_UP
 from nora.infra.social.summons_client import InstagramSummonsClient
 from nora.testing import FakeAgentRunner, InMemorySummonsLedger, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.unit.summons_bridge import (
     STRANGER_IGID,
     SUMMONER_IGID,
@@ -466,7 +467,7 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
     assert SUMMONER_IGID not in seen["tag_message"]
 
 def test_the_public_grant_is_read_only_lookups_plus_reply_send_and_nothing_of_a_room():
-    read_only = ToolRegistry().read_only_tools()
+    read_only = ToolRegistry(zone=HONG_KONG).read_only_tools()
     assert read_only | {"message_send"} >= PUBLIC_GRANT
     assert not PUBLIC_GRANT & _ROOM_TOOLS
     assert not {n for n in PUBLIC_GRANT if n.startswith("instagram_")}

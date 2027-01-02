@@ -23,6 +23,7 @@ from nora.platform.bridge.rehydrate import observation_from_dict
 from nora.platform.signal.parser import parse_observations
 from nora.testing import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.integration.test_signal_bridge_routes import (
     ACCT,
@@ -140,6 +141,7 @@ async def test_her_poll_reads_back_with_a_members_vote_and_her_own(bridge_app): 
         t.tool_name: t
         for t in build_tools(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=FakeRecordStore(),
                     conversation_id=ROOM,

@@ -58,6 +58,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 from tests.unit.test_scoped_computer import _register, _wired
 
 ANNA, BEN, CARL = "anna", "ben", "carl"
@@ -177,6 +178,7 @@ class World:
                     roster_source=self.rosters(there).get(platform), self_ids=frozenset(),
                     tagger=self.persons.by_person[ANNA])
         specs = build_tool_specs(deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None, conversation_id=key, persons=self.persons, deliverer=None,
                 conversation_type="dm" if platform == PORTAL else "group",
@@ -200,8 +202,9 @@ class World:
         policy = self.policy()
         access = IdentityAccess.for_files(self.persons, policy)
         dispatch = ComputerToolDispatch(
-            registry=ToolRegistry(collaborators=self.collaborators(policy, access)), store=None,
-            persons=self.persons, metrics=Metrics(), rosters=self.rosters(None), policy=policy,
+            registry=ToolRegistry(zone=HONG_KONG, collaborators=self.collaborators(policy, access)),
+            store=None, persons=self.persons, metrics=Metrics(),
+            rosters=self.rosters(None), policy=policy,
             scope_for=self.scope_for, access=access)
         claimed = await self.tasks.try_claim_head(task.id, now=self.at)
         return await self.admission.run_segment(claimed, dispatch(claimed))

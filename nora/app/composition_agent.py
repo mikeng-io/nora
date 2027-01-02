@@ -210,6 +210,7 @@ def build_registry(
     )
     return RegistryWiring(
         tool_registry=ToolRegistry(
+            zone=HER_ZONE,
             collaborators=collaborators,
             plugins=plugin_tools(cfg),
             descriptions=media_descriptions,
@@ -340,7 +341,7 @@ def _location_tool_deps(
         presence_circles=presence_circles,
         # Share derived location reads with the dashboard's mobility store.
         mobility=mobility,
-        unit_places=location_area.wire.unit_places(engine),
+        unit_places=location_area.wire.unit_places(engine, tz_name=HER_ZONE.key),
         map_reads=map_reads(
             cfg=cfg, metrics=metrics, engine=engine, lineage=lineage,
             managed=managed, policy=allowlist,

@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestServer
 from nora.agent.tool_deps import LocationDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.infra.routes import RouteClient
 from nora.infra.routes.places import Place, PlaceResolver
+from tests.builders import HONG_KONG
 
 # ---- what the two Google endpoints really return ----------------------------
 
@@ -421,10 +422,9 @@ def _tool_wiring(route_source):
     turn = TurnDeps(store=None, conversation_id="g1", conversation_type="group", persons=persons,
                     deliverer=None, metrics=metrics, room=room, question="點去 Yoho")
     collabs = ToolCollaborators(location=LocationDeps(route_source=route_source))
-    tools = build_tools(deps=ToolDeps(turn=turn, collaborators=collabs))
+    tools = build_tools(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs))
     by_name = {t.tool_name: t for t in tools}
-    return {"route_search": by_name["route_search"], "place_read": by_name["place_read"],
-            "metrics": metrics}
+    return {"metrics": metrics, **{name: by_name[name] for name in ("route_search", "place_read")}}
 
 
 async def _call(tool, **kwargs):

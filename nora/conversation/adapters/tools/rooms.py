@@ -11,7 +11,6 @@ from typing import Any, Literal, get_args
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.egress import mask_coordinates
 from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import (
     _ACTIVITY_KEY,
@@ -163,6 +162,7 @@ def _make_room_list(deps):
             _clearance_now=_make__clearance_now(deps),
             bound_conversation_id=deps.bound_conversation_id,
             now_fn=deps.now_fn,
+            zone=deps.zone,
         )
         k_, _, v_ = await _room_list__unit(c)
         if k_:
@@ -195,6 +195,7 @@ async def _read_other_transcript(deps, room, limit, before, kind, room_source_ev
         _unit_rooms=_make__unit_rooms(deps),
         _clearance_now=_make__clearance_now(deps),
         now_fn=deps.now_fn,
+        zone=deps.zone,
     )
     k_, _, v_ = await _other_transcript__unit(c)
     if k_:
@@ -493,7 +494,7 @@ async def _room_list__unit(c):
             return (_UNCHECKED, _UNCHECKED, _UNCHECKED)
         if act.last_ts is None:
             return (act.count, act.speakers, "none on record")
-        return (act.count, act.speakers, stamp(act.last_ts, c.now.astimezone(_HKT)))
+        return (act.count, act.speakers, stamp(act.last_ts, c.now.astimezone(c.zone)))
 
     c._activity = _activity
     c.activity = await asyncio.gather(*(c._activity(r) for r in c.unit.rooms))
@@ -634,10 +635,10 @@ async def _other_transcript__unit(c):
             return (True, None, {"status": "unavailable", "note": _PEOPLE_UNREAD})
         _record(c.metrics, "transcript_read", "nothing_found")
         return (True, None, {"status": "nothing_found", "note": _NO_SUCH_ROOM})
-    c.now = c.now_fn().astimezone(_HKT)
+    c.now = c.now_fn().astimezone(c.zone)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
-        c.before_ts = _before_bound(c.before, c.now)
+        c.before_ts = _before_bound(c.before, c.now, c.zone)
     except (ValueError, OverflowError):
         _record(c.metrics, "transcript_read", "unavailable", reason="before")
         return (True, None, {"status": "unavailable", "note": _BEFORE_UNREADABLE})

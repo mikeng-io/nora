@@ -14,6 +14,7 @@ from nora.agent.tool_deps import (
 from nora.infra.releases import GithubReleases
 from nora.infra.version import VersionManifest
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 
 def release(version, *, body=None, prerelease=False):
@@ -74,6 +75,7 @@ def tools(tmp_path, github, *, running="v0.0.1", timeout=5):
             )
         )
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             runtime=RuntimeDeps(
                 versions=VersionManifest(path),

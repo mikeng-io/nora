@@ -19,6 +19,7 @@ from nora.agent.tool_deps import (
 )
 from nora.config.api import CardsConfig, check_cards
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
 TOOLS = {"draft_create", "offer_create"}
@@ -61,6 +62,7 @@ CHOICES = {
 
 def _registry(drafts: object | None) -> ToolRegistry:
     return ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             conversation=ConversationDeps(
                 relay=SimpleNamespace(drafts=drafts), observations=object()
@@ -112,6 +114,7 @@ def test_no_pass_hears_of_cards_while_cards_are_off(asked):
     heard = " ".join((str([name for name, _ in told[0]]), told[1], str(told[2])))
     assert not [tool for tool in TOOLS if tool in heard]
     assert told == _told(ToolRegistry(
+                            zone=HONG_KONG,
                             collaborators=ToolCollaborators(conversation=ConversationDeps(observations=object())),
                         ), **asked)
 

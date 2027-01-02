@@ -33,6 +33,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.social.wire import clients
 from nora.testing import FakeRecordedSocialItems, InMemoryActStore
+from tests.builders import HONG_KONG
 from tests.ports import lease_port
 
 _AUTH, _SECRET, _WRITE = "generated-write-token", "generated-secret", "generated-instagram-token"
@@ -107,7 +108,7 @@ class _Nora:
         self.wired = clients(
             Policy((Conversation(
                 "instagram", frozenset({_ROOM}), frozenset({"alice", "casey"}), unit=_UNIT),)),
-            cfg, self.people, act_envelope=self.envelope, metrics=Metrics(),
+            cfg, self.people, zone=HONG_KONG, act_envelope=self.envelope, metrics=Metrics(),
             recorded_items=FakeRecordedSocialItems({
                 (_UNIT, f"graph-{who}"): ResolvedSocialItem("instagram", f"post:{who.upper()}", who)
                 for who in _PEOPLE}),
@@ -119,6 +120,7 @@ class _Nora:
         proactive = said is None
         full = f"instagram:{_ROOM}"
         surface = ToolRegistry(
+                    zone=HONG_KONG,
                     collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.wired)),
                 ).surface(
             store=None, conversation_id=_ROOM, conversation_type="group", persons=self.people,

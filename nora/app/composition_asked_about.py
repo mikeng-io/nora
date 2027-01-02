@@ -89,7 +89,7 @@ def _places(
         engine, positions=location.positions_store(cfg, engine, metrics, access),
         member_units=access.member_units, bindings=managed.bindings,
         current_circles=access.current_circles, clearances=clearances,
-        location_unit=policy.location_unit,
+        location_unit=policy.location_unit, tz_name=HER_ZONE.key,
     ).reads
 
 

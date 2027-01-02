@@ -10,13 +10,14 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from nora.agent.registry import ToolRegistry
+from tests.builders import HONG_KONG
 
 #: The reply guard's per-tool budgets, from the REGISTRY.
 #:
 #: `evals/` may reach `nora.app` and nothing else, so a grader living under `evals/` could
 #: not read `nora.agent.registry` directly. Under `tests/` it can: `tests/` has no import
 #: contract, because a test is allowed to know how the thing is built.
-REPLY_GUARD_BUDGETS = ToolRegistry().budgets()
+REPLY_GUARD_BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
 
 
 @dataclass(frozen=True)

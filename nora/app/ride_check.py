@@ -19,6 +19,7 @@ from nora.config import load
 from nora.domain.mobility import RawFix
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import EventPosition
+from nora.domain.time_text import HER_ZONE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.schema import ROLLUP_FOLD_STATE
@@ -34,7 +35,7 @@ async def past_trips(url: str, days: int) -> list[tuple[list[PresenceFix], bool]
     begin = max(0, now - days * 86_400_000)
     out = []
     try:
-        store = SqlMobilityStore(engine)
+        store = SqlMobilityStore(engine, tz_name=HER_ZONE.key)
         async with engine.connect() as conn:
             subjects = (await conn.execute(
                 sa.select(ROLLUP_FOLD_STATE.c.subject_id).distinct())).scalars().all()

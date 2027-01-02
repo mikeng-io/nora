@@ -42,7 +42,7 @@ from nora.domain.api import (
 from nora.domain.api import ScopeKind as Kind
 from nora.memory import ShownSkill
 from nora.skills.loader import SkillStore
-from tests.builders import override_config
+from tests.builders import HONG_KONG, override_config
 from tests.doctrine_helpers import DOCTRINE_CANARY, build_test_doctrine_store
 
 AT = datetime(2026, 12, 23, 12, tzinfo=UTC)
@@ -126,7 +126,7 @@ def test_a_tool_her_registry_holds_back_is_not_listed_with_everything_off(quiet)
     """The registry holds back what was not wired; the named ones are wired everywhere."""
     everywhere = {"graph_search", "graph_read", "graph_commit", "graph_dispute",
                   "poll_list", "poll_read", "poll_vote", "observation_query"}
-    withheld = ToolRegistry().withheld_tools()
+    withheld = ToolRegistry(zone=HONG_KONG).withheld_tools()
     assert withheld >= everywhere
     assert not (withheld - everywhere) & set(tools_switched_on(quiet))
 
@@ -177,7 +177,7 @@ def _shipped_skills():
 async def test_every_shipped_tool_and_skill_has_one_plain_sentence_for_people(doctrine):
     told = (await _herself(doctrine).told()).screen
     described = {e["name"]: " ".join(e.get("description", "").split())
-                 for e in ToolRegistry().catalog()}
+                 for e in ToolRegistry(zone=HONG_KONG).catalog()}
     shipped = {name: NATIVE_TOOLS[name] for name in CORE_TOOL_NAMES}
     for folder in SHIPPED_PLUGINS:
         plugin = load_plugin(folder.name)

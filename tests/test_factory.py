@@ -10,10 +10,11 @@ from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.tool_choice import AFTER_SPEAKING, FIRST_CALL
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 BASE_URL = "http://localhost:20128/v1"
-BUDGETS = ToolRegistry().budgets()
-TERMINAL = ToolRegistry().terminal_tools()
+BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
+TERMINAL = ToolRegistry(zone=HONG_KONG).terminal_tools()
 API_KEY = "test-key"
 MODEL = "deepseek-v4-flash"
 MAX_TOKENS = 400
@@ -308,7 +309,7 @@ def _read_only_tools() -> list:
     return [
         adapt(ToolSpec(name=name, description="", schema={}, call=_look,
                        budget=1))
-        for name in sorted(ToolRegistry().read_only_tools())
+        for name in sorted(ToolRegistry(zone=HONG_KONG).read_only_tools())
     ]
 
 
@@ -325,7 +326,7 @@ def test_the_dream_agent_carries_no_terminal_verb():
     """The Dreamer may look and may not act, and every terminal verb (`message_send`) IS an act
     verb, so one would let a loop nobody waits on speak unprompted. Both sets are asserted
     non-empty."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(zone=HONG_KONG)
     read_only, terminal = registry.read_only_tools(), registry.terminal_tools()
     assert read_only and terminal
     assert read_only.isdisjoint(terminal)

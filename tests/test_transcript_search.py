@@ -19,6 +19,7 @@ from nora.agent.tools import build_tools
 from nora.domain.models import TranscriptRow
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 pytestmark = pytest.mark.anyio
@@ -108,6 +109,7 @@ def _build(persons, *, graph=None, metrics=None, store=None, clock=None):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=store,
                         conversation_id=CONV,

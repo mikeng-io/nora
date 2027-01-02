@@ -19,6 +19,7 @@ from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, Per
 from nora.domain.models import PersonRef
 from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.test_routes import _RecordingClient
 from tests.unit.test_music_agent_tools import _FakeGroup
 from tests.unit.test_scoped_engagement_names import _managed
@@ -36,7 +37,7 @@ async def _tools(platform: str, collaborators: ToolCollaborators | None = None):
     await access.refresh_aliases(ttl_seconds=0)
     room = Room(platform=platform, conversation_id="g1/c1", roster_source=None, access=access,
                 tagger=PersonRef(PERSON, "Juniper"))
-    return {s.name: s.call for s in ToolRegistry(collaborators=collaborators).specs(
+    return {s.name: s.call for s in ToolRegistry(zone=HONG_KONG, collaborators=collaborators).specs(
         store=None, conversation_id="g1/c1", conversation_type="group",
         persons=access.persons_view(), deliverer=None, metrics=Metrics(), room=room)}
 

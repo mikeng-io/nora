@@ -185,9 +185,10 @@ class DoorPlaces:
 def door_places(
     engine: Any, *, positions: Any, bindings: BindingStore, member_units: MemberUnits,
     clearances: OwnClearances, current_circles: CurrentCircles, location_unit: LocationUnit,
+    tz_name: str,
 ) -> DoorPlaces:
     """The saved places the door serves, by the clearance of whoever looks."""
-    store = SqlPlaceStore(engine)
+    store = SqlPlaceStore(engine, tz_name=tz_name)
     people = PositionReads(store=positions, bindings=bindings, clearances=clearances,
                            current_circles=current_circles)
     reads = PlaceReads(store=store, positions=people, bindings=bindings,
@@ -203,15 +204,17 @@ def asked_about(
     return AskedAboutPlaces(reads=reads, primary_unit=primary_unit, screen=screen)
 
 
-def unit_places(engine: Any) -> Callable[[str], Awaitable[tuple[UnitPlace, ...]]]:
+def unit_places(
+    engine: Any, *, tz_name: str,
+) -> Callable[[str], Awaitable[tuple[UnitPlace, ...]]]:
     """The places people saved for a unit, as Nora's own tools look them up."""
-    store = SqlPlaceStore(engine)
+    store = SqlPlaceStore(engine, tz_name=tz_name)
     return lambda unit: store.of_units(frozenset({unit}))
 
 
-def saved_place_names(engine: Any) -> PlaceNames:
+def saved_place_names(engine: Any, *, tz_name: str) -> PlaceNames:
     """Which saved place a name is, for an intention that says where."""
-    return place_names(SqlPlaceStore(engine))
+    return place_names(SqlPlaceStore(engine, tz_name=tz_name))
 
 
 @dataclass(frozen=True)

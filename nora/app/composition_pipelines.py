@@ -17,6 +17,7 @@ from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
 from nora.app.dispatch import Dispatcher
 from nora.app.wake_rooms import WakeRoomSlots
+from nora.domain.time_text import HER_ZONE
 from nora.engagement.pipeline import EngagementPipeline
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
@@ -125,19 +126,23 @@ def build_graph_admission(
     access: Any,
     persons: Any, policy: Any, doctrine_store: Any, content_checks: bool,
     metrics: Any, slots: Any, model_client_for: Any, *, skills: SkillCatalogueSource,
+    who_is_there: Any,
 ) -> Any:
     return memory_wire.admission(
         engine, persons, policy,
         LeakGuard(doctrine_store.get(applies_to="tag"), cfg.doctrine.canary),
         content_checks=content_checks, access=access, room_slots=WakeRoomSlots(policy, slots),
-        zone=ZoneInfo(cfg.cognition.timezone),
+        # The days of a claim's support and of an event follow the setting already; what is read
+        # and written here follows the graph's reads, until step 4 of nora-work issue 206.
+        zone=HER_ZONE, counted_by=ZoneInfo(cfg.cognition.timezone),
         lesson_checker=build_graph_lesson_check(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
-        event_places=(location_area.wire.saved_place_names(engine)
+        event_places=(location_area.wire.saved_place_names(engine, tz_name=HER_ZONE.key)
                       if cfg.cognition.intention_events else None),
+        who_is_there=who_is_there,
     )
 
 

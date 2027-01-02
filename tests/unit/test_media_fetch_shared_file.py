@@ -51,6 +51,7 @@ from nora.testing import (
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
 from nora.testing.records import FakeRecordStore
+from tests.builders import HONG_KONG
 
 GROUP = "g1"
 PHOTO = "1SynthPhotoLink00000000000"
@@ -159,6 +160,7 @@ class _World:
             models["video"] = "test/video-model"
         specs = build_tool_specs(
             deps=ToolDeps(
+                zone=HONG_KONG,
                 turn=TurnDeps(
                     store=store or FakeRecordStore(), conversation_id=GROUP,
                     conversation_type="group", persons=_NoPersons(), deliverer=None,

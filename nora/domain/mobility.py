@@ -418,7 +418,6 @@ _NIGHT_START_HOUR = 1
 _NIGHT_END_HOUR = 5
 _WORK_START_HOUR = 9
 _WORK_END_HOUR = 18
-# A flat day step is safe only because Asia/Hong_Kong has no DST; a DST zone needs calendar steps.
 _DAY_MS = 86_400_000
 
 # A four-hour night window cannot cover half a long overnight stay with daytime presence.
@@ -467,15 +466,15 @@ def _windowed_dwell(
         day_ms, midnight = _local_day_bounds_ms(stay.started_ts, tz)
         while day_ms <= stay.ended_ts:
             if not weekdays_only or midnight.weekday() < 5:
-                window_start = day_ms + start_hour * 3_600_000
-                window_end = day_ms + end_hour * 3_600_000
+                window_start = int(midnight.replace(hour=start_hour).timestamp() * 1000)
+                window_end = int(midnight.replace(hour=end_hour).timestamp() * 1000)
                 overlap = _overlap_ms(
                     stay.started_ts, stay.ended_ts, window_start, window_end
                 )
                 if overlap > 0:
                     days[day_ms] = days.get(day_ms, 0) + overlap
-            day_ms += _DAY_MS
             midnight += timedelta(days=1)
+            day_ms = int(midnight.timestamp() * 1000)
     return days
 
 

@@ -25,7 +25,7 @@ from nora.agent.whereis import Circle
 from nora.domain.presence import SavedPlace
 from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 from tests.test_whereis import GRANT, MILES, NORA, STRANGER, _room
 from tests.test_whereis import persons as persons
 from tests.unit.test_route_bound_place import _Routes
@@ -84,6 +84,7 @@ def _tools(
     )
     specs = build_tool_specs(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=None, conversation_id="g", conversation_type="group", persons=persons,
                 deliverer=None, metrics=Metrics(), room=_room(persons, members=members, fail=fail),
@@ -230,6 +231,7 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
     routes = _Public()
     specs = build_tool_specs(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=None,
                         conversation_id="g",
@@ -254,6 +256,7 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
     assert len(routes.calls) == 1
     unread = build_tool_specs(
                 deps=ToolDeps(
+                    zone=HONG_KONG,
                     turn=TurnDeps(
                         store=None,
                         conversation_id="g",
@@ -288,6 +291,7 @@ async def test_the_registry_hands_the_units_places_to_the_tools(persons: Any) ->
         return (_own("Gym", unit),)
 
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     location=LocationDeps(unit_places=of_unit),
                     memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(FIRST,))),

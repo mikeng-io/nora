@@ -14,6 +14,7 @@ from nora.domain.models import PersonRef
 from nora.language.context_render import render_graph_result
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, FakeToolCallLogStore, ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 CACHEABLE = frozenset({"place_read", "route_search", "web_search", "web_fetch", "x_read"})
@@ -255,6 +256,7 @@ async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeTool
     metrics = Metrics()
     store = FakeToolCallLogStore()
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(location=LocationDeps(route_source=_FakeRoute())),
             )
     specs = registry.specs(

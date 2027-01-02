@@ -5,11 +5,8 @@ quotes can terminate the surrounding value.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from xml.sax.saxutils import escape as _escape
-
-#: The zone a prompt's stamps and clock line render in.
-HKT = timezone(timedelta(hours=8), "HKT")
 
 #: Strip forbidden XML controls because escaping alone cannot produce a valid element.
 _XML_FORBIDDEN = {

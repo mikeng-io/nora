@@ -53,6 +53,7 @@ from nora.testing import (
     FakeSocialActionAdapter,
 )
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -90,6 +91,7 @@ class Rig:
         )
         self.source = RegistryToolSource(
             registry=ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(
                         blob_store=FakeBlobStore(),
@@ -111,6 +113,7 @@ class Rig:
                     social_web=SocialWebDeps(
                         social_items=object(),
                         social_actions=SocialActionExecutor(
+                            zone=HONG_KONG,
                             adapters={
                                 "instagram": FakeSocialActionAdapter(
                                     write_caps=frozenset({WriteCap.LIKE})
@@ -181,7 +184,7 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
     tools = await bound(scenario, PassScope(
         ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT,
     ))
-    unwired = ToolRegistry().withheld_tools() - {
+    unwired = ToolRegistry(zone=HONG_KONG).withheld_tools() - {
         name for name in NATIVE_TOOLS if name.startswith("computer_")} - {"web_browse"}
     expected = {
         name for name, spec in NATIVE_TOOLS.items()

@@ -20,6 +20,7 @@ from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.tool_helpers import (
     _DASHES,
@@ -61,7 +62,8 @@ def _build(wiring, deliverer, *, collabs=None, fire_turn=False, question="", run
                     persons=wiring["persons"], deliverer=deliverer, metrics=wiring["metrics"],
                     room=wiring["room"], fire_turn=fire_turn, question=question)
     c = collabs if collabs is not None else ToolCollaborators(runtime=runtime or RuntimeDeps())
-    return {t.tool_name: t for t in build_tools(deps=ToolDeps(turn=turn, collaborators=c))}
+    return {t.tool_name: t for t in build_tools(
+        deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=c))}
 
 async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     """A caption is text the room sees, so a quoted marker is stripped from it
@@ -87,6 +89,7 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
     source.attachment = None
     tools = {tool.tool_name: tool for tool in build_tools(
                                                 deps=ToolDeps(
+                                                    zone=HONG_KONG,
                                                     turn=TurnDeps(
                                                         store=wiring["store"],
                                                         conversation_id="g1",
@@ -200,7 +203,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     turn = TurnDeps(store=wiring["store"], conversation_id="g1", conversation_type="group",
                     persons=wiring["persons"], deliverer=wiring["deliverer"],
                     metrics=wiring["metrics"], room=wiring["room"], fire_turn=True)
-    specs = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=_conv(
+    specs = build_tool_specs(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=_conv(
         giphy_source=_GifSource(), reaction_picker=picker)))
     reply = next(s for s in specs if s.name == "message_send")
     assert await reply.call("聽日食飯") == {"status": "ok"}

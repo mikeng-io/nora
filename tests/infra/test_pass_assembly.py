@@ -325,7 +325,7 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
                      profile_reader=assembler if assembler is not None else _assembler(scenario))
     collabs = ToolCollaborators(memory=mem, conversation=ConversationDeps(rooms=directory),
                                 runtime=RuntimeDeps(clock=lambda: NOW))
-    tools = build_tools(deps=ToolDeps(turn=turn, collaborators=collabs))
+    tools = build_tools(deps=ToolDeps(zone=HONG_KONG, turn=turn, collaborators=collabs))
     return next(t._tool_func for t in tools if t.tool_name == "room_list")
 
 

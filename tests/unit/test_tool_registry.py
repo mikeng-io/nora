@@ -26,6 +26,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeComputerSessionStore, FakeSandboxRuntime
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,9 +80,10 @@ def test_the_document_tools_are_offered_only_when_documents_are_wired():
     no document service, and then no turn carries either tool:
     the portal pages that open a document ship later. Wired, both are offered."""
     names = {"document_publish", "document_read", "document_set_status"}
-    off = ToolRegistry()
+    off = ToolRegistry(zone=HONG_KONG)
     assert names.isdisjoint({t.tool_name for t in _built_tools(off, dream_adaptor="")})
     on = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(conversation=ConversationDeps(documents=_DOCUMENTS)),
         )
     assert names <= {t.tool_name for t in _built_tools(on, dream_adaptor="")}
@@ -109,7 +111,7 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
             if (m := re.match(r"[-*] (\w+) ", line))
         }
 
-    off = _surface(ToolRegistry(), defer=defer)
+    off = _surface(ToolRegistry(zone=HONG_KONG), defer=defer)
     assert COMPUTER_TOOLS.isdisjoint(off.admitted | catalogued(off))
     assert COMPUTER_TOOLS.isdisjoint(set(off.shelf.names()))
     # A shared VM (`[computer]` on, `[computer.scoped]` off) has no queue and
@@ -117,6 +119,7 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     # `computer_cancel` would only answer `unavailable` and stay withheld.
     no_browser = _surface(
         ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 computer=ComputerDeps(
                     computer=FakeSandboxRuntime(), computer_sessions=FakeComputerSessionStore()
@@ -137,6 +140,7 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     # browser manager are real, so capture and cancel are offered;
     # `web_browse` still waits on a BrowserRunner.
     scoped_registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             computer=ComputerDeps(
                 computer=FakeSandboxRuntime(),

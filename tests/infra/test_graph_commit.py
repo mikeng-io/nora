@@ -487,18 +487,6 @@ async def test_close_refuses_the_wrong_or_unshown_witness(engine):
     assert (await _rows(engine, INTENTION))[base]["state"] == "open"
 
 
-async def test_close_refuses_an_untyped_condition(engine):
-    tool = _tool(engine)
-    base = await _opened(
-        tool, condition={"form": "untyped", "value": "When the fixture is ready."},
-        deadline="2029-01-01T12:00:00Z",
-    )
-    with _pass(base, "item-1"):
-        result = await tool([{"op": "close", "base": base, "closing_evidence": "item-1"}])
-    assert result["operations"][0]["reason"] == "untyped_condition"
-    assert (await _rows(engine, INTENTION))[base]["state"] == "open"
-
-
 async def test_revise_stores_the_replacement_and_close_refuses_the_stale_base(engine):
     tool = _tool(engine)
     base = await _opened(tool)

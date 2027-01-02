@@ -9,6 +9,7 @@ from nora.agent import whereis
 from nora.domain.models import PersonRef
 from nora.location.adapters.tools import presence
 from nora.memory.adapters.tools import search
+from tests.builders import HONG_KONG
 
 HERE = PersonRef("here", "Rowan")
 AWAY = PersonRef("away", "Rowan Pike")
@@ -39,7 +40,8 @@ def _may_be_told(monkeypatch):
 
 
 async def test_where_somebody_is():
-    asked = whereis.Whereis(room=_Room(), circle=CIRCLE, presence=_NoFix(), clearance=CLEARANCE)
+    asked = whereis.Whereis(zone=HONG_KONG, room=_Room(), circle=CIRCLE, presence=_NoFix(),
+                              clearance=CLEARANCE)
     assert (await asked.locate("Rowan"))["person"] == "Rowan"
     assert (await asked.locate("Pike"))["person"] == "Rowan Pike"
     told = await asked.locate("Wren")

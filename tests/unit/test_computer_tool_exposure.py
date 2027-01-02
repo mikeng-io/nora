@@ -43,6 +43,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import HONG_KONG
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 CID = "g-computer"
@@ -77,6 +78,7 @@ class _Rig:
             reconcile=lambda scope: asyncio.sleep(0, "quiet"),
         )
         self.registry = ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 media=MediaDeps(blob_store=FakeBlobStore()),
                 computer=ComputerDeps(
@@ -130,6 +132,7 @@ class _Agent:
 
 def test_a_computer_that_keeps_nothing_offers_no_list_of_old_tasks_and_no_browser(persons):
     registry = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
             computer=ComputerDeps(
@@ -175,7 +178,8 @@ def test_scoped_surface_defers_and_loads_the_computer_verbs(persons):
     assert bad["status"] == "nothing_found"
 
     # Negative control: no runtime → every computer verb withheld.
-    off = ToolRegistry().surface(defer=True, **rig.surface_kwargs(persons, _room(persons)))
+    off = ToolRegistry(zone=HONG_KONG).surface(
+        defer=True, **rig.surface_kwargs(persons, _room(persons)))
     assert not {n for n in off.admitted if n.startswith("computer_")}
 
 

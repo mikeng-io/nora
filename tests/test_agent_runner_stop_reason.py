@@ -25,10 +25,11 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.fakes import FixedModelSource
 
-BUDGETS = ToolRegistry().budgets()
-TERMINAL = ToolRegistry().terminal_tools()
+BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
+TERMINAL = ToolRegistry(zone=HONG_KONG).terminal_tools()
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 

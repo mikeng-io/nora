@@ -30,6 +30,7 @@ from nora.agent.tool_deps import (
 from nora.domain.models import DeliveryStatus
 from nora.infra.version import VersionManifest
 from nora.testing import ScriptedTurn, group_event
+from tests.builders import HONG_KONG
 
 STAMP = {
     "version": "V3",
@@ -50,6 +51,7 @@ def _registry(tmp_path, payload=None) -> ToolRegistry:
     path.write_text(json.dumps(payload if payload is not None else STAMP),
                     encoding="utf-8")
     return ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(runtime=RuntimeDeps(versions=VersionManifest(path))),
         )
 
@@ -110,6 +112,7 @@ async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
     h = await harness_factory(
         script=_asks_and_answers(reply="唔肯定自己而家咩version"),
         tool_registry=ToolRegistry(
+            zone=HONG_KONG,
             collaborators=ToolCollaborators(
                 runtime=RuntimeDeps(versions=VersionManifest(tmp_path / "none.json"))
             ),

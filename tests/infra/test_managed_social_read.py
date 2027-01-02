@@ -46,6 +46,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import HONG_KONG
 from tests.fakes import SinkSender
 from tests.infra.social_units import give_posts_to
 
@@ -121,6 +122,7 @@ async def world(clean_pg_url, tmp_path):
     policy = load_policy(tmp_path / "policy.toml")
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id="generated-room",

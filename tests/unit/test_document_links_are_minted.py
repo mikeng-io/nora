@@ -20,6 +20,7 @@ from nora.engagement.stages import deliver
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
 from nora.testing.documents import FakeDocumentReaders
+from tests.builders import HONG_KONG
 from tests.fakes import answering
 from tests.unit.test_engagement_deliver import (
     BUDGETS,
@@ -217,6 +218,7 @@ async def _tools_with(carrier: LinkCarry, service: Any = None) -> dict[str, Any]
         tagger=MILES,
     )
     specs = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             conversation=ConversationDeps(documents=service or _service())
         ),

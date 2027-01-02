@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 
 from nora.agent.room import who_is_meant
 from nora.agent.social_read import SOCIAL_READ_MAX, location_shown, render_items
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.interval import parse_interval
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _ambiguous_person
@@ -61,7 +60,7 @@ def _make_social_read(deps):
             _record(metrics, "social_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
         try:
-            start_ms, end_ms = parse_interval(interval)
+            start_ms, end_ms = parse_interval(interval, deps.zone)
         except (ValueError, OverflowError):
             _record(metrics, "social_read", "unavailable", reason="time")
             return {"status": "unavailable", "note": _SOCIAL_TIME}
@@ -104,7 +103,7 @@ def _make_social_read(deps):
             got[:SOCIAL_READ_MAX],
             by=who.name,
             place=place,
-            now=now_fn().astimezone(_HKT),
+            now=now_fn().astimezone(deps.zone),
             content_checks=content_checks,
         )
         if not shown:

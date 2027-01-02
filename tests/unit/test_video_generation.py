@@ -56,6 +56,7 @@ from nora.testing import (
     FakeRecordStore,
     ScriptedTurn,
 )
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_tools import _room
@@ -1009,7 +1010,7 @@ async def _tool_rig(
     starter = _Starter()
     allowed = kinds if kinds is not None else (frozenset({"image"}) if refs else frozenset())
     m = MediaDeps(video=_desk(store, starter, cap=cap), video_ref_kinds=allowed, blob_store=blobs)
-    specs = ToolRegistry(collaborators=ToolCollaborators(media=m)).specs(
+    specs = ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(media=m)).specs(
         store=_Media(*held), conversation_id=ROOM, conversation_type="group",
         persons=_Persons(), deliverer=None, metrics=Metrics(), room=_room())
     tools = {s.name: s.call for s in specs}
@@ -1017,8 +1018,8 @@ async def _tool_rig(
 
 
 async def test_the_tool_is_withheld_unless_video_is_wired():
-    assert "video_create" in ToolRegistry()._withheld
-    wired = ToolRegistry(collaborators=ToolCollaborators(
+    assert "video_create" in ToolRegistry(zone=HONG_KONG)._withheld
+    wired = ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(
         media=MediaDeps(video=_desk(FakeComputeJobStore(), _Starter()))))
     assert "video_create" not in wired._withheld
 
@@ -1035,8 +1036,8 @@ async def test_after_a_refused_reference_the_words_only_call_still_runs():
     """The refusal offers a clip from words alone, and the per-turn
     budget must not veto that call because the refused one spent it."""
     (call, sha), starter, _ = await _tool_rig(refs=False)
-    guard = ReplyGuard(conversation_id=ROOM, budgets=ToolRegistry().budgets(),
-                       terminal=ToolRegistry().terminal_tools(), metrics=Metrics())
+    guard = ReplyGuard(conversation_id=ROOM, budgets=ToolRegistry(zone=HONG_KONG).budgets(),
+                       terminal=ToolRegistry(zone=HONG_KONG).terminal_tools(), metrics=Metrics())
     bind_tag_id("tag-w")
     assert guard.evaluate("video_create", {"prompt": "x", "reference": sha[:6]}) is None
     assert (await call(prompt="a cat sings", reference=sha[:6]))["status"] == "unavailable"
@@ -1248,10 +1249,9 @@ async def test_a_refusal_that_says_why_reaches_her_note():
 
     store = FakeComputeJobStore()
     media = MediaDeps(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
-    specs = ToolRegistry(collaborators=ToolCollaborators(media=media)).specs(
+    specs = ToolRegistry(zone=HONG_KONG, collaborators=ToolCollaborators(media=media)).specs(
         store=_Media(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        deliverer=None, metrics=Metrics(), room=_room(),
-    )
+        deliverer=None, metrics=Metrics(), room=_room())
     call = {s.name: s.call for s in specs}["video_create"]
     bind_tag_id("tag-r")
     out = await call(prompt="x")
@@ -1344,7 +1344,7 @@ async def _deliver_a_finished_clip(
     metrics = Metrics()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, adapter=adapter,
-        registry=ToolRegistry(), records=records,
+        registry=ToolRegistry(zone=HONG_KONG), records=records,
         runner=FakeAgentRunner([
             ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ], on_call=lambda kw: prompts.append(str(kw))),

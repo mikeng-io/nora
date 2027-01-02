@@ -15,6 +15,7 @@ from nora.agent.tool_deps import (
 from nora.infra.social import SocialRouter
 from nora.obs.metrics import Metrics
 from nora.testing import FakeSocialProvider, FakeToolCallLogStore
+from tests.builders import HONG_KONG
 from tests.test_guards_tool_call_log import _Event, _wrapped
 from tests.unit.test_x_tools import _specs
 
@@ -82,7 +83,7 @@ async def test_live_cache_follows_the_resolved_network():
         conversation_id="synth-room",
         conversation_type="group",
         tag_id="synth-tag",
-        cacheable=ToolRegistry().cacheable_tools(),
+        cacheable=ToolRegistry(zone=HONG_KONG).cacheable_tools(),
         store=store,
         metrics=Metrics(),
     )
@@ -122,7 +123,7 @@ async def test_live_cache_follows_the_resolved_network():
 
 @pytest.mark.parametrize("tool", ["social_fetch", "social_search", "social_read"])
 def test_static_social_descriptions_are_platform_agnostic(tool):
-    description = ToolRegistry()._descriptions()[tool]
+    description = ToolRegistry(zone=HONG_KONG)._descriptions()[tool]
     assert set(description.lower().split()).isdisjoint({"instagram", "x", "linkedin", "threads"})
 
 
@@ -143,6 +144,7 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
         person_for_igid=lambda **_: None,
     )
     x_only = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             social_web=SocialWebDeps(
                 social_source=SocialRouter(default=fake, linkedin_enabled=False)
@@ -156,6 +158,7 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
     assert "X posts" in _opening(x_only["social_search"])
 
     all_three = ToolRegistry(
+        zone=HONG_KONG,
         collaborators=ToolCollaborators(
             social_web=SocialWebDeps(
                 social_source=SocialRouter(
@@ -245,6 +248,7 @@ igid = "9000002"
         accounts=provider,
     )
     registry = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
             )
 

@@ -111,7 +111,7 @@ class RollupConfig:
     min_nights: int
     min_weekdays: int
     label_freshness_days: int
-    tz_name: str = "Asia/Hong_Kong"
+    tz_name: str
     anomaly_min_samples: int = 5
     anomaly_z_threshold: float = 3.0
     corridor_max_edit_distance: int = 2

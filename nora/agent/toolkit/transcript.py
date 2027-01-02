@@ -6,8 +6,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.rooms import _speaker
 from nora.domain.external_files import (
     render_file_links,
@@ -161,7 +161,7 @@ def _transcript_messages(
 _BEFORE_SHAPE = re.compile(r"(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2})(?::(\d{2})(?:\.(\d{3}))?)?)?")
 
 
-def _before_bound(before: str | None, now: datetime) -> int | None:
+def _before_bound(before: str | None, now: datetime, zone: ZoneInfo) -> int | None:
     """Use an exclusive epoch-millisecond bound or None for the latest rows."""
     if before is None:
         return None
@@ -182,12 +182,12 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
         raise ValueError(before)
     day, minute, second, millis = shape.groups()
     if minute is None:
-        moment = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=_HKT) + timedelta(days=1)
+        moment = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=zone) + timedelta(days=1)
     else:
         start = datetime.strptime(
             f"{day} {minute}:{second or '00'}",
             "%Y-%m-%d %H:%M:%S",
-        ).replace(tzinfo=_HKT)
+        ).replace(tzinfo=zone)
         if millis is not None:
             moment = start + timedelta(milliseconds=int(millis))
         elif second is not None:

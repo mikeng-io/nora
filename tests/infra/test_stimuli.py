@@ -177,7 +177,7 @@ async def test_admitted_revision_or_retirement_names_every_dependent(
 async def test_crossing_references_the_registered_aggregate_without_an_intention(engine):
     build = 1
     await _build_mobility(engine, build, _rollup_registration())
-    stay_store = SqlMobilityStore(engine, build_id=build)
+    stay_store = SqlMobilityStore(engine, build_id=build, tz_name=HONG_KONG.key)
     rows = (await _rows(engine, PRESENCE_STAYS)).values()
     (row,) = (r for r in rows if r["unit"] == _UNITS[0])
     stays = [(unit, stay) for stay in await stay_store.stays_for_subject(
@@ -201,12 +201,12 @@ async def test_crossing_references_the_registered_aggregate_without_an_intention
 
 @pytest.mark.parametrize("forgotten", [PRESENCE_STAYS, PRESENCE_TRIPS], ids=["stay", "held-build"])
 async def test_crossing_publication_rechecks_a_stay_after_forget(engine, forgotten):
-    build = await SqlMobilityStore(engine)._seed_build_for_test(current=True)
+    build = await SqlMobilityStore(engine, tz_name=HONG_KONG.key)._seed_build_for_test(current=True)
     registration = _rollup_registration()
     await _build_mobility(engine, build, registration)
     [target] = (await _rows(engine, PRESENCE_STAYS)).values()
     [revoked] = (await _rows(engine, forgotten)).values()
-    mobility = SqlMobilityStore(engine, build_id=build)
+    mobility = SqlMobilityStore(engine, build_id=build, tz_name=HONG_KONG.key)
     stays = [(target["unit"], stay)
              for stay in await mobility.stays_for_subject(subject_id=target["subject_id"])]
     assert len(stays) == 1

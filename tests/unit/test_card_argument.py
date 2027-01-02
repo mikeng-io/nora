@@ -35,6 +35,7 @@ from nora.obs.metrics import Metrics
 from nora.platform.portal import PortalSurface
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
 from nora.testing.documents import FakeDocumentReaders
+from tests.builders import HONG_KONG
 from tests.fakes import answering
 from tests.unit.test_card_checker import block, card
 from tests.unit.test_documents_service import _Transcript
@@ -86,6 +87,7 @@ class Turn:
             tag_id="t1", nora_sender_id="nora", message_cap=6, audience="tag", metrics=Metrics(),
             links=links, content_checks=content_checks)
         [self.send] = [t for t in told(ToolRegistry(
+                                        zone=HONG_KONG,
                                         collaborators=ToolCollaborators(conversation=ConversationDeps(cards=self.ground)),
                                     ), deliverer,
                                        engagement=True).tools if t.tool_name == "message_send"]
@@ -131,8 +133,9 @@ def _specs(registry: ToolRegistry, **asked: Any) -> tuple[dict[str, Any], str]:
 @pytest.mark.parametrize("platform", [PORTAL, "signal", "discord"])
 @pytest.mark.parametrize("asked", PASSES.values(), ids=PASSES)
 def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else(asked, platform):
-    off, catalogue = _specs(ToolRegistry(), platform=platform, **asked)
+    off, catalogue = _specs(ToolRegistry(zone=HONG_KONG), platform=platform, **asked)
     on, on_catalogue = _specs(ToolRegistry(
+                                zone=HONG_KONG,
                                 collaborators=ToolCollaborators(conversation=ConversationDeps(cards=object())),
                             ), platform=platform, **asked)
     called = asked.get("engagement", False) and not asked.get("fire_turn", False)
@@ -148,8 +151,9 @@ def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else
 
 def test_the_guard_takes_the_argument_only_where_it_is_offered():
     on, off = ToolRegistry(
+                zone=HONG_KONG,
                 collaborators=ToolCollaborators(conversation=ConversationDeps(cards=object())),
-            ), ToolRegistry()
+            ), ToolRegistry(zone=HONG_KONG)
     assert on.param_names_in(PORTAL)["message_send"] - off.param_names_in(PORTAL)[
         "message_send"] == {"card"}
     assert on.param_names_in("signal") == off.param_names_in("signal") == off.tool_param_names()
@@ -319,7 +323,7 @@ async def test_kept_words_go_with_the_message_they_answer():
 def test_with_the_setting_off_nothing_keeps_words():
     deliverer = Turn().deliverer
     deliverer.unsent = None
-    told(ToolRegistry(), deliverer, engagement=True)
+    told(ToolRegistry(zone=HONG_KONG), deliverer, engagement=True)
     assert deliverer.unsent is None
 
 

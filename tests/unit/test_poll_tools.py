@@ -32,6 +32,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
+from tests.builders import HONG_KONG
 from tests.test_doctrine_loader import write
 
 PERSONS = Persons(by_person={"ada": PersonRef(person_id="ada", name="Ada")},
@@ -77,6 +78,7 @@ def _deliverer(doctrine, bridge, *, platform="signal", store=None, permitted=Tru
 def _tools(deliverer, *, platform="signal", observations=None, kind="group") -> dict[str, Any]:
     tools = build_tools(
         deps=ToolDeps(
+            zone=HONG_KONG,
             turn=TurnDeps(
                 store=FakeRecordStore(),
                 conversation_id="room-a",

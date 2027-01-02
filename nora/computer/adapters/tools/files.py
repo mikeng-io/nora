@@ -56,7 +56,7 @@ def _make_file_fetch(deps):
             google_account=deps.google_account,
             metrics=deps.metrics,
             store=deps.store,
-            _now_ms=deps._now_ms, closed_lines=deps.closed_lines,
+            _now_ms=deps._now_ms, zone=deps.zone, closed_lines=deps.closed_lines,
             room=deps.room, bound_conversation_id=deps.bound_conversation_id,
         )
         k_, _, v_ = await _file_fetch__resolve_ref(c)
@@ -189,7 +189,7 @@ async def _file_fetch__result(c):
             + (_FILE_MORE_NOTE if c.more else ""),
             "name": _file_name(c.described.name),
             "kind": c.described.kind,
-            "modified": _file_modified(c.described.modified_ms),
+            "modified": _file_modified(c.described.modified_ms, c.zone),
             "part": c.got.part,
             "parts": c.got.parts,
             "text": wrap_outside_text(

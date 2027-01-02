@@ -25,6 +25,7 @@ from nora.domain.lineage import PORTAL, RoomFacts
 from nora.domain.live import LiveSequence
 from nora.obs.metrics import Metrics
 from nora.persons import Life360Membership
+from tests.builders import HONG_KONG
 
 Circles = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
 
@@ -81,6 +82,7 @@ def own_chat_tools(
     """Nora's own tools as they are bound in the web chat of `asker`."""
     access = lineage._access
     specs = build_tool_specs(deps=ToolDeps(
+        zone=HONG_KONG,
         turn=TurnDeps(
             store=None, conversation_id=asker, conversation_type="dm",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),

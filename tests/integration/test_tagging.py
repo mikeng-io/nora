@@ -5,6 +5,7 @@ from nora.agent.registry import ToolRegistry
 from nora.domain.models import DeliveryStatus
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES
 from nora.testing import ScriptedTurn, group_event
+from tests.builders import HONG_KONG
 
 # The conversation every `group_event` here lands in, as the slots key
 # `(platform, conversation_id)` — R-10's lock and R-30's queue are both keyed
@@ -74,7 +75,7 @@ async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
     a literal would go red for the wrong cause whenever the cap changes: the
     behaviour under test is «the (cap+1)th is refused», which is true at any
     cap."""
-    cap = ToolRegistry().budgets()["message_send"]
+    cap = ToolRegistry(zone=HONG_KONG).budgets()["message_send"]
     texts = [f"msg{i}" for i in range(cap + 1)]
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": t}) for t in texts],

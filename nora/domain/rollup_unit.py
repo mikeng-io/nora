@@ -8,7 +8,6 @@ from typing import Any
 
 from nora.domain.presence import haversine_distance_m
 from nora.domain.rollup import (
-    LOCAL_TZ,
     LineageEntry,
     days_touched,
     iso_week,
@@ -275,7 +274,7 @@ def daybooks(
     unit: str, members: Sequence[str], *, stays: Sequence[StaySpan],
     found: Sequence[Colocation], outings_found: Sequence[Outing],
     messages: Sequence[MessageFact], reactions: Sequence[ReactionFact],
-    as_of_ms: int, tz_name: str = LOCAL_TZ, social: SocialInput | None = None,
+    as_of_ms: int, tz_name: str, social: SocialInput | None = None,
 ) -> list[Daybook]:
     """Count outings without inferring attendance. Group posts by local publication date. None
     means no observation coverage and zero means observed with no posts.
@@ -402,7 +401,7 @@ class Tie:
 def ties(
     unit: str, members: Sequence[str], *, messages: Sequence[MessageFact],
     reactions: Sequence[ReactionFact], found: Sequence[Colocation],
-    as_of_ms: int, tz_name: str = LOCAL_TZ,
+    as_of_ms: int, tz_name: str,
 ) -> list[Tie]:
     """One row per pair of members per ISO week in which they interacted, each direction apart."""
     member_set = set(members)

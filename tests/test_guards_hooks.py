@@ -5,10 +5,11 @@ import pytest
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 from tests.unit.test_x_tools import _tools
 
-BUDGETS = ToolRegistry().budgets()
-TERMINAL = ToolRegistry().terminal_tools()
+BUDGETS = ToolRegistry(zone=HONG_KONG).budgets()
+TERMINAL = ToolRegistry(zone=HONG_KONG).terminal_tools()
 #: Read, never written: DEC-10 keeps the number with the tool and DEC-32 allows
 #: exactly one copy of it. A literal here is a second copy that silently rots
 #: the next time an operator moves the budget (3→6, DEC-95).
