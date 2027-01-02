@@ -60,6 +60,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY, SkippedTime
 
 MILES = PersonRef(person_id="miles", name="Miles")
@@ -267,7 +268,7 @@ def _build_pipeline(
     tag_trace_store=None,
     decisions=None,
     defer_tools: bool = False,
-    turn_clock=None, room_commands=None,
+    turn_clock=lambda: datetime.now(UTC), room_commands=None,
 ):
     # Always a real (fake) store, never `None`: every scenario below can read
     # `pipeline._tag_trace_store.saved` (mirroring how `pipeline._slots` is
@@ -285,7 +286,7 @@ def _build_pipeline(
         adapters = {the_adapter.platform: the_adapter}
     extra, pol = {}, policy if policy is not None else permissive_policy()
     pipeline = EngagementPipeline(
-        sending=ANYBODY, adapters=adapters,
+        sending=ANYBODY, adapters=adapters, zone=HONG_KONG,
         record_store=record_store, persons=PERSONS,
         doctrine_store=_FakeDoctrineStore(),
         context_assembler=context_assembler,
@@ -392,16 +393,14 @@ def _prompt_text(call: dict) -> str:
 
 
 async def test_the_clock_line_states_the_injected_clock():
-    """The injected instant reaches the tag in the local zone."""
+    """The injected instant reaches the tag in the zone the pipeline was given."""
     frozen = datetime(2026, 10, 11, 1, 5, tzinfo=UTC)
-    pipeline, _metrics, _record_store, background = _build_pipeline(
-        turn_clock=lambda: frozen,
-    )
+    pipeline, _metrics, _record_store, background = _build_pipeline(turn_clock=lambda: frozen)
     await pipeline.run(_request())
     await _drain(background)
 
     text = _prompt_text(pipeline._runner.calls[-1])
-    assert frozen.astimezone().isoformat(timespec="minutes") in text
+    assert "Sun 2026-10-11T09:05+08:00 (Asia/Hong_Kong)" in text
 
 async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     """The switch end to end: the model gets the hot tools plus `tool_load`, the prompt carries

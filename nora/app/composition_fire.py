@@ -6,6 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.app.compute_poller import ComputeJobPoller, keep_leases
 from nora.app.compute_poller import recover as compute_poller_recover
@@ -116,7 +117,8 @@ def path(
             canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
             ai_peer=cfg.agent.name, context_window=cfg.store.context_window, limits=limits,
             defer_tools=cfg.llm.defer_tools, timeout_seconds=cfg.heartbeat.timeout_seconds,
-            clock=clock, rosters=rosters, preview_source=preview_source, llm_state=llm_state,
+            clock=clock, zone=ZoneInfo(cfg.cognition.timezone),
+            rosters=rosters, preview_source=preview_source, llm_state=llm_state,
             tag_trace_store=tag_trace_store, tool_call_log_store=tool_call_log_store,
             reasoning_strip_store=reasoning_strip_store,
             event_registry={"proactive": proactive_occasion},

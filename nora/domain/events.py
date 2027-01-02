@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeAlias
+from zoneinfo import ZoneInfo
 
 from nora.domain.lineage import Lineage
 from nora.domain.media import MediaBlob
@@ -53,7 +54,7 @@ class Event:
     sources: tuple[Lineage, ...] = ()
 
 
-EventFactory: TypeAlias = Callable[[Sequence[Reminder]], Event]
+EventFactory: TypeAlias = Callable[[Sequence[Reminder], ZoneInfo], Event]
 
 
 def as_message(occasion: Event, ref: PersonRef | None) -> NormalizedMessage:

@@ -15,11 +15,11 @@ from contextlib import ExitStack
 from datetime import datetime
 from functools import partial
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent import step_watch
 from nora.agent.before_sending import BeforeSending
-from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
@@ -43,6 +43,7 @@ from nora.domain.ports import (
 from nora.domain.room_hold import HoldLost
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
+from nora.domain.values import now_utc
 from nora.memory import record_pass_failure, record_pass_silence, seed_pass_shown, settle_pass
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.tracing import (
@@ -213,7 +214,8 @@ class EngagementPipeline:
         reasoning_strip_store: Any = None,
         tag_trace_store: Any = None,
         decisions: DecisionLogRecorder | None = None,
-        clock: Callable[[], datetime] | None = None,
+        clock: Callable[[], datetime] = now_utc,
+        zone: ZoneInfo,
         room_commands: Any = None,
         portal_lines: Any = None,
         pause: Pause = asyncio.sleep,
@@ -235,7 +237,7 @@ class EngagementPipeline:
         # Nora's own id (`[agent].name`).
         self._ai_peer = ai_peer
         self._context_window = context_window
-        self._clock = clock
+        self._clock, self._zone = clock, zone
         self._graph = graph or EngagementGraph(self._access)
         self._timeout_seconds, self._limits = timeout_seconds, limits
         self._defer_tools = defer_tools
@@ -578,7 +580,7 @@ class EngagementPipeline:
         )
         tagger_name = (ctx.tagger.name if ctx.tagger is not None
                        else msg.sender_name or sanitize_unmapped(msg.sender_id))
-        now = (self._clock or local_now)().astimezone()
+        now = self._clock().astimezone(self._zone)
         floor = engagement_floor(
             ctx, display_name=self._display_name, tagger_name=tagger_name, now=now,
             context_window=self._context_window, catalogue=surface.prompt_catalogue,

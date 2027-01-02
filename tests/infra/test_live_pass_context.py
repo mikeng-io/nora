@@ -4,10 +4,14 @@
 
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
 
 from nora.memory import AnchorItem, CalledInput
 from nora.memory.adapters import pass_assembly
+from tests.builders import HONG_KONG
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _assembler, _elements, _floor
 from tests.infra.test_retrieval_scope import (
@@ -19,22 +23,32 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 
+BERLIN = ZoneInfo("Europe/Berlin")
+
 
 async def _live(scenario):
     await pointers(scenario)
     return CalledInput(AnchorItem(None, "(calls you)", (PERSON,)))
 
 
-async def test_a_live_pass_shows_what_its_person_may_know_since_yesterday(scenario):
+@pytest.mark.parametrize(("zone", "now", "midnight"), [
+    (HONG_KONG, NOW, datetime(2026, 10, 31, tzinfo=HONG_KONG)),
+    # The clock went back an hour after that midnight: the offset of this noon is not its own.
+    (BERLIN, datetime(2026, 10, 25, 12, tzinfo=timezone(timedelta(hours=1))),
+     datetime(2026, 10, 23, 22, tzinfo=UTC)),
+])
+async def test_a_live_pass_shows_what_its_person_may_know_since_yesterday(
+    scenario, zone, now, midnight,
+):
     data = await _live(scenario)
-    midnight = NOW.replace(hour=0) - timedelta(days=1)
     await scenario.claim("theirs", identities=[PERSON], asserted_at=midnight)
-    await scenario.claim("of-another", identities=[OTHER], asserted_at=AT)
-    await scenario.exchange("among-others", "Fixture talk", person=OTHER)
+    await scenario.claim("of-another", identities=[OTHER], asserted_at=now)
+    await scenario.exchange("among-others", "Fixture talk", person=OTHER, at=now)
     await scenario.claim("before", identities=[PERSON],
                          asserted_at=midnight - timedelta(minutes=1))
-    await scenario.claim("elsewhere", asserted_at=AT, origin_room=f"signal:{OTHER_ROOM}")
-    context = await _assembler(scenario).assemble("live", data, _floor(), SCOPE, NOW)
+    await scenario.claim("elsewhere", asserted_at=now, origin_room=f"signal:{OTHER_ROOM}")
+    context = await _assembler(scenario, zone).assemble(
+        "live", data, _floor(), SCOPE, now)
     lately = _elements(context).find("connected_records")
     assert lately.get("status") is None
     for told in ("theirs", "of-another", "Fixture talk"):

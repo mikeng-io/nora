@@ -11,6 +11,7 @@ from nora.app.fire import (
     relay_occasion,
 )
 from nora.domain import framing
+from tests.builders import HONG_KONG
 from tests.unit.test_fire_path import _proactive_row
 
 NOT_STR = [None, 5, b"x", ["a"]]
@@ -20,7 +21,7 @@ IDS = ["none", "int", "bytes", "list"]
 @pytest.mark.parametrize("value", NOT_STR, ids=IDS)
 def test_a_request_whose_text_is_not_a_str_fails_the_turn_closed(value):
     with pytest.raises(TypeError):
-        proactive_occasion([_proactive_row(text=value)])
+        proactive_occasion([_proactive_row(text=value)], HONG_KONG)
 
 
 @pytest.mark.parametrize("value", NOT_STR, ids=IDS)

@@ -283,7 +283,7 @@ async def _came_of(
             f"Sent in {room_handle(room)}")
         put = emoji[native].bounded_label(_LINE_CHARS) if native in emoji else None
         told[plan] += tuple(_followed(
-            sent, lines, rows, put, until.astimezone(time.clock.tzinfo)))
+            sent, lines, rows, put, until.astimezone(audience.zone)))
     return told
 
 

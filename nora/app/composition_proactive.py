@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -20,13 +21,14 @@ def build_proactive(
     memory_wire: Any, engine: AsyncEngine, heartbeat: HeartbeatConfig,
     clock: Callable[[], datetime], slots: ConversationSlots, room: FireRoom,
     agent: FireAgent,
-    assembler: FireAssembler, sending: BeforeSending,
+    assembler: FireAssembler, sending: BeforeSending, *, zone: ZoneInfo,
 ) -> ProactivePoller:
     claims = memory_wire.proactive_claims(engine, hold_room=partial(hold_room, room.policy))
     turn = ProactiveFire(
         room, agent, assembler,
         claims, memory_wire.act_envelope(engine),
         memory_wire.delivery_arbitration(engine, room.policy, room.access), clock, sending,
+        zone=zone,
     )
     return ProactivePoller(
         claims, slots, ProactiveLanding(room.policy, room.access, room.adapters), turn,

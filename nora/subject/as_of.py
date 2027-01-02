@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from nora.agent.prefill import TAG_HEADER, engagement_floor
 from nora.agent.room import Room, trigger_message_ids
@@ -93,6 +94,7 @@ async def render_tag_blocks(
         tag_id=f"as-of-{uuid.uuid4().hex[:12]}",
     ))
     display_name = subject.cfg.doctrine.display_name
+    now = now.astimezone(ZoneInfo(subject.cfg.cognition.timezone))
     tagger_name = (ctx.tagger.name if ctx.tagger is not None
                    else message.sender_name or sanitize_unmapped(message.sender_id))
     floor = engagement_floor(

@@ -3,12 +3,13 @@ pass over one Nora process of `portal_world`. Generated placeholders."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -19,6 +20,7 @@ from nora.agent.tool_deps import (
     RuntimeDeps,
     ToolCollaborators,
 )
+from nora.domain.values import now_utc
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.live import LiveCall, LivePasses, Opening
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
@@ -68,7 +70,10 @@ class Calls:
 
 
 @asynccontextmanager
-async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
+async def live_calls(
+    clean_pg_url: str, tmp_path: Path, *, zone: ZoneInfo = HONG_KONG,
+    clock: Callable[[], datetime] = now_utc,
+) -> AsyncIterator[Calls]:
     world = await build_world(clean_pg_url, tmp_path)
     metrics, access, records = Metrics(), world.access(), world.record_store()
     lineage = LineagePolicy.from_policy(world.policy, access=access)
@@ -99,5 +104,6 @@ async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
         lines=SqlSpokenLines(records, world.engine, nora_sender="nora"),
         holds=SqlRoomHolds(world.engine), metrics=metrics, canary=world.cfg.doctrine.canary,
         display_name="Nora", model="fixture-live", context_window=30, may_call=may_call,
+        zone=zone, clock=clock,
     ), metrics, running, may)
     await running.close()

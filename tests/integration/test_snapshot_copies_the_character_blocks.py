@@ -25,6 +25,7 @@ from nora.subject import (
     sandbox_as_of,
 )
 from nora.subject.as_of import render_tag_blocks
+from tests.builders import HONG_KONG
 from tests.sandbox_fixtures import ROOM, Source, offline_subject, seed_source
 
 BEFORE_MS = 1_752_000_000_000
@@ -194,7 +195,7 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
         profile = re.search(rf'<profile subject_id="[^"]+" kind="{kind}"[^>]*>(.*?)</profile>',
                             blocks["profiles"], re.S)
         assert profile is not None, blocks["profiles"]
-        dated = evidence_time(NOW - timedelta(hours=hours), NOW)
+        dated = evidence_time(NOW - timedelta(hours=hours), NOW.astimezone(HONG_KONG))
         assert body in profile[1] and f"Recorded at {dated}" in profile[1], profile[1]
     rendered = "\n".join(blocks.values())
     for absent in ("AFTER:", "UNLISTED:", "OTHER UNIT:"):

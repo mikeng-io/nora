@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from nora.domain.values import ensure_utc
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.pass_inputs import (
     CalledInput,
@@ -35,7 +36,7 @@ class PassDeclaration:
         self, at: datetime, *, clock: datetime | None = None, data: PassInput | None = None,
     ) -> RetrievalBounds:
         depth, fan_out, rows, age = self.window
-        at = clock if clock is not None else at
+        at = ensure_utc(clock if clock is not None else at)  # so the age is that long
         since = at - age
         call_bytes = MAX_EXCHANGE_TEXT_BYTES
         if isinstance(data, WakeInput):  # A search in the same pass has no input, and stays short.

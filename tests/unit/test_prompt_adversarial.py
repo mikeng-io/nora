@@ -32,6 +32,7 @@ from collections import Counter
 
 import pytest
 
+from tests.builders import HONG_KONG
 from tests.unit.test_prompt_documents import BUILDERS, outline, parse, render
 
 #: The hostile corpus. One entry per REASON, and the reason is the comment.
@@ -373,7 +374,7 @@ def test_fire_events_escape_header_fields_and_carried_text_once():
     )
     row = _proactive_row(text=_HOSTILE, payload={"note_title": _HOSTILE})
     for event, headers, bodies in (
-        (proactive_occasion([row]), 1, 1),
+        (proactive_occasion([row], HONG_KONG), 1, 1),
         (compute_occasion(job, success), 1, 3),
         (compute_occasion(job, failed), 1, 2),
         (lost_job_occasion(job), 1, 1),

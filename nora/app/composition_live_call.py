@@ -7,6 +7,7 @@ import functools
 import importlib
 from typing import Any
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 import nora.calls as calls_area
 import nora.conversation as conversation_area
@@ -57,4 +58,4 @@ def build_live_passes(
         ) if settings.enabled and settings.recognition else None,
         assembler=assembler, graph=graph, registry=registry, doctrine=doctrine,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        context_window=cfg.store.context_window)
+        context_window=cfg.store.context_window, zone=ZoneInfo(cfg.cognition.timezone))

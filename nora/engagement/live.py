@@ -15,8 +15,8 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar
+from zoneinfo import ZoneInfo
 
-from nora.agent.clock import local_now
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.live_looks import LiveLooks, Look, unmade
 from nora.agent.prefill import engagement_floor
@@ -28,6 +28,7 @@ from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.domain.room_hold import RoomHolds
 from nora.domain.spoken import call_hold
+from nora.domain.values import now_utc
 from nora.engagement.portal_records import PortalRoomRecords
 from nora.engagement.slots import RoomHold
 from nora.memory import record_pass_failure, seed_pass_shown, settle_pass
@@ -303,7 +304,7 @@ class LivePasses:
         doctrine: Any, records: Any, portal_lines: Any, lines: SpokenLines, holds: RoomHolds | None,
         metrics: Any, canary: str, display_name: str, model: str, context_window: int,
         may_call: Callable[[str], Awaitable[bool | None]],
-        clock: Callable[[], datetime] = lambda: local_now().astimezone(),
+        zone: ZoneInfo, clock: Callable[[], datetime] = now_utc,
         look_seconds: float = LOOK_SECONDS,
     ) -> None:
         self._access, self._policy, self._assembler = access, policy, assembler
@@ -311,7 +312,8 @@ class LivePasses:
         self._records, self._portal_lines, self._lines = records, portal_lines, lines
         self._holds, self._metrics, self._canary = holds, metrics, canary
         self._display_name, self._model = display_name, model
-        self._context_window, self._may_call, self._clock = context_window, may_call, clock
+        self._context_window, self._may_call = context_window, may_call
+        self._clock, self._zone = clock, zone
         self._look_seconds = look_seconds
         self._calls: dict[str, LiveCall] = {}
         self._opening = asyncio.Lock()
@@ -382,7 +384,7 @@ class LivePasses:
         return person_id, room.unit
 
     async def _prepared(self, call: LiveCall, doctrine: Any) -> Opening:
-        now = self._clock()
+        now = self._clock().astimezone(self._zone)
         message = NormalizedMessage(
             platform=PORTAL, conversation_id=call.person_id, conversation_type="dm",
             sender_id=call.person_id, sender_name=None, timestamp=int(now.timestamp() * 1000),

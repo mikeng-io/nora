@@ -114,7 +114,8 @@ class SqlGraphQueryEngine:
             aliases = (
                 (scope.search_rooms or frozenset()) if scope.whole_unit else target.room.references
             )
-            authority = _Audience(self._access.access, target, scope, dm_rooms, aliases, room)
+            authority = _Audience(
+                self._access.access, target, scope, dm_rooms, aliases, room, self.zone)
             async with _read_snapshot(self._engine, consume_bound=consume_request_snapshot) as conn:
                 session = SqlGraphRead(
                     conn, scope.unit, "audience", time, budget, deadline, authority
@@ -222,7 +223,8 @@ class SqlGraphQueryEngine:
         aliases = target.room.references
         if scope.whole_unit:
             aliases = scope.search_rooms or frozenset()
-        audience = _Audience(self._access.access, target, scope, rooms, aliases, room)
+        audience = _Audience(
+            self._access.access, target, scope, rooms, aliases, room, self.zone)
         async with _read_snapshot(self._engine, transaction) as conn:
             session = SqlGraphRead(conn, unit, "audience", time, budget, deadline, audience)
             try:

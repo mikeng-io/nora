@@ -10,6 +10,7 @@ from functools import partial
 from itertools import islice
 from time import monotonic
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -89,6 +90,7 @@ class _Audience:
     dm_rooms: frozenset[str]
     aliases: frozenset[str]
     reading: ReadingRoom
+    zone: ZoneInfo
 
 
 class SqlGraphRead:

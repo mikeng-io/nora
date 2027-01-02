@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from nora.agent.arithmetic import evaluate as evaluate_expression
-from nora.agent.clock import local_now, state_time
+from nora.agent.clock import state_time
 from nora.agent.security import scan_identifiers
 from nora.agent.surface import TOOL_LOAD_UNAVAILABLE_NOTE, load_onto
 from nora.agent.toolkit.results import _record
@@ -11,7 +11,7 @@ from nora.agent.toolkit.spec import _spec
 
 
 def _make_clock_read(deps):
-    clock = deps.clock
+    now_fn = deps.now_fn
     metrics = deps.metrics
 
     async def clock_read() -> str:
@@ -24,7 +24,8 @@ def _make_clock_read(deps):
         timezone and the zone's city.
         """
         # Share the turn's clock and formatter so mid-turn readings use the same source.
-        moment = clock().astimezone() if clock is not None else local_now()
+        # The zone is still the process's: `deps` is not handed hers yet.
+        moment = now_fn().astimezone()
         # The clock reading stays in the line: it is a fact about Nora's own host,
         # not about the group, and it tells an operator the container's timezone is
         # what they think it is.

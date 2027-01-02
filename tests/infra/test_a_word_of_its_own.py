@@ -136,7 +136,7 @@ async def test_a_settled_plan_says_what_was_sent_and_how_the_talk_went_on(scenar
     await said(scenario, "more", "I would have told", after(7))
     await said(scenario, "later", "Who has the umbrella", after(40))
     assert (await told(scenario, "plan"))["plan"].endswith(
-        f"Sent at 2026-11-01T12:00+00:00 plan-word “{WORD}” Next in that talk, {PERSON} "
+        f"Sent at 2026-11-01T20:00+08:00 plan-word “{WORD}” Next in that talk, {PERSON} "
         f"reply “{REPLY}” Next in that talk, {PERSON} more “I would have told”")
 
 
@@ -158,7 +158,7 @@ async def test_a_quote_is_told_however_late_it_came(scenario):
         await said(scenario, f"other-{number}", "Something else", after(60 + number))
     await said(scenario, "quote", REPLY, after(600), quoted_ts=int(AT.timestamp() * 1000))
     line = (await told(scenario, "plan"))["plan"]
-    assert line.endswith(f"“{WORD}” Quoting it at 2026-11-01T22:00+00:00, {PERSON} quote “{REPLY}”")
+    assert line.endswith(f"“{WORD}” Quoting it at 2026-11-02T06:00+08:00, {PERSON} quote “{REPLY}”")
     await reacted(scenario, "plan-word", "❤️")
     assert f"“{WORD}” Emoji on it ❤️" in (await told(scenario, "plan"))["plan"]
 
@@ -180,7 +180,7 @@ async def test_that_nobody_answered_is_told_only_when_the_talk_is_over(scenario)
     assert (await told(scenario, "plan", now=after(11)))["plan"].endswith(f"{NOBODY}.")
     await said(scenario, "later", "Who has the umbrella", after(40))
     assert (await told(scenario, "plan"))["plan"].endswith(
-        f"{NOBODY}. Next in that room at 2026-11-01T12:40+00:00, {PERSON} later "
+        f"{NOBODY}. Next in that room at 2026-11-01T20:40+08:00, {PERSON} later "
         "“Who has the umbrella”")
 
 
@@ -221,7 +221,7 @@ async def test_a_deleted_answer_is_told_as_unread_and_never_as_silence(scenario,
     await said(scenario, "late", "Who has the umbrella", after(15))
     await deleted(scenario, "answer", after(20))
     line = (await told(scenario, "plan"))["plan"]
-    how = "Quoting it at 2026-11-01T12:08+00:00" if quoted else "Next in that talk"
+    how = "Quoting it at 2026-11-01T20:08+08:00" if quoted else "Next in that talk"
     assert line.endswith(f"“{WORD}” {how}: {UNREAD}.")
 
 

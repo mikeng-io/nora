@@ -22,6 +22,7 @@ from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
 from nora.config.custody import CustodyConfig
 from nora.domain.graph_stimuli import EmissionPolicy
+from nora.domain.values import ensure_utc
 from nora.policy import Conversation, Policy
 
 from .circle import CircleOverlay
@@ -218,7 +219,7 @@ class SemanticClock:
     """Run at wall rate outside windows. Each explicit jump starts a new replay step."""
 
     def __init__(self, start: datetime, *, stepped: bool = False) -> None:
-        self._start = start
+        self._start = ensure_utc(start)  # the time that passes is counted from it
         self._started = None if stepped else monotonic()
         self._until: datetime | None = None
         self._end: datetime | None = None
@@ -279,7 +280,7 @@ class SemanticClock:
     ) -> tuple[datetime, timedelta]:
         instant = monotonic()
         now = self._at(instant)
-        at = now + target if isinstance(target, timedelta) else target
+        at = now + target if isinstance(target, timedelta) else ensure_utc(target)
         if at < now:
             if allow_elapsed:
                 return now, timedelta()

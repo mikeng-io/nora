@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Coroutine, Mapping
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent import factory
@@ -147,7 +148,7 @@ def build_offline_pipeline(
         debounce=debounce, canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         ai_peer=cfg.agent.name,
         context_window=cfg.store.context_window, timeout_seconds=tier.timeout_seconds,
-        limits=limits, defer_tools=cfg.llm.defer_tools,
+        limits=limits, defer_tools=cfg.llm.defer_tools, zone=ZoneInfo(cfg.cognition.timezone),
         metrics=metrics, spawn=background.spawn, llm_state=None,
         # Defaults to None: an offline harness has no signal-cli to ask, and
         # `nora.agent.room.Room` reports an absent source as UNAVAILABLE rather

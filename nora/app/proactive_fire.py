@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from typing import Any, Literal, Protocol, cast
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent.before_sending import Answer, BeforeSending
@@ -234,7 +235,7 @@ class ProactiveFire:
     def __init__(
         self, room: FireRoom, agent: FireAgent, assembler: FireAssembler, claims: ClaimStore,
         acts: ActEnvelope, recheck: DeliveryRecheck,
-        clock: Callable[[], datetime], sending: BeforeSending,
+        clock: Callable[[], datetime], sending: BeforeSending, *, zone: ZoneInfo,
     ) -> None:
         self._room = room
         self._agent = agent
@@ -242,7 +243,7 @@ class ProactiveFire:
         self._claims = claims
         self._acts = acts
         self._recheck = recheck
-        self._clock = clock
+        self._clock, self._zone = clock, zone
         self._sending = sending
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
@@ -504,7 +505,7 @@ class ProactiveFire:
         ending: _Ending,
     ) -> None:
         agent = self._agent
-        now = self._clock().astimezone()
+        now = self._clock().astimezone(self._zone)
         platform = ctx.message.platform
         ctx, destination_room, scope, admission = await self._prepare_room_scope(
             claim, ctx, authority, identity,

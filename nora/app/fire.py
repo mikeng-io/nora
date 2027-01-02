@@ -17,6 +17,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.access import IdentityAccess
 from nora.agent.before_sending import BeforeSending
@@ -143,7 +144,7 @@ def _missing_required_sources(shared: SharedView) -> set[str]:
     return missing
 
 
-def proactive_occasion(rows: Sequence[Reminder]) -> Event:
+def proactive_occasion(rows: Sequence[Reminder], zone: ZoneInfo) -> Event:
     """Reconsider a due proactive intention in the current room before acting."""
     row = rows[0]
     # Only exact tell/ask intents count; any ask in the batch makes the batch an ask.
@@ -154,7 +155,7 @@ def proactive_occasion(rows: Sequence[Reminder]) -> Event:
         platform=row.platform, conversation_id=row.conversation_id,
         conversation_type=row.conversation_type, person_id=None,
         body=RequestBody(tuple(r.text for r in rows)).render(),
-        header=lambda tagger, now: ProactiveHeader(tuple(rows)).render(),
+        header=lambda tagger, now: ProactiveHeader(tuple(rows), zone).render(),
         kind="proactive",
         intent="ask" if "ask" in intents else "tell" if intents else None,
     )
@@ -234,7 +235,7 @@ class FirePath:
         registry: ToolRegistry, canary: str, display_name: str, ai_peer: str,
         sending: BeforeSending,
         context_window: int, limits: dict[str, Any], timeout_seconds: float,
-        clock: Callable[[], datetime], defer_tools: bool = False,
+        clock: Callable[[], datetime], zone: ZoneInfo, defer_tools: bool = False,
         media_join: MediaJoin | None = None, quote_window: QuoteWindow | None = None,
         rosters: Mapping[str, RosterSource] | None = None, self_ids: Set[str] = frozenset(),
         preview_source: LinkPreviewSource | None = None, llm_state: Any = None,
@@ -274,10 +275,9 @@ class FirePath:
         )
         self._registry, self._canary = registry, canary
         self._display_name, self._ai_peer = display_name, ai_peer
-        self._context_window, self._limits = context_window, limits
-        self._defer_tools = defer_tools
+        self._context_window, self._limits, self._defer_tools = context_window, limits, defer_tools
         # `[heartbeat] timeout_seconds`, NOT `[llm] timeout_seconds`.
-        self._timeout_seconds, self._clock = timeout_seconds, clock
+        self._timeout_seconds, self._clock, self._zone = timeout_seconds, clock, zone
         # An unwired roster means membership is unavailable, never that the room is empty.
         self._rosters: Mapping[str, RosterSource] = rosters or {}
         self._profile_self_ids = self_ids
@@ -403,7 +403,7 @@ class FirePath:
                 f"no event factory registered for kind={rows[0].kind!r} "
                 f"(reminder {rows[0].id}) — wired: {sorted(self._event_registry)}"
             )
-        return await self.speak(factory(rows))
+        return await self.speak(factory(rows, self._zone))
 
     async def speak(
         self, occasion: Event, *, adapter: PlatformAdapter | None = None,
@@ -534,7 +534,7 @@ class FirePath:
             handle.links.attach(url)
         for attachment in occasion.attachments:
             handle.links.carry_media(attachment, occasion.media_blobs)
-        now = self._clock().astimezone()
+        now = self._clock().astimezone(self._zone)
         speaker = ctx.tagger.name if ctx.tagger is not None else occasion.speaker
         header = occasion.header(ctx.tagger, now)
         floor = engagement_floor(

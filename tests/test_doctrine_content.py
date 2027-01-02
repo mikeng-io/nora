@@ -8,6 +8,7 @@ import pytest
 from nora.agent.registry import ToolRegistry
 from nora.doctrine.loader import DoctrineStore, parse_section
 from nora.obs.metrics import Metrics
+from tests.builders import HONG_KONG
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
@@ -187,7 +188,8 @@ def test_room_prompt_follows_the_conversation_without_personal_defaults(audience
 
     doctrine = _shipped(language_hint="fr-CA").get(applies_to=audience)
     header = {"tag": TAG_HEADER,
-              "heartbeat": ComputeHeader(None).render(), "proactive": ProactiveHeader(()).render()}
+              "heartbeat": ComputeHeader(None).render(),
+              "proactive": ProactiveHeader((), HONG_KONG).render()}
     messages = engagement_prefill(header[audience])
     default = _shipped().get(applies_to=audience)
     text = " ".join([default.text, doctrine.text, _full_prefill_body(),

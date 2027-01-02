@@ -422,6 +422,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     subject = SimpleNamespace(
         database_url="postgresql:///snap",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="nora"),
+                            cognition=SimpleNamespace(timezone="Asia/Hong_Kong"),
                             store=SimpleNamespace(context_window=50)),
         deps=SimpleNamespace(
             assembler=SimpleNamespace(assemble=AsyncMock(return_value=ctx)),
@@ -433,6 +434,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                             row_id=42)
     kwargs = prompt.await_args.kwargs
     assert kwargs["row_id"] == 42
+    assert kwargs["now"].tzinfo.key == "Asia/Hong_Kong"
     assert isinstance(kwargs["room"]._roster_source, RecordedRosterAt)
 
 

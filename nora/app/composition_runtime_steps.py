@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, TypeVar
+from zoneinfo import ZoneInfo
 
 import nora.computer as computer_area
 import nora.conversation as conversation_area
@@ -422,6 +423,7 @@ async def compose_fire_and_proactive(
             capabilities.revisions, core.tool_call_log_store, core.reasoning_strip_store,
         ),
         capabilities.graph_assembler, capabilities.sending,
+        zone=ZoneInfo(cfg.cognition.timezone),
     )
     job_results = compute_poller(
         allowlist=core.allowlist, background=platforms.background, blobs=platforms.blobs,

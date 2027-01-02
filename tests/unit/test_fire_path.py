@@ -42,6 +42,7 @@ from nora.testing import (
 )
 from nora.testing.records import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
+from tests.builders import HONG_KONG
 from tests.fakes import ANYBODY, SkippedTime
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
@@ -104,7 +105,7 @@ def fire_path(
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
     )
 
 
@@ -153,7 +154,7 @@ async def test_several_rows_for_one_requester_are_one_turn(
     first = _proactive_row(text="洗衫")
     second = _proactive_row(text="打電話俾阿媽")
 
-    ctx = await fire_path.build_context(proactive_occasion([first, second]))
+    ctx = await fire_path.build_context(proactive_occasion([first, second], HONG_KONG))
 
     assert "洗衫" in ctx.message.body
     assert "打電話俾阿媽" in ctx.message.body
@@ -195,7 +196,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
         runner=None, adapters={}, registry=None,                 # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=10, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
         quote_window=QuoteWindow(record_store=record_store, metrics=metrics),
     )
 
@@ -352,7 +353,7 @@ def _fire_path(
         rosters=rosters,
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40,
-        limits=LIMITS, timeout_seconds=timeout_seconds, clock=clock,
+        limits=LIMITS, timeout_seconds=timeout_seconds, clock=clock, zone=HONG_KONG,
         defer_tools=defer_tools, graph=graph,
         proactive_runner=proactive_runner,
         **extra,
@@ -915,7 +916,7 @@ def test_the_proactive_occasion_is_owed_to_nobody_and_names_the_note() -> None:
     """The intention belongs to the agent and has no human requester."""
     row = _proactive_row()
 
-    ev = fire_module.proactive_occasion([row])
+    ev = fire_module.proactive_occasion([row], HONG_KONG)
 
     assert ev.kind == "proactive"
     assert ev.person_id is None
@@ -930,7 +931,7 @@ def test_the_proactive_occasion_is_owed_to_nobody_and_names_the_note() -> None:
 
 def test_the_proactive_header_keeps_the_whole_apparatus_out_of_the_message() -> None:
     """Keep the earlier note and reminder as provenance for opening the turn."""
-    header = fire_module.proactive_occasion([_proactive_row()]).header(None, T0)
+    header = fire_module.proactive_occasion([_proactive_row()], HONG_KONG).header(None, T0)
 
     assert "never as «I set myself a reminder»" in header
     assert "«my note says»" in header
@@ -941,9 +942,8 @@ def test_the_proactive_header_keeps_the_whole_apparatus_out_of_the_message() -> 
 
 
 def test_a_proactive_occasion_without_a_note_renders_no_note_clause() -> None:
-    header = fire_module.proactive_occasion(
-        [_proactive_row(payload={"intent": "hi"})]
-    ).header(None, T0)
+    row = _proactive_row(payload={"intent": "hi"})
+    header = fire_module.proactive_occasion([row], HONG_KONG).header(None, T0)
     assert "about the note" not in header
 
 
@@ -962,7 +962,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
         doctrine_store=doctrine_store, metrics=metrics, runner=runner,
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
-        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
+        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0, zone=HONG_KONG,
         proactive_runner=proactive_runner,
         event_registry={"proactive": fire_module.proactive_occasion},
     )
@@ -989,7 +989,7 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
-        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
+        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0, zone=HONG_KONG,
         proactive_runner=FakeAgentRunner(_send_turns("星期六食飯，大家幾點到？")),
         event_registry={"proactive": fire_module.proactive_occasion},
     )
@@ -1009,7 +1009,7 @@ def _intent_path(persons, doctrine_store, metrics):
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
         adapters={"signal": _FireAdapter()}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
-        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0,
+        context_window=40, limits=LIMITS, timeout_seconds=5.0, clock=lambda: T0, zone=HONG_KONG,
         proactive_runner=FakeAgentRunner(_send_turns("大家幾點到？")),
         event_registry={"proactive": fire_module.proactive_occasion},
     )
@@ -1049,7 +1049,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
-        timeout_seconds=5.0, clock=lambda: T0,
+        timeout_seconds=5.0, clock=lambda: T0, zone=HONG_KONG,
         proactive_runner=FakeAgentRunner([
             ScriptedTurn(final_text="she already said it herself"),
         ]),
@@ -1081,7 +1081,7 @@ async def test_a_proactive_send_is_readable_as_a_determination(
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits=LIMITS,
-        timeout_seconds=5.0, clock=lambda: T0,
+        timeout_seconds=5.0, clock=lambda: T0, zone=HONG_KONG,
         proactive_runner=FakeAgentRunner(_send_turns("星期六幾點到？")),
         event_registry={"proactive": fire_module.proactive_occasion},
     )
@@ -1276,7 +1276,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
         presence=_Reader(),                                     # type: ignore[arg-type]
     )
     occasion = _job_occasion()
@@ -1395,7 +1395,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
         shared=shared,                                        # type: ignore[arg-type]
         standing_store_timeout_seconds=0.5,
         event_registry={"proactive": fire_module.proactive_occasion},
@@ -1435,7 +1435,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
         shared=shared,                                        # type: ignore[arg-type]
         standing_store_timeout_seconds=0.5,
         event_registry={"proactive": fire_module.proactive_occasion},
@@ -1466,7 +1466,7 @@ async def test_a_proactive_act_is_withheld_when_the_whole_read_failed(
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40, limits={},
-        timeout_seconds=120.0, clock=lambda: T0,
+        timeout_seconds=120.0, clock=lambda: T0, zone=HONG_KONG,
         shared=shared,                                        # type: ignore[arg-type]
         standing_store_timeout_seconds=0.5,
         event_registry={"proactive": fire_module.proactive_occasion},
@@ -1527,7 +1527,7 @@ async def test_a_hanging_action_state_read_withholds_a_proactive_act(
         runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append),
         policy=_decision_policy(), shared=hung_read, standing_store_timeout_seconds=0.01,
     )
-    event = fire_module.proactive_occasion([_proactive_row()])
+    event = fire_module.proactive_occasion([_proactive_row()], HONG_KONG)
     assert await asyncio.wait_for(path.speak(event), timeout=4) == "failed_error"
     assert started.is_set()
     assert metrics.get("nora_errors_total", stage="shared_state", platform="signal") == 1

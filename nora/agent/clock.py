@@ -7,11 +7,6 @@ from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-def local_now() -> datetime:
-    """The one clock read both surfaces use: now, in the process's own zone."""
-    return datetime.now().astimezone()
-
-
 def local_zone() -> ZoneInfo | None:
     """Use the process zone source that supplies local time, returning None when no IANA key is
     known."""
