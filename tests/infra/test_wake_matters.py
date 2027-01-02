@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory import WakeClosed
 from nora.testing.scripted_agent import ScriptedTurn
@@ -68,7 +68,7 @@ async def test_a_pass_is_shown_the_open_matters_and_a_new_word_about_one_revises
     [shown] = _prompt_blocks(model).findall("open_matters/matter")
     assert (shown.get("id"), shown.get("sort")) == ("dinner", "plan")
     for day in ("begins", "until"):
-        assert shown.get(day, "").startswith(f"{DINNER.astimezone(HKT):%Y-%m-%d}")
+        assert shown.get(day, "").startswith(f"{DINNER.astimezone(HERS):%Y-%m-%d}")
     assert "聖誕聚會安排未定" in shown.text and "日子同地點未定" in shown.text
     assert "revise it" in model.system and "<open_matters>" in model.system
     assert await _live(scenario) == ["聖誕聚會"]

@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.comes_back import next_time, told
@@ -15,7 +15,7 @@ from tests.unit.test_graph_row_render import CLAIM, RENDER
 from tests.unit.test_revisions import _revised
 
 #: A Saturday afternoon.
-NOW = datetime(2026, 12, 26, 16, tzinfo=HKT)
+NOW = datetime(2026, 12, 26, 16, tzinfo=HERS)
 TUESDAYS = {"every": "weekly", "at": "2026-12-01T19:00+08:00"}
 
 
@@ -50,9 +50,9 @@ def test_what_comes_back_says_how_often_and_when_next(said, words):
 def test_a_fact_that_has_ended_comes_back_no_more():
     held = _said("fact", repeats=TUESDAYS).repeats
     row = replace(CLAIM, part="fact", repeats=held)
-    for ends, over in ((datetime(2026, 11, 30, tzinfo=HKT), True),
-                       (datetime(2026, 12, 28, tzinfo=HKT), True),
-                       (datetime(2027, 1, 31, tzinfo=HKT), False)):
+    for ends, over in ((datetime(2026, 11, 30, tzinfo=HERS), True),
+                       (datetime(2026, 12, 28, tzinfo=HERS), True),
+                       (datetime(2027, 1, 31, tzinfo=HERS), False)):
         said = render_graph_row(replace(row, valid_to=ends), **RENDER | {"now": NOW})
         assert ("Comes back every week, and is over." in said, "next on" in said) == (
             over, not over)
@@ -74,6 +74,6 @@ def test_a_revision_keeps_the_times_until_it_says_otherwise():
     fact = {"attribute": "other", "value": "Training", "repeats": held}
     assert _revised("fact", fact)[0]["repeats"] == held
     moved = _revised("fact", fact, repeats=TUESDAYS | {"at": "2026-12-03T19:00+08:00"})[0]
-    assert next_time(moved["repeats"], NOW) == datetime(2026, 12, 31, 19, tzinfo=HKT)
+    assert next_time(moved["repeats"], NOW) == datetime(2026, 12, 31, 19, tzinfo=HERS)
     assert "repeats" not in _revised("fact", fact, repeats={})[0]
     assert _said("situation", repeats=TUESDAYS).repeats is None, "only a fact comes back"

@@ -32,7 +32,8 @@ from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import EditTarget, NormalizedMessage, Touch
 from nora.domain.ports import AdapterHealth
-from nora.domain.prompt import HKT, evidence_time
+from nora.domain.prompt import evidence_time
+from nora.domain.zone import HERS
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -161,7 +162,7 @@ def runner(
         ),
         instructions=instructions, budget=AdaptorBudget(turns, 5000, 1000, 30.0),
         model="scripted", revisions=revisions.current,
-        clock=lambda: NOW.astimezone(HKT),  # production injects the reader's zone
+        clock=lambda: NOW.astimezone(HERS),  # production injects the reader's zone
         lookups=(WakeLookups(lookup_source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
                              may_read=floor.may_read, replaying=replaying)
                  if lookup_source is not None else None),
@@ -304,7 +305,7 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
         "supporting_record_changed" if kind == "other_stimulus_on_same_message" else "new_record"
     )
     assert [(kind, time) for kind, time, _ in items] == [
-        (label, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HKT))),
+        (label, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HERS))),
     ]
     handle = re.search(r"\[([^\]]+)\]", items[-1][2])
     assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
@@ -705,7 +706,7 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
     assert lines["here"] is not None and lines["quiet"] is not None
     assert f"About room {room_handle('signal:' + ROOM)}" in lines["here"]
     assert f"About room {room_handle('signal:' + OTHER_ROOM)}" in lines["quiet"]
-    here_at = evidence_time(AT - timedelta(days=1), NOW.astimezone(HKT))
+    here_at = evidence_time(AT - timedelta(days=1), NOW.astimezone(HERS))
     assert here_at in lines["here"] and "newer records" in lines["here"]
     assert "Fixture position sealed" not in model.prompt()
     assert "Fixture position told" not in standing

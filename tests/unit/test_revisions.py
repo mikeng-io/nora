@@ -7,7 +7,7 @@ from itertools import product
 
 import pytest
 
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.memory.domain.admission_proposals import PassContext, Revise, RowFacts
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.revisions import KEPT, NAMES, left_unsaid, with_what_it_keeps
@@ -75,9 +75,9 @@ def test_a_kept_end_never_comes_before_a_new_beginning_and_an_end_alone_stays():
 
 
 def test_over_every_two_spans_what_is_named_stands_and_an_end_goes_only_with_its_day():
-    begins = [None, *(datetime(2026, 10, day, hour, tzinfo=HKT)
+    begins = [None, *(datetime(2026, 10, day, hour, tzinfo=HERS)
                       for day, hour in ((5, 0), (5, 18), (5, 21), (9, 0), (2, 0)))]
-    ends = [None, *(datetime(2026, 10, day, hour, tzinfo=HKT)
+    ends = [None, *(datetime(2026, 10, day, hour, tzinfo=HERS)
                     for day, hour in ((3, 12), (5, 20), (5, 23), (9, 23), (2, 1)))]
     unnamed = object()
     for began, ended, begin, end in product(begins, ends, [unnamed, *begins], [unnamed, *ends]):

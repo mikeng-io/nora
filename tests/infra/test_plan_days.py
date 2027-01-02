@@ -12,7 +12,7 @@ from nora.app import end_situations_cli
 from nora.app.date_plans_cli import apply
 from nora.domain.api import ReadOutcome
 from nora.domain.lineage import ROW, Lineage, message
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.memory import wire
 from nora.memory.adapters.graph_clock import _unpublished_expiry
@@ -25,17 +25,17 @@ from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import OTHER_ROOM
 
 # One moment for all that is asked here, so that a run over midnight has one day.
-NOW = datetime.now(HKT)
+NOW = datetime.now(HERS)
 TODAY = NOW.date()
 DAY, NEXT = TODAY + timedelta(days=3), TODAY + timedelta(days=4)
 
 
 def _start(day) -> datetime:
-    return datetime.combine(day, datetime.min.time(), HKT)
+    return datetime.combine(day, datetime.min.time(), HERS)
 
 
 def _end(day) -> datetime:
-    return datetime.combine(day, datetime.max.time(), HKT)
+    return datetime.combine(day, datetime.max.time(), HERS)
 
 
 async def _plan(world, key: str, title: str, **fields) -> str:
@@ -227,9 +227,9 @@ async def test_a_noted_hour_is_not_the_hour_of_a_step_of_that_day(world, scenari
     step = await world.intention(ROOM, content="Bring the cake", rests_on=[party])
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == step).values(
-            event={"date": noted.astimezone(HKT).date().isoformat(), "zone": "Asia/Hong_Kong"}))
+            event={"date": noted.astimezone(HERS).date().isoformat(), "zone": "Asia/Hong_Kong"}))
     [listed] = await _threads(world)
-    assert (listed.event.date, listed.event.since) == (noted.astimezone(HKT).date(), None)
+    assert (listed.event.date, listed.event.since) == (noted.astimezone(HERS).date(), None)
 
 
 async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(world):

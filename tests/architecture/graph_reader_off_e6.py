@@ -127,7 +127,7 @@ def _analytics_cli_only(load: Callable[[str], str | None]) -> bool:
     return all(node_fingerprint(_ANALYTICS, name, load) == digest for name, digest in (
         ("_tick", "d2d0a798715606b298a7"),
         ("_run_built", "cd4c398f7419b7b92746"),
-        ("_run", "103ed855b4bfd74e6d78"),
+        ("_run", "61fd24c0e63964a62d30"),
         ("main", "3f38bb1b4f5be36a76b9"),
     ))
 

@@ -12,7 +12,7 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import NormalizedMessage
-from nora.domain.prompt import HKT
+from nora.domain.zone import HERS
 from nora.infra.sql.cognitive_graph_store import GraphWriteError, SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
@@ -148,7 +148,7 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     assert verdict.graph_id not in evidence and 'kind="intention_outcome"' in evidence
     assert "Intention [claimed-deadline]" in evidence
     assert "Intention unknown" in evidence
-    assert deadline.astimezone(HKT).isoformat(timespec="minutes") in evidence
+    assert deadline.astimezone(HERS).isoformat(timespec="minutes") in evidence
     assert f"Owed to {PERSON}" in evidence
     assert "unclaimed-deadline" not in evidence
     assert "Please use the original title next time." in evidence
