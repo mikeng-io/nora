@@ -147,6 +147,11 @@ def test_every_published_open_and_revise_is_admitted(surface: str) -> None:
     assert not refused, refused[:3]
 
 
+def test_a_commit_takes_operations_and_nothing_beside_them() -> None:
+    for surface in ("engagement", "engagement, events on"):
+        assert set(_surfaces()[surface][0]["properties"]) == {"operations"}, surface
+
+
 def test_a_published_repeat_unit_is_every_unit_but_none() -> None:
     assert set(get_args(RepeatUnit)) == {unit.value for unit in Recurrence} - {"none"}
 

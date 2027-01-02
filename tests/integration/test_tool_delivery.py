@@ -220,8 +220,7 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
         ("message_send", {"conversation_id": "gEVIL", "conversation_type": "group",
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
                                        "heads_up": False, "room": None, "media": None,
-                                       "reaction": None, "caption": None,
-                                       "handoff_note": None}),
+                                       "reaction": None, "caption": None}),
         ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
          {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):

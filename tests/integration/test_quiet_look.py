@@ -229,8 +229,11 @@ async def test_what_the_graph_is_searched_for_is_all_that_was_said_since_the_qui
     assert asked == ["I cannot find my fixture\nwho did I lend it to"]
 
 
-async def test_silence_is_recorded_and_wakes_nothing(world):
-    model = Looks()
+@pytest.mark.parametrize(("prose", "reason"), [
+    ("I leave them to it.", "“I leave them to it.”"), ("", None),
+], ids=["loose words", "no word"])
+async def test_silence_is_recorded_and_wakes_nothing(world, prose, reason):
+    model = Looks(prose=prose)
     room = _live(world, model)
     await room.say("a lazy evening")
     before = await room.items(GRAPH_STIMULUS)
@@ -240,9 +243,8 @@ async def test_silence_is_recorded_and_wakes_nothing(world):
     assert (look["state"], look["result"]["disposition"]) == ("done", "silent")
     assert room.nora.sink.sent == [], "her closing prose is no message"
     kept = await room.items(NORA_PASS_OUTPUT)
-    assert "silence" in {row["output_kind"] for row in kept}
     assert {row["occasion"] for row in kept} == {"proactive"}
-    assert {row["silence_reason"] for row in kept} >= {"“I leave them to it.”"}
+    assert [row["silence_reason"] for row in kept if row["output_kind"] == "silence"] == [reason]
     assert await room.items(GRAPH_STIMULUS) == before
 
 
@@ -774,21 +776,3 @@ async def test_two_quiet_rooms_take_one_worker_and_a_call_is_answered_meanwhile(
     first, second = await room.rows()
     assert first["result"]["disposition"] == "silent"
     assert second["result"]["disposition"] == "no_quiet_spell", "she was called there meanwhile"
-
-
-async def test_a_private_note_alone_ends_a_look_and_no_other_turn(world):
-    note = {"handoff_note": "They are fine without me."}
-    room = _live(world, Looks(note))
-    await room.say("a lazy evening")
-    before = await room.items(GRAPH_STIMULUS)
-    (look,) = await room.goes_quiet()
-    kept = {row["output_kind"]: row for row in await room.items(NORA_PASS_OUTPUT)}
-    assert look["result"]["disposition"] == "silent" and room.nora.sink.sent == []
-    assert kept["handoff_note"]["content"]["text"] == note["handoff_note"]
-    assert kept["silence"]["silence_reason"] is None
-    assert await room.items(GRAPH_STIMULUS) == before
-
-    await room.say("nora are you there?", after=QUIET + 1)
-    notes = [row for row in await room.items(NORA_PASS_OUTPUT)
-             if row["output_kind"] == "handoff_note"]
-    assert room.nora.sink.sent == [] and len(notes) == 1, "who called is owed an answer"

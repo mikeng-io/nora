@@ -25,7 +25,7 @@ from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
-from nora.memory import ACTED_INSTEAD, STOPPED, active_act_authority
+from nora.memory import ACTED_INSTEAD, STOPPED
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -297,7 +297,6 @@ def _make_message_send(deps):
         caption: str | None = None,
         more: bool | None = False,
         heads_up: bool | None = False,
-        handoff_note: str | None = None,
     ) -> dict:
         """Send a message when you have an answer or someone asks you to tell another room.
         Leave room out to answer here and end your turn.
@@ -322,44 +321,20 @@ def _make_message_send(deps):
             caption: Optional text for the media attachment.
             more: True if another action follows this complete answer.
             heads_up: True only for text sent here that is not the answer.
-            handoff_note: Private note to your next pass here: what you decided or left
-                open and did not say. Never sent. Only on the send that ends your turn.
         """
-        return await act(text, room, reply_to, media, reaction, caption, more, heads_up,
-                         handoff_note)
+        return await act(text, room, reply_to, media, reaction, caption, more, heads_up)
 
     async def act(
         text=None, room=None, reply_to=None, media=None, reaction=None, caption=None,
-        more=False, heads_up=False, handoff_note=None, record=None,
+        more=False, heads_up=False, record=None,
     ) -> dict:
-        note_text: str | None = None
-        if handoff_note is not None:
-            cleaned = handoff_note.strip()
-            if len(cleaned) > 500:
-                result = {"status": "refused", "note": "Keep handoff_note at most 500 characters."}
-                _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
-                return result
-            if cleaned:
-                if room is not None or heads_up or more:
-                    result = {
-                        "status": "refused",
-                        "note": "Use handoff_note only on a turn-ending local message_send.",
-                    }
-                    _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
-                    return result
-                note_text = cleaned
-        alone = note_text and text is media is reaction is caption is None and _is_look()
-        result = {"status": "ok", "note": "Nothing was sent."} if alone else await dispatch(
+        result = await dispatch(
             text, room, reply_to, media, reaction, caption, heads_up, record)
         if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
             result = {"status": HELD, "note": note}
         if (result.get("status") in ("refused", "unavailable")
                 and getattr(deps.deliverer, "last_outcome", "") == ACTED_INSTEAD):
             result = {"status": "refused", "note": NOBODY_WAITS}
-        if result.get("status") == "ok" and note_text is not None:
-            from nora.memory import record_pass_handoff_note
-
-            await record_pass_handoff_note(note_text)
         _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
         return result
 
@@ -398,13 +373,6 @@ def _make_message_send(deps):
 
     carded = with_cards(deps, message_send, act)
     return message_send if carded is None else carded
-
-
-def _is_look() -> bool:
-    """Whether a room that went quiet opened the pass: nobody is owed an answer."""
-    authority = active_act_authority()
-    context = authority.pass_context if authority is not None else None
-    return context is not None and context.look
 
 
 _HELD_NOTES = {

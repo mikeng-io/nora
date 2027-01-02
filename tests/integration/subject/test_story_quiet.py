@@ -15,11 +15,11 @@ from nora.app.bridge_queue import WorkRunner
 from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK
 from nora.infra.sql.bridge_store import WORK_UNFINISHED
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
 from nora.subject.story_quiet import QuietRooms
-from tests.integration.subject.eval_runner_support import GeneratedModel, evidence_run
+from tests.integration.subject.eval_runner_support import evidence_run
 from tests.integration.subject.test_story_play import _cases, _runner, _shown
 from tests.integration.subject.test_story_play import _credentials as _credentials
 from tests.integration.subject.test_story_play import empty as empty
@@ -212,44 +212,3 @@ async def test_what_a_look_wrote_and_did_not_send_is_told_to_the_next_as_why_it_
     [later] = [text for text in shown if "Nobody has called you" in text and "here now" in text]
     assert "Silent because “Nothing to write.” At 2026-11-20T10:02" in later
     assert "Decision expression. Nothing to write. At 2026-11-20T10:02" not in later
-
-
-async def test_a_look_that_leaves_a_private_note_alone_has_ended(
-    empty, clean_pg_url, tmp_path, example_config_path,
-):
-    """Through the real loop: the call ends the turn, and no words of code's own are its reason."""
-    note = "They are fine without me."
-    asked = []
-
-    async def model(request):
-        body = await request.json()
-        if "Nobody has called you" in _shown(body):
-            asked.append(body)
-            leaves = GeneratedModel(first_tool=("message_send", {"handoff_note": note}))
-            return await leaves(request)
-        return await _offline_reflection_stub(request)
-
-    story, (lived, _) = _cases(tmp_path, events=_talk)
-    runner = _runner(tmp_path, story, clean_pg_url, empty, model, example_config_path,
-                     **{"engagement.queue.look_when_quiet": True})
-    with evidence_run(tmp_path):
-        trial = await runner.run(lived)
-    assert trial.verdict == PASS, trial.error
-    engine = create_sql_engine(str(sa.make_url(clean_pg_url).set(
-        database=checkpoint_database(lived.stimuli[-1].checkpoint),
-    ).render_as_string(hide_password=False)))
-    out = NORA_PASS_OUTPUT.c
-    try:
-        async with engine.connect() as conn:
-            kept = {(row.output_kind, (row.content or {}).get("text"), row.silence_reason)
-                    for row in await conn.execute(sa.select(
-                        out.output_kind, out.content, out.silence_reason).where(
-                            out.occasion == "proactive",
-                            out.output_kind.in_(("handoff_note", "expression", "silence"))))}
-            ended = set(await conn.scalars(sa.select(GRAPH_DEED.c.outcome).where(
-                GRAPH_DEED.c.occasion == "proactive")))
-    finally:
-        await engine.dispose()
-    assert len(asked) == 2, "one call to the model for each look"
-    assert kept == {("handoff_note", note, None), ("silence", None, None)}
-    assert ended == {"silent"}, "a note that nobody got is no answer"

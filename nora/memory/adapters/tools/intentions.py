@@ -25,7 +25,6 @@ from nora.memory.app.act_scope import (
     pass_started_by,
     pass_wake_writes,
     record_commit_status,
-    record_pass_handoff_note,
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
@@ -226,10 +225,7 @@ def _make_graph_commit(deps):
     commits = operation_list(_EventOperationInput if events else _OperationInput)
     parse = partial(_parse_commit, events=events)
 
-    async def graph_commit(
-        operations: commits,
-        handoff_note: str | None = None,
-    ) -> dict:
+    async def graph_commit(operations: commits) -> dict:
         """Commit intentions. Call this when somebody asks for a reminder, once or
         repeating (「逢星期一提我」), or to open, revise or end one.
 
@@ -263,42 +259,7 @@ def _make_graph_commit(deps):
                 With rooms, a condition's room is that room.
                 Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
-            handoff_note: Private note to your next pass, never sent: what you decided
-                or left open. Only when a proactive pass moves, closes or drops the
-                intention it is delivering.
         """
-        note_text: str | None = None
-        if handoff_note is not None:
-            cleaned = handoff_note.strip()
-            if len(cleaned) > 500:
-                _record(metrics, "graph_commit", "refused")
-                record_commit_status("refused")
-                return {
-                    "status": "refused", "operations": [],
-                    "note": "Keep handoff_note at most 500 characters.",
-                }
-            if cleaned:
-                authority = active_act_authority()
-                context = authority.pass_context if authority is not None else None
-                moves_own = any(
-                    isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
-                    for op in operations
-                )
-                if (
-                    authority is None or context is None
-                    or context.occasion != "proactive" or authority.intention is None
-                    or not moves_own
-                ):
-                    _record(metrics, "graph_commit", "refused")
-                    record_commit_status("refused")
-                    return {
-                        "status": "refused", "operations": [],
-                        "note": (
-                            "Use handoff_note on graph_commit only on a proactive pass moving, "
-                            "closing or dropping its intention."
-                        ),
-                    }
-                note_text = cleaned
         result = await submit_operations(
             operations, admission, metrics, "graph_commit", parse,
             now=getattr(deps, "now_fn", None), weekday=True,
@@ -306,12 +267,6 @@ def _make_graph_commit(deps):
         for op, entry in zip(operations, result["operations"], strict=True):
             if entry.get("reason") == "names_another_chat" and await may_draft(deps, op):
                 entry["note"] = DRAFT_NOW
-        if note_text is not None and any(
-            isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
-            and entry.get("status") == "admitted"
-            for op, entry in zip(operations, result.get("operations", ()), strict=False)
-        ):
-            await record_pass_handoff_note(note_text)
         record_commit_status(result["status"])
         return result
 
