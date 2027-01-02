@@ -11,6 +11,7 @@ from tests.architecture.source_scan import trees
 
 ZONE = "Asia/Hong_Kong"
 _NAMES = frozenset({"zone", "timezone", "tz", "tz_name"})
+_ENDINGS = ("_zone", "_tz", "_tz_name")
 #: The constants that hold a zone for what does not take one yet.
 _CONSTANTS = frozenset({"HER_ZONE", "HKT", "_HKT", "LOCAL_TZ"})
 
@@ -18,6 +19,7 @@ _CONSTANTS = frozenset({"HER_ZONE", "HKT", "_HKT", "LOCAL_TZ"})
 _STANDING = {
     "nora/agent/clock.py": {"process zone": 1},
     "nora/agent/runtime_tools.py": {"process zone": 1},
+    "nora/agent/tool_deps.py": {"default": 1},
     "nora/agent/toolkit/files.py": {"named zone": 1},
     "nora/agent/toolkit/interval.py": {"fixed offset": 1},
     "nora/agent/whereis.py": {"named zone": 1},
@@ -74,13 +76,16 @@ def _defaults(node: ast.AST) -> Iterator[str]:
 def _found(tree: ast.AST) -> dict[str, int]:
     found: Counter[str] = Counter()
     for node in ast.walk(tree):
-        found["named zone"] += isinstance(node, ast.Constant) and node.value == ZONE
+        found["named zone"] += (isinstance(node, ast.Constant) and node.value == ZONE) or (
+            _called(node) == "ZoneInfo" and any(
+                isinstance(one, ast.Constant) and one.value != ZONE for one in node.args))
         if isinstance(node, ast.Call):
             given = [*node.args, *(one.value for one in node.keywords)]
             found["process zone"] += _called(node) == "astimezone" and not given
             found["fixed offset"] += _called(node) == "timezone" and any(
                 _called(one) == "timedelta" for one in given)
-        found["default"] += sum(name in _NAMES for name in _defaults(node))
+        found["default"] += sum(
+            name in _NAMES or name.endswith(_ENDINGS) for name in _defaults(node))
     return {kind: count for kind, count in found.items() if count}
 
 
@@ -92,8 +97,9 @@ def test_every_shape_is_found_and_what_is_handed_in_is_not() -> None:
         "def d(at, zone=A, *, tz_name=None): ...\n"
         "async def e(*, timezone=A): ...\n"
         "f = lambda tz=A: tz\n"
-        "class G:\n    zone: tzinfo = UTC\n    tz: tzinfo = field(default=UTC)\n",
-    )) == {"named zone": 1, "fixed offset": 1, "process zone": 1, "default": 6}
+        "class G:\n    zone: tzinfo = UTC\n    tz: tzinfo = field(default=UTC)\n"
+        'def h(*, her_zone=A, zone: ZoneInfo): return zone or ZoneInfo("Europe/London")\n',
+    )) == {"named zone": 2, "fixed offset": 1, "process zone": 1, "default": 7}
     assert _found(ast.parse(
         "def d(at=None, *, zone: ZoneInfo): return at.astimezone(zone)\n"
         'c = datetime.now(timezone.utc)\nD = sa.DateTime(timezone=True)\n'
@@ -109,9 +115,15 @@ def test_no_part_has_a_zone_of_its_own_but_those_still_to_be_changed() -> None:
         "take it out of _STANDING")
 
 
+def _constants(tree: ast.AST) -> set[str]:
+    """The constants that hold a zone which a module imports or reads off another."""
+    return {name for node in ast.walk(tree) for name in (
+        [alias.name for alias in node.names] if isinstance(node, ast.ImportFrom)
+        else [node.attr] if isinstance(node, ast.Attribute) else [])} & _CONSTANTS
+
+
 def test_memory_reads_no_constant_that_holds_a_zone() -> None:
-    named = {path: names for path, tree in trees(*_CONSTANTS) if (names := {
-        alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
-        for alias in node.names} & _CONSTANTS)}
+    assert _constants(ast.parse("from nora.domain import time_text\ntime_text.HER_ZONE"))
+    named = {path: names for path, tree in trees(*_CONSTANTS) if (names := _constants(tree))}
     assert "nora/app/operator_plan.py" in named
     assert not {path: names for path, names in named.items() if path.startswith("nora/memory/")}
