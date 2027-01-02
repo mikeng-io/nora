@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
-from typing import Literal
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from nora.agent.room import who_is_meant
 from nora.agent.toolkit.results import _record, _record_room
@@ -115,6 +118,18 @@ def _make_member_search(deps):
     return member_search
 
 
+_TIMES = frozenset({"observed_at", "last_confirmed_at", "start", "end"})
+
+
+def _in_zone(row: Mapping[str, Any], zone: ZoneInfo) -> dict[str, Any]:
+    """A row of the answer with its times in `zone`: they are stored in UTC."""
+    return {
+        name: datetime.fromisoformat(value).astimezone(zone).isoformat(timespec="seconds")
+        if name in _TIMES and value is not None
+        else [_in_zone(one, zone) for one in value] if name == "activities" else value
+        for name, value in row.items()}
+
+
 def _activity_tools(deps):
     async def run(tool, names, *, what=None, at=None, interval=None):
         def finish(result):
@@ -156,7 +171,7 @@ def _activity_tools(deps):
                     "status": "unavailable" if all(
                         r["visibility"] in ("unavailable", "not_linked") for r in rows
                     ) else "ok",
-                    "people": rows,
+                    "people": [_in_zone(row, deps.zone) for row in rows],
                     "note": "Live only. Hidden, unavailable and unlinked states are unknown. "
                             "Voice membership does not establish availability." + more,
                 })
@@ -173,6 +188,8 @@ def _activity_tools(deps):
                 open_.unit, people, now, deps.room.platform, deps.bound_conversation_id, start, end,
                 live=(await deps.room.scope()).live(), historical=deps.historical,
             )
+            if "timeline" in told:
+                told["timeline"] = [_in_zone(entry, deps.zone) for entry in told["timeline"]]
             return finish({**told, "note": f"{told.get('note', '')}{more}".strip()})
         except Exception:
             log.exception("Activity lookup failed")
