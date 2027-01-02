@@ -29,8 +29,8 @@ authored text, the scope of every row, and what may leave Nora.
 
 - Learned content renders below authored doctrine and never loosens law. A
   learned skill grants no tool, permit or egress ([skills](../agent/skills.md)).
-- **A lesson that contradicts law has no effect, and no code looks for one.** Law stands above
-  every lesson in what a pass reads and says so; a lesson is a [note card](write-engine.md#the-note-card) like any other, and is revised when it
+- **No code looks for a lesson that contradicts law.** Law stands above every lesson in what a pass
+  reads, and says that it holds first; a lesson is a [note card](write-engine.md#the-note-card) like any other, and is revised when it
   proves wrong.
 - A learned skill is carried out with tools, so an independent checker reading the applicable law
   refuses one that loosens it; the conflict is recorded as a tension with operator exposure.

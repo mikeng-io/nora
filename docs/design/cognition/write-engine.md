@@ -127,7 +127,7 @@ It has the contract of the read side, so whoever knows one knows the other:
 
 - **Each source with its own way of writing** had to know the registry, scope, edges and locks for itself. Each got some of it right, and
   what it left out was seen by nobody.
-- **A gate that judged the text**, for likeness, tone, length, secrets or its fit with a rule, was most of the code and nearly none of
+- **A gate that judged the text**, for likeness, tone, length, secrets or its fit with a rule, was much code and nearly none of
   the refusals. It mistook a harmless question for a leak because Nora had noted the same words.
 - **A graph database** walks edges faster and makes none that nobody made, and would be a second store to keep in step.
 
