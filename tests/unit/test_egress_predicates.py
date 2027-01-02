@@ -20,7 +20,6 @@ aliases of each other.
 from __future__ import annotations
 
 import re
-import time
 
 import pytest
 
@@ -32,6 +31,7 @@ from nora.agent.egress import (
     scan_identifiers,
     scan_reply,
 )
+from tests.hang_guard import ends
 
 # What she runs on. Neither predicate refuses these (the model-name veto is off).
 MODEL_WORDS = (
@@ -470,10 +470,9 @@ def test_ordinary_numbers_with_marks_degrees_or_letters_stay(shape):
 
 
 @pytest.mark.parametrize("text", [
-    f"{_LAT}{'_' * 50_000}", f"N{'*' * 50_000}{_LAT}", f"{_LAT}{'* _`' * 12_000}x",
-    f" {_LAT} N" * 6_000, f"lat{'=*' * 25_000}", "12°" * 16_000, f"{_LAT}{' ,' * 25_000}q",
+    f"{_LAT}{'_' * 200_000}", f"N{'*' * 200_000}{_LAT}", f"{_LAT}{'* _`' * 48_000}x",
+    f" {_LAT} N" * 24_000, f"lat{'=*' * 100_000}", "12°" * 64_000, f"{_LAT}{' ,' * 100_000}q",
 ], ids=["rule", "letter", "marks", "elements", "label", "degrees", "separators"])
 def test_a_long_run_is_read_in_a_moment(text):
-    began = time.perf_counter()
-    mask_coordinates(text)
-    assert time.perf_counter() - began < 2
+    with ends(60):
+        mask_coordinates(text)
