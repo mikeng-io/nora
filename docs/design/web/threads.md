@@ -59,7 +59,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
 | **what comes next** | the intentions that rest on it or serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
 | **who changed it** | the person who called the pass that wrote the anchor's current revision, where the revision cites that message; when is the revision's own time. Nobody is named otherwise, nor once the anchor has closed: a close records what closed it, not who asked. Where they asked is not told: a request made in a direct room is not among the rows it rests on |
-| **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
+| **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never anything a model wrote |
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
   listed under the id of its anchor's current revision; the id of an earlier

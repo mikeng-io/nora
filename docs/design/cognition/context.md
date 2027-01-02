@@ -36,7 +36,7 @@ bounds. Passes differ only in those.
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, each person present, and whatever else the pass is about, such as a place, a project or a game — in its [parts](claims.md); the block reports how the read went |
 | **relations** | [what is between](relations.md) the people who will hear her, those and what it is about, and Nora |
-| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were, how they ended and, in a reflection, what she sent for them and what came of it, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
+| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were, how they ended and, in a reflection, what she sent for them and what came of it, her newest [deeds](observation.md#deeds), and the situation claims about where the conversation stands |
 | **in_mind** | Nora's own desires, and the desires, predictions and open questions [near what came in](reflection.md#notice); in every pass that speaks or thinks |
 | **how_things_stand** | when she [looks around](reflection.md#looking-around): what is different with the people and matters here, against its own past |
 | **what_happened** | the events of the [story](story.md) in one order of time: the unit's in a wake; in a conversation one block, the floor's transcript with what happened around it between the messages, and the transcript alone when the rest is late or cannot be read |

@@ -7,7 +7,6 @@ owns:
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
   - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
-  - handoff note: "what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection; by itself it opens no engagement pass"
@@ -190,7 +189,6 @@ through the graph, and each kind of write has one writer:
 | what its reply promises | the pass, through commit |
 | on a proactive pass, the intention it delivered: revised, its trigger moved citing the evidence that moved it, or closed | the pass |
 | what it did and how that ended: its [deed](observation.md#deeds) | code, when the pass ends |
-| what it decided or left open and did not say: its handoff note | the pass, in the act that ends it |
 | its leftovers: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on | the reflection loop |
 
 - **Code carries the leftovers.** Ingest records every item of the pass —
@@ -200,21 +198,11 @@ through the graph, and each kind of write has one writer:
   form: a pass whose items hold anything besides the message it answered and its
   reply left something. Code folds that pass into a deed, and stimulate emits one
   stimulus to the unit carrying the deed and, through it, the items it cites.
-- **Nora says what code cannot see.** A choice she made and did not mention, or
-  a matter she means to return to, exists nowhere but in her. The call that ends
-  a pass carries an optional handoff note: a `message_send`, or a silent
-  proactive pass's commit that moves, closes or drops its intention. The note is
-  an item of the pass, so the pass always has a deed. It is shown to the next
-  pass in that room and to the reflection loop, and delivered to nobody. A pass
-  cut off before that call leaves none, and its deed says so.
-- **A handoff note is short-lived and carries its limits.** It is evidence of
-  what she decided and of nothing else, so text she read cannot become an
-  instruction by passing through it. It is marked with the strictest limit of
-  what the pass was shown, stays out of search and of every member's view, and
-  goes when what started the pass is forgotten: its message, or anything its
-  intention rests on. Once answered, what reflection wrote stands in its place.
+- **What is still open is an intention.** A pass writes no note to the next one:
+  a matter Nora means to return to is committed, with what it rests on, and what
+  happened is the messages, the acts and the deed.
 - **Nothing is dropped in silence.** A wake owes an **answer** to every deed it
-  claims that holds a note, a failure or unfinished work: the row it wrote or
+  claims that holds a failure or unfinished work: the row it wrote or
   revised for it, or a recorded dismissal with its reason. An answer names the
   deed's revision and stands once admitted, so a retry never asks for it again.
   Code checks that an answer exists, never that it is right. Deeds left

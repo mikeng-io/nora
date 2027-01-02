@@ -151,7 +151,7 @@ understanding.
 | measure | is | from | produced by |
 |---|---|---|---|
 | **verdict coverage** | the share of achieve intentions that close with a known verdict | intentions and verdicts | a read over the graph |
-| **follow-through** | the share of deeds holding a handoff note, a failure or unfinished work that a wake answered within a day | deeds and their answers | a read over the graph |
+| **follow-through** | the share of deeds holding a failure or unfinished work that a wake answered within a day | deeds and their answers | a read over the graph |
 | **loose share** | the share of intentions with untyped conditions | intentions | a read over the graph |
 | **declared dependence** | the share of decisions resting on a lesson, learned skill or track record | rests-on edges | a read over the graph |
 | **use** | the share of sampled decisions an independent judge finds were changed by what they rest on | sampled passes' inputs, decisions and acts | evaluation, by a judge |

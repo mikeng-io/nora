@@ -165,9 +165,10 @@ ends, so the next pass already has it.
   intention it served, the room and people concerned, what it made, and every
   item it folds. A reader opens a link for detail; a deed copies no query,
   argument, result, document text or private look.
-- **One pass and room, one deed.** A pass that only answered, with no handoff
-  note, leaves none, because the exchange holds it. A live pass always leaves one. One that failed, was cut off or stayed silent
-  when a reply was owed always leaves one, and never reads as chosen silence. A reflection pass leaves one only when it
+- **One pass and room, one deed.** A pass that only answered leaves none,
+  because the exchange holds it. A live pass always leaves one.
+  One that failed, was cut off or stayed silent when a reply was owed always
+  leaves one, and never reads as chosen silence. A reflection pass leaves one only when it
   worked outside the graph; its claims and intentions already carry the pass.
   Code never merges deeds: three attempts are three deeds, and telling them as
   one story is the reflection loop's.
@@ -185,16 +186,15 @@ ends, so the next pass already has it.
   direct room's deed stays in that room. A reflection pass that worked for the
   whole unit has no room, and neither has its deed: only reflection reads it.
 - **Its account is shown; the rest stays internal.** A deed is internal because
-  it is Nora's record of her own work for the next pass and reflection, and it links
-  items, such as a handoff note, that are delivered to nobody
+  it is Nora's record of her own work for the next pass and reflection
   ([what a pass leaves](loop.md#what-a-pass-leaves)). Its account, its sentence,
   outcome and time, is shown on a [thread](../web/threads.md#what-a-thread-is-made-of)
   to a signed-in person who may view the deed's room, where every limit it inherits
   passes, because code wrote it from forms and they are among that room's people
   ([boundaries](boundaries.md#scope)). A direct room's deed is shown to its
   holder alone, a deed with no room to nobody, and none to an
-  [MCP client](../api/clients.md#mcp). Its handoff note, the items it folds and
-  anything a model wrote are never shown.
+  [MCP client](../api/clients.md#mcp). The items it folds and anything a model
+  wrote are never shown.
 
 ## Stimuli
 

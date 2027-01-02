@@ -195,7 +195,6 @@
 | group room | a platform chat or channel Nora takes part in, found by its platform addresses |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | guard | Clearance asked again, record by record, on what a store found, before anybody is shown it |  | [design/system/read-path.md](design/system/read-path.md) |
-| handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | health place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down, needs somebody or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; listed as a shape without words, or queried with words |  | [design/api/contracts.md](design/api/contracts.md) |

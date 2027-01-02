@@ -65,10 +65,8 @@ A transcript read can name another room in the same group. Place reads
 resolve either a name or coordinates. Music controls play, read, update and cancel.
 
 `message_send` delivers text, media or a reaction; text may carry a
-[card](../web/cards.md). The send that ends a turn may carry a
-[handoff note](loop.md#what-a-pass-leaves), which is recorded and never sent. With no destination it
-uses the calling room and ends the turn once the send settles, unless further
-work was declared. When she finishes an answer someone is owed and does not send
+[card](../web/cards.md). With no destination it uses the calling room and ends
+the turn once the send settles, unless further work was declared. When she finishes an answer someone is owed and does not send
 it, code makes that call with exactly her words. The call is her act like any
 other, under the same guards and records, and its id says that code made it.
 Where the call cannot run or the platform refuses it, recovery delivers the
@@ -162,5 +160,4 @@ uncertain is unavailable, never proof that nothing was written.
 
 - Told, deduced, induced and abduced are different promises; a routine or
   frequency rests on an aggregate, and an abduced value leaves as a question.
-- Nora's own words ground only that she said them, and a deed or a handoff note
-  only what she did or decided.
+- Nora's own words ground only that she said them, and a deed only what she did.
