@@ -3,6 +3,7 @@ names a value by its name alone."""
 
 from __future__ import annotations
 
+import json
 import stat
 import tomllib
 from dataclasses import dataclass, field
@@ -26,7 +27,7 @@ from .docker import (
     health_url,
 )
 from .files import SETTINGS_FILES, EnvFile, Instance
-from .lifecycle import profiles_of, say
+from .lifecycle import NORA, profiles_of, say, settings_are_taken_up
 from .names import CONNECTS, PLATFORMS, PORTAL, HostError
 from .platforms import mismatches
 from .settings import Settings
@@ -171,6 +172,33 @@ def _signal(compose: Compose, env: EnvFile, report: Report) -> None:
                     f"several are linked, for {GIVEN['signal']} in .env")
 
 
+def _parts(compose: Compose, instance: Instance, env: EnvFile, report: Report) -> None:
+    """What she says herself of her model and of each platform, which her health's 200 leaves out.
+    """
+    if not env.get("NORA_OPERATOR_TOKEN"):
+        report.warn("what she says of her model is not known: .env has no NORA_OPERATOR_TOKEN")
+        return
+    told = compose.ask("exec", "-T", *NORA, "get", "health", "--json")
+    try:
+        parts = {part["id"]: part for part in json.loads(told.out)["payload"]["items"]}
+    except (ValueError, KeyError, TypeError):
+        report.warn(f"she does not say how her parts are: {told.why}")
+        return
+    for name, part in sorted(parts.items()):
+        if part["state"] in ("ok", "disabled"):
+            continue
+        if part["reason"] == "no_model":
+            report.warn("she has no model, so she answers nobody. Choose one in the web app, or "
+                        f"under [llm] in {instance.config}")
+        else:
+            why = f" ({part['reason']})" if part["reason"] else ""
+            report.warn(f"{name}: {part['state']}{why}")
+    for platform in PLATFORMS:
+        if platform in profiles_of(env) and platform != "signal" and (
+                f"platform.{platform}" not in parts):
+            report.warn(f"{platform} has no account yet, and hears nothing until it has")
+
+
 def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
     compose = Compose(host, instance)
     checked = compose.ask("config", "--quiet")
@@ -182,8 +210,15 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
     except HostError as exc:
         report.warn(str(exc))
         return
+    if settings_are_taken_up(instance) is False:
+        report.warn("a settings file is not as she last started with it. To take the change up: "
+                    f"nora up{instance.named}")
     if not runs:
-        report.fine(f"she does not run now; to start her: nora up{instance.named}")
+        if left := compose.ask("ps", "--all", "-q").out.split():
+            report.warn(f"she does not run, and {len(left)} container(s) of hers are there, so "
+                        f"her last start did not end well. Start her: nora up{instance.named}")
+        else:
+            report.fine(f"she does not run now; to start her: nora up{instance.named}")
         return
     _signal(compose, env, report)
     up = set(compose.ask("ps", "--services", "--status", "running").out.split())
@@ -191,7 +226,8 @@ def _live(instance: Instance, host: Host, env: EnvFile, report: Report) -> None:
         report.warn(f"not running, or starting again and again: {', '.join(away)}")
     status = host.status(health_url(env.values))
     if status == 200:
-        report.fine("she runs and is well")
+        report.fine("she runs, and her health answers")
+        _parts(compose, instance, env, report)
     else:
         report.warn("she runs and " + ("does not answer" if status is None
                                        else f"is not well: her health answers {status}"))

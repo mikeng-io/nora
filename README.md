@@ -137,10 +137,10 @@ Nora is an experimental personal project, developed in the open as a study of
 assistants that live with people over time. It is not a product. Interfaces and
 deployment requirements change between releases.
 
-- **The install path is published, but not proven yet.** Every release publishes
-  the images and the `nora` command that the steps below use. Nobody has walked
-  the whole path on a clean machine yet.
-  [What is still missing](docs/operations/install.md#what-is-still-missing) is
+- **The install path is published, and young.** Every release publishes the images
+  and the `nora` command that the steps below use. We walked it once from there, on a
+  Mac with the web app and a local model, and not yet on a clean Linux or with a chat
+  platform. [What is still missing](docs/operations/install.md#what-is-still-missing) is
   tracked in [one issue](https://github.com/mikeng-io/nora/issues/368).
 - **Telegram** runs from the public Compose file, and not yet on a host that
   takes its releases from Komodo.

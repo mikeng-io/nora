@@ -23,6 +23,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from nora.app import cli
 from nora.app.public_door_process import PublicDoorProcess
 from nora.domain.access_contract import (
+    ACCESS_ACTIONS,
     MANAGEMENT_ACTIONS,
     Action,
     Effect,
@@ -36,7 +37,7 @@ from nora.domain.managed import OutcomeStatus, unavailable
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema_managed import MANAGED_OPERATION, MANAGED_PERSON
+from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_OPERATION, MANAGED_PERSON
 from tests.integration.own_proofs_world import (
     ORIGIN,
     Answer,
@@ -158,6 +159,12 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
     top = next(one for one in reach["payload"]["items"] if one["kind"] == "instance")
     assert set(top["actions"]) == {
         action.value for action in MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}}  # a file holds those
+    # The group that the file has already is theirs to talk in, and to talk with her in private.
+    primary = (await world.managed.topology.registry()).primary_unit()
+    async with world.engine.connect() as conn:
+        given = set(await conn.scalars(sa.select(ACCESS_STATEMENT.c.action).where(
+            ACCESS_STATEMENT.c.resource_kind == "unit")))
+    assert primary is not None and given == {action.value for action in ACCESS_ACTIONS}
     [proof] = await ada.browser.proofs()
     assert (proof["kind"], proof["removable"], proof["reason"]) == ("passkey", False, "last_proof")
     # Their passkey is their way in from now on, and is fresh proof for what they manage.

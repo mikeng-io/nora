@@ -40,8 +40,21 @@ _EMPTY_IDENTITY = """\
 """
 _EMPTY_POLICY = """\
 # Who may talk to her, and where: https://github.com/mikeng-io/nora/blob/master/policy.example.toml
-# What is not allowed here she does not answer. With the web app it is decided there.
+# What is not allowed she does not answer. With the web app, who may do what is decided there; her
+# groups and rooms stand here, and `nora up` takes up what you change.
 default = "deny"
+
+# A group: some people and their rooms. What she learns in one is never told in another.
+[units.default]
+primary = true
+# name = "The family"  # what people see; without it, "Default"
+
+# A room of it, by the id its platform gives it:
+# [[conversations]]
+# platform = "telegram"
+# id = "-1001234567890"
+# unit = "default"
+# label = "Family"
 """
 _ENV_BEGINNING = """\
 # Made by `nora init`. It holds passwords: keep it to yourself, and never commit it.

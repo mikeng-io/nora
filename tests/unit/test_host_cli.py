@@ -21,6 +21,7 @@ from nora.app import cli, set_up_cli
 from nora.config import load
 from nora.config.settings import SETTINGS
 from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, ContractName, ServiceRegistration
+from nora.domain.resource_registry import unit_address
 from nora.host_cli import credentials, lifecycle, main, settings
 from nora.host_cli.docker import Compose, Ended, Host
 from nora.host_cli.files import EnvFile, Instance, compose_template
@@ -60,11 +61,12 @@ class FakeHost(Host):
     def __init__(self, *, programs=("docker",), engine="29.1.0", compose="2.40.0", volumes="none",
                  running=(), health=200, config_code=0, fails=(), key=False,
                  link=(0, "http://localhost:3401/set-up#generated", ""), restarting=False,
-                 interrupted=()) -> None:
+                 interrupted=(), parts=None) -> None:
         self.programs, self.engine, self.compose = programs, engine, compose
         self.volumes, self.running, self.health = volumes, set(running), health
         self.config_code, self.fails, self.key = config_code, fails, key
         self.link, self.restarting, self.interrupted = link, restarting, interrupted
+        self.parts = {"model": ("ok", None)} if parts is None else parts
         self.did: list[str] = []
         self.waited = 0.0
         self.env: dict[str, str] = {}
@@ -106,6 +108,8 @@ class FakeHost(Host):
         if "ps" in words:
             if "--services" in words:
                 return Ended(0, "\n".join(self.running))
+            if words[1:] == ["--all", "-q"]:
+                return Ended(0, "\n".join(self.running))
             there = self.restarting if words[1:3] == ["--status", "restarting"] else (
                 "nora" in self.running or self.restarting)
             return Ended(0, "id" if there else "")
@@ -124,6 +128,10 @@ class FakeHost(Host):
             into.write(b"-- everything she knows\n")
         elif words[:3] == ["exec", "-T", "signal-bridge"]:
             return Ended(0 if "signal-cli" in self.running else 7)
+        elif words[-3:] == ["get", "health", "--json"]:
+            return Ended(0, json.dumps({"outcome": "ok", "payload": {"items": [
+                {"id": name, "state": state, "reason": reason}
+                for name, (state, reason) in self.parts.items()]}}))
         elif words[0] == "exec":
             return Ended(*self.link)
         elif words[0] == "logs":
@@ -476,7 +484,50 @@ def test_doctor_finds_nothing_wrong_with_what_init_made(tmp_path, capsys):
     assert examined(instance, capsys)[0] == 0
     running = FakeHost(running={"db", "nora", *PORTAL_SERVICES})
     code, said = examined(instance, capsys, running)
-    assert code == 0 and "she runs and is well" in said
+    assert code == 0 and "she runs, and her health answers" in said
+
+
+@pytest.mark.parametrize(("parts", "says"), [
+    ({"model": ("unavailable", "no_model"), "platform.telegram": ("ok", None)},
+     "she has no model, so she answers nobody"),
+    ({"model": ("ok", None), "platform.telegram": ("unavailable", "signed_out")},
+     "platform.telegram: unavailable (signed_out)"),
+    ({"model": ("ok", None)}, "telegram has no account yet"),
+])
+def test_doctor_tells_what_her_healths_200_leaves_out(tmp_path, capsys, parts, says):
+    instance = made(tmp_path / "nora", "--platforms", "telegram", "--portal")
+    host = FakeHost(running={"db", "nora", "telegram-bridge", "bridge-projection",
+                             *PORTAL_SERVICES}, parts=parts)
+    code, said = examined(instance, capsys, host)
+    assert code == 1 and says in said
+
+
+def test_doctor_sees_a_start_that_stopped_halfway(tmp_path, capsys):
+    instance = made(tmp_path / "nora")
+    code, said = examined(instance, capsys, FakeHost(running={"db"}))
+    assert code == 1 and "her last start did not end well" in said
+
+
+def test_doctor_sees_a_change_that_she_has_not_taken_up(tmp_path, capsys):
+    instance, host = made(tmp_path / "nora"), FakeHost()
+    assert main(["up", "--dir", str(instance.folder)], host) == 0
+    assert examined(instance, capsys, host)[0] == 0
+    edit(instance.config, r'^text = "nora"$', 'text = "nori"')
+    code, said = examined(instance, capsys, host)
+    assert code == 1 and "a settings file is not as she last started" in said
+
+
+def test_a_new_instance_has_a_group_and_its_example_of_a_room_is_one(tmp_path):
+    """The web app can make no group while the file holds them, so without one the owner is stuck.
+    """
+    path = made(tmp_path / "nora", "--portal").folder / "policy.toml"
+    policy = load_policy(path)
+    assert policy.registry.primary_unit() == unit_address("default")
+    text = path.read_text()
+    at = text.index("# [[conversations]]")
+    path.write_text(text[:at] + re.sub(r"^# ", "", text[at:], flags=re.M))
+    policy = load_policy(path)
+    assert [(room.unit, room.label) for room in policy.registry.rooms()] == [("default", "Family")]
 
 
 @pytest.mark.parametrize(("file", "pattern", "to", "code", "says"), [
