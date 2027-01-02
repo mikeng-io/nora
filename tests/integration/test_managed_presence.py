@@ -23,6 +23,7 @@ from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
 from nora.testing.managed import FakeIdentityRegistry
+from tests.builders import HONG_KONG
 from tests.integration.managed_ory import ory as _ory
 
 ory = _ory
@@ -658,7 +659,7 @@ async def test_derived_place_route_rechecks_selected_current_identity(case, loca
 
     rollups = SqlRollupStore(case.engine)
     build_id = await rollups.create_build(code_version="generated-test", params_sha256="a" * 64)
-    mobility = SqlMobilityStore(case.engine).scoped(build_id)
+    mobility = SqlMobilityStore(case.engine, tz_name=HONG_KONG.key).scoped(build_id)
     place_id = await mobility.save_place(subject_id=PERSON, circle_id=CIRCLE, place_id=None,
         lat=22.3, lng=114.1, radius_m=50, kind="home", confidence=0.9,
         label="Generated Private Home", saved_place_id=None, first_seen_ts=NOW, last_seen_ts=NOW)

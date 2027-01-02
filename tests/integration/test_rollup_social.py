@@ -26,14 +26,15 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.rollups import SqlRollupStore, UnitRooms
 from nora.infra.sql.schema import MESSAGES, ROLLUP_DAYBOOK, SOCIAL_ITEM, SOCIAL_POLL
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from tests.builders import HONG_KONG
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 CFG = RollupConfig(
     tick_seconds=120, batch_limit=200, grace_seconds=60, stay_radius_m=120,
     stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=2, min_nights=1,
-    min_weekdays=1, label_freshness_days=45,
+    min_weekdays=1, label_freshness_days=45, tz_name=HONG_KONG.key,
 )
-UNITS = UnitConfig()
+UNITS = UnitConfig(tz_name=HONG_KONG.key)
 ROOM = ("signal", "group-1")
 UNIT = UnitRooms(
     unit="friends", rooms=(ROOM,), members=("a", "b", "c"),
@@ -100,7 +101,7 @@ async def _seed(engine) -> None:
 def _runner(engine, *, opted_out=frozenset()) -> RollupRunner:
     rollups = SqlRollupStore(engine)
     return RollupRunner(
-        mobility=SqlMobilityStore(engine), rollups=rollups, config=CFG,
+        mobility=SqlMobilityStore(engine, tz_name=HONG_KONG.key), rollups=rollups, config=CFG,
         unit_rollups=UnitRollups(
             store=rollups, config=UNITS, units=(UNIT,), people=PEOPLE,
             social=SqlSocialStreamStore(engine, opted_out=opted_out),

@@ -23,7 +23,7 @@ from nora.agent.whereis import Circle
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
-from tests.builders import room_lineage
+from tests.builders import HONG_KONG, room_lineage
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -900,7 +900,7 @@ async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, cle
 
     engine = create_sql_engine(clean_pg_url)
     try:
-        mobility = SqlMobilityStore(engine)
+        mobility = SqlMobilityStore(engine, tz_name=HONG_KONG.key)
         location_query = _location_query(
             persons, mobility, members=(MILES,), supplied_unit="generated"
         )

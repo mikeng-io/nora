@@ -17,13 +17,14 @@ import pytest
 from nora.analytics.rollup import MobilityRollup, RollupConfig
 from nora.domain.mobility import TaggedPlace
 from nora.testing.mobility import FakeMobilityStore, _SeededFix, _SeededPoll
+from tests.builders import HONG_KONG
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 
 CFG = RollupConfig(
     tick_seconds=120, batch_limit=50, grace_seconds=60, stay_radius_m=120,
     stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3, min_nights=3,
-    min_weekdays=3, label_freshness_days=45, corridor_min_samples=2,
+    min_weekdays=3, label_freshness_days=45, corridor_min_samples=2, tz_name=HONG_KONG.key,
 )
 
 _START = int(datetime(2026, 9, 14, 0, 0, tzinfo=_HKT).timestamp() * 1000)

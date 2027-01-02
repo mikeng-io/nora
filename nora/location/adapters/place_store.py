@@ -112,12 +112,12 @@ def _homes(places: Iterable[DerivedPlace]) -> list[tuple[str, str]]:
 class SqlPlaceStore:
     """Satisfies `nora.location.domain.saved_places.PlaceStore`."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, tz_name: str) -> None:
         self._engine, self._reads = engine, reading(engine)
         # Without a registration a read is the unit's own rows alone and asks nobody's access,
         # which could wait for a writer.
         self._presence = PresenceStore(engine)
-        self._mobility = SqlMobilityStore(engine)
+        self._mobility = SqlMobilityStore(engine, tz_name=tz_name)
 
     @asynccontextmanager
     async def _change(self) -> AsyncGenerator[AsyncConnection, None]:

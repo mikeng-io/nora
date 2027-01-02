@@ -351,7 +351,7 @@ async def test_a_page_of_a_person_with_two_ids_reads_no_more_than_the_page(engin
             sent.append((statement, parameters))
 
     sa.event.listen(engine.sync_engine, "before_cursor_execute", capture)
-    await SqlMobilityStore(engine).fixes_since(
+    await SqlMobilityStore(engine, tz_name=HONG_KONG.key).fixes_since(
         person_ids=["generated-former", "generated-person"], after=EventPosition(0, 0),
         through_ms=_T0, limit=50,
     )

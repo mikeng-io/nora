@@ -50,7 +50,7 @@ class UnitConfig:
     follow_names: tuple[str, ...] = FOLLOW_NAMES
     deviation_silence_days: int = 2
     health_max_poll_gap_seconds: float = 900.0
-    tz_name: str = "Asia/Hong_Kong"
+    tz_name: str = field(kw_only=True)
 
 
 @dataclass(frozen=True)

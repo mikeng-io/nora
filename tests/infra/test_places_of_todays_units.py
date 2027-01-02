@@ -23,6 +23,7 @@ from nora.location.app.place_ids import place_names
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.persons import Life360Membership
 from nora.policy import Conversation, Policy
+from tests.builders import HONG_KONG
 from tests.infra.rollup_fixtures import RollupFixture
 
 PERSON, STAYS = "generated-person", ("presence_stays", "presence_derived_places",
@@ -235,7 +236,7 @@ async def test_a_home_known_in_one_unit_is_named_in_none(engine, lives, joined):
     await alone.run(7)
 
     async def named(unit):
-        found = await place_names(SqlPlaceStore(engine))(
+        found = await place_names(SqlPlaceStore(engine, tz_name=HONG_KONG.key))(
             unit, {"generated-circle": [PERSON]}, ["Our Home", "Office"])
         return {name: place for name, (_, place) in found.items()}
 

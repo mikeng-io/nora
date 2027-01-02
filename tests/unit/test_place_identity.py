@@ -28,6 +28,7 @@ from nora.domain.mobility import (
 )
 from nora.domain.presence import haversine_distance_m
 from nora.testing.mobility import FakeMobilityStore
+from tests.builders import HONG_KONG
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
 _DAY = 86_400_000
@@ -42,7 +43,7 @@ OFFICE = (22.3756, 114.1973)
 CFG = RollupConfig(
     tick_seconds=120, batch_limit=400, grace_seconds=60, stay_radius_m=120,
     stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3, min_nights=3,
-    min_weekdays=3, label_freshness_days=45,
+    min_weekdays=3, label_freshness_days=45, tz_name=HONG_KONG.key,
 )
 
 

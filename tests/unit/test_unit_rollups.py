@@ -9,7 +9,18 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nora.domain.rollup import Citation, HealthRow, iso_week, lineage_json, resolve_by_overlap
+import pytest
+
+from nora.domain.rollup import (
+    Citation,
+    HealthRow,
+    days_touched,
+    iso_week,
+    iso_week_bounds,
+    lineage_json,
+    local_day_bounds,
+    resolve_by_overlap,
+)
 from nora.domain.rollup_response import (
     FollowCandidate,
     ResponseEvidence,
@@ -34,6 +45,7 @@ from nora.domain.rollup_unit import (
 )
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
+_BERLIN = "Europe/Berlin"
 _MIN = 60_000
 _H = 3_600_000
 
@@ -179,7 +191,7 @@ def test_a_daybook_splits_a_stay_across_local_midnight_and_counts_the_day():
     books = {
         b.local_date: b for b in daybooks(
             "u", ["a", "b"], stays=stays, found=[], outings_found=[],
-            messages=messages, reactions=reactions, as_of_ms=_t(20, 23),
+            messages=messages, reactions=reactions, as_of_ms=_t(20, 23), tz_name=_HKT.key,
         )
     }
     assert set(books) == {"2026-09-19", "2026-09-20"}
@@ -197,7 +209,7 @@ def test_a_daybook_splits_a_stay_across_local_midnight_and_counts_the_day():
 def test_a_day_away_from_home_with_nothing_posted_is_silent():
     books = daybooks(
         "u", ["a"], stays=[_stay("a", _t(19, 9), _t(19, 18), PUB)], found=[],
-        outings_found=[], messages=[], reactions=[], as_of_ms=_t(20, 1),
+        outings_found=[], messages=[], reactions=[], as_of_ms=_t(20, 1), tz_name=_HKT.key,
     )
     assert [b.silent for b in books] == [True]
 
@@ -206,6 +218,7 @@ def test_silent_runs_count_completed_days_only():
     book = daybooks(
         "u", ["a"], stays=[_stay("a", _t(15, 9), _t(15, 18), HOME_A, kind="home")],
         found=[], outings_found=[], messages=[], reactions=[], as_of_ms=_t(19, 12),
+        tz_name=_HKT.key,
     )
     # 15th at home; 16th, 17th, 18th hold nothing; the 19th is still running.
     assert silent_runs(book, person_id="a", days=2, through_date="2026-09-19") == [
@@ -219,7 +232,7 @@ def test_a_member_seen_only_through_their_posts_starts_no_silence_run():
     social = SocialInput(items=(SocialFact("a", _t(15, 12)),), observed_from={"a": _t(14, 0)})
     only_posts = daybooks(
         "u", ["a"], stays=[], found=[], outings_found=[], messages=[], reactions=[],
-        as_of_ms=_t(19, 12), social=social,
+        as_of_ms=_t(19, 12), tz_name=_HKT.key, social=social,
     )
     assert [b.items_posted for b in only_posts] == [1]
     assert silent_runs(only_posts, person_id="a", days=2, through_date="2026-09-19") == []
@@ -227,7 +240,7 @@ def test_a_member_seen_only_through_their_posts_starts_no_silence_run():
     at_home_then_posts = daybooks(
         "u", ["a"], stays=[_stay("a", _t(14, 9), _t(14, 18), HOME_A, kind="home")],
         found=[], outings_found=[], messages=[], reactions=[], as_of_ms=_t(19, 12),
-        social=social,
+        tz_name=_HKT.key, social=social,
     )
     # Measured from the 14th: posting is not speaking, so the 15th stays silent.
     assert silent_runs(
@@ -248,8 +261,8 @@ def test_a_tie_counts_each_direction_and_the_minutes_together():
     found = _colo([_stay("a", _t(21, 19), _t(21, 22), PUB),
                    _stay("b", _t(21, 19), _t(21, 22), PUB)])
     [tie] = ties("u", ["a", "b"], messages=messages, reactions=reactions, found=found,
-                 as_of_ms=_t(21, 23))
-    assert (tie.person_a, tie.person_b, tie.iso_week) == ("a", "b", iso_week(_t(21, 10)))
+                 as_of_ms=_t(21, 23), tz_name=_HKT.key)
+    assert (tie.person_a, tie.person_b, tie.iso_week) == ("a", "b", iso_week(_t(21, 10), _HKT.key))
     assert (tie.replies_ab, tie.replies_ba) == (1, 0)
     assert (tie.mentions_ab, tie.mentions_ba) == (0, 1)  # a self-mention is not a tie
     assert (tie.reactions_ab, tie.reactions_ba) == (0, 1)
@@ -261,10 +274,47 @@ def test_a_tie_splits_a_colocation_that_crosses_a_week_boundary():
     # Sunday 2026-09-20 22:00 to Monday 02:00 HKT: two ISO weeks.
     found = _colo([_stay("a", _t(20, 22), _t(21, 2), PUB),
                    _stay("b", _t(20, 22), _t(21, 2), PUB)], as_of=_t(21, 3))
-    rows = ties("u", ["a", "b"], messages=[], reactions=[], found=found, as_of_ms=_t(21, 3))
+    rows = ties("u", ["a", "b"], messages=[], reactions=[], found=found, as_of_ms=_t(21, 3),
+                tz_name=_HKT.key)
     assert sorted((t.iso_week, t.colocation_ms) for t in rows) == [
-        (iso_week(_t(20, 22)), 2 * _H), (iso_week(_t(21, 1)), 2 * _H),
+        (iso_week(_t(20, 22), _HKT.key), 2 * _H), (iso_week(_t(21, 1), _HKT.key), 2 * _H),
     ]
+
+
+# -- days whose clock changes ------------------------------------------------
+
+
+def _berlin(month: int, day: int, hour: int) -> int:
+    return int(datetime(2026, month, day, hour, tzinfo=ZoneInfo(_BERLIN)).timestamp() * 1000)
+
+
+@pytest.mark.parametrize(("month", "day", "hours"), [(3, 29, 23), (10, 25, 25)])
+def test_the_day_and_the_week_of_a_clock_change_are_as_long_as_they_were(month, day, hours):
+    start, end = _berlin(month, day, 0), _berlin(month, day + 1, 0)
+    today, before, after = (f"2026-{month:02d}-{d}" for d in (day, day - 1, day + 1))
+    assert end - start == hours * _H
+    assert local_day_bounds(today, _BERLIN) == (start, end)
+    assert days_touched(start, end - 1, _BERLIN) == [today]
+    assert days_touched(start - 1, end, _BERLIN) == [before, today, after]
+    # Both changes are on a Sunday, the last day of their week.
+    week = iso_week(start, _BERLIN)
+    assert iso_week(end - 1, _BERLIN) == week != iso_week(end, _BERLIN)
+    assert iso_week_bounds(week, _BERLIN) == (_berlin(month, day - 6, 0), end)
+
+
+@pytest.mark.parametrize(("month", "day", "hours"), [(3, 29, 23), (10, 25, 25)])
+def test_time_together_over_a_clock_change_is_counted_once_in_each_day_and_week(month, day, hours):
+    start, end = _berlin(month, day - 1, 22), _berlin(month, day + 1, 2)
+    stays = [_stay(p, start, end, PUB) for p in ("a", "b")]
+    found = _colo(stays, as_of=end)
+    books = daybooks(
+        "u", ["a"], stays=stays, found=found, outings_found=[], messages=[], reactions=[],
+        as_of_ms=end, tz_name=_BERLIN)
+    assert [(b.stay_ms, b.colocation_ms) for b in books] == [
+        (2 * _H, 2 * _H), (hours * _H, hours * _H), (2 * _H, 2 * _H)]
+    tied = ties("u", ["a", "b"], messages=[], reactions=[], found=found, as_of_ms=end,
+                tz_name=_BERLIN)
+    assert [t.colocation_ms for t in tied] == [(2 + hours) * _H, 2 * _H]
 
 
 # -- response --------------------------------------------------------------

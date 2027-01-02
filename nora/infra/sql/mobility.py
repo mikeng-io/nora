@@ -22,7 +22,6 @@ from nora.domain.mobility import (
     hour_of_week_bins,
 )
 from nora.domain.rollup import (
-    LOCAL_TZ,
     EventPosition,
     FixEvent,
     FoldState,
@@ -109,6 +108,7 @@ class SqlMobilityStore(MobilityWrites):
         self,
         engine: AsyncEngine,
         *,
+        tz_name: str,
         metrics: Any = None,
         build_id: int | None = None,
         registration: SqlItemRegistration | None = None,
@@ -116,9 +116,8 @@ class SqlMobilityStore(MobilityWrites):
         presence_gap_ms: int = 900_000,
         raise_stimuli: bool = True,
         derives: bool = False,
-        tz_name: str = LOCAL_TZ,
     ) -> None:
-        #: `[analytics] tz_name`: the zone a read counts local hours and days in.
+        #: The zone a read counts local hours and days in.
         self.tz_name = tz_name
         #: Whether it reads and writes what one unit, or none, holds of a person, and nothing else.
         self._derives = derives

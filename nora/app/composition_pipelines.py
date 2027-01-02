@@ -17,6 +17,7 @@ from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
 from nora.app.dispatch import Dispatcher
 from nora.app.wake_rooms import WakeRoomSlots
+from nora.domain.time_text import HER_ZONE
 from nora.engagement.pipeline import EngagementPipeline
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
@@ -136,7 +137,7 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
-        event_places=(location_area.wire.saved_place_names(engine)
+        event_places=(location_area.wire.saved_place_names(engine, tz_name=HER_ZONE.key)
                       if cfg.cognition.intention_events else None),
     )
 

@@ -143,7 +143,8 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
             ),
             collaborators=ToolCollaborators(
                 location=LocationDeps(
-                    mobility=SqlMobilityStore(engine) if name == "location_query" else None,
+                    mobility=(SqlMobilityStore(engine, tz_name=HONG_KONG.key)
+                              if name == "location_query" else None),
                     presence_circles=(circle,) if name == "location_query" else (),
                 ),
                 memory=MemoryDeps(
