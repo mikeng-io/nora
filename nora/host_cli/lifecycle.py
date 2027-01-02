@@ -17,6 +17,8 @@ from .names import PORTAL, PORTAL_PORT, HostError, checked_tag
 from .settings import MASTER_KEY, Settings
 
 _READY_SECONDS, _LOOK_SECONDS = 300, 3
+#: Nora's own command, in the container where she runs.
+NORA = ("nora", "/app/.venv/bin/python", "-m", "nora")
 #: What `nora setup` says where the first person is in already.
 SOMEBODY = "somebody looks after this Nora already"
 #: Tells the public half of the key that is in the volume, as `nora auth master-key` prints it.
@@ -96,13 +98,26 @@ def take_up(instance: Instance, host: Host, compose: Compose, *, made: bool) -> 
     env = instance.env()
     compose.clear_dropped(profiles_of(env))
     say("Starting Nora and what runs beside her …")
-    applied, now = instance.folder / ".applied", _digest(instance)
-    if made and (not applied.is_file() or applied.read_text(encoding="utf-8").strip() != now):
+    now = _digest(instance)
+    if made and not settings_are_taken_up(instance):
         compose.do("Taking up the changed settings", "up", "-d", "--force-recreate",
                    *compose.readers(profiles_of(env)))
     compose.do("Starting the services", "up", "-d")
-    write(applied, now + "\n", mode=0o600)
+    write(_applied(instance), now + "\n", mode=0o600)
     ready(host, env, instance, compose)
+
+
+def _applied(instance: Instance) -> Path:
+    return instance.folder / ".applied"
+
+
+def settings_are_taken_up(instance: Instance) -> bool | None:
+    """Whether the settings files are those that the containers were last started with; None where
+    no start got that far, or one of them cannot be read."""
+    try:
+        return _applied(instance).read_text(encoding="utf-8").strip() == _digest(instance)
+    except OSError:
+        return None
 
 
 def _digest(instance: Instance) -> str:
@@ -152,7 +167,7 @@ def _until(host: Host, url: str, enough: Callable[[int], bool], who: str, instan
 
 def _set_up_link(instance: Instance, compose: Compose, settings: Settings) -> None:
     """Print the link for the first person, while there is none."""
-    asked = compose.ask("exec", "-T", "nora", "/app/.venv/bin/python", "-m", "nora", "setup")
+    asked = compose.ask("exec", "-T", *NORA, "setup")
     if asked.code == 0 and (link := asked.out.strip()):
         say(f"\nOpen this once, to become the one who looks after her:\n\n  {link}\n\n"
             "Whoever opens it first does, so give it to nobody. It works for a short time; "

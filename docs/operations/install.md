@@ -19,8 +19,8 @@ Nora runs on a computer of your own from her published images, with Docker Compo
 the same containers: the `nora` command writes every file and runs Compose for you, or you use the Compose file
 by itself. PostgreSQL comes with her and holds all she knows.
 
-**This is not proven yet.** Every release publishes the images and the command, but [nobody has walked this page on a
-clean machine](#what-is-still-missing).
+**This is young.** We walked it once from what a release publishes, on a Mac with the web app and a local model: from the
+install to an answer, a restart, an upgrade and a restore. [Some of it nobody has walked yet](#what-is-still-missing).
 
 ## What you need
 
@@ -82,8 +82,14 @@ Any of them, or none. No platform needs another, and one without its account wai
 
 What each bot has to be allowed at its platform is in [Connect a platform](platforms.md).
 
-**Who may talk to her.** She answers only where it is allowed. With the web app you decide that there; without it, in
-`identity.toml` and `policy.toml`.
+**Who may talk to her.** She answers only where it is allowed.
+
+- **Groups and rooms are in `policy.toml`,** with the web app and without it. A group is some people and their rooms.
+  `nora init` makes the first, `default`, and shows there how a room is added to it; then run `nora up`. Setting
+  up by hand, write `[units.default]` with `primary = true`.
+- **With the web app, people and what each may do are decided there,** under People. Whoever opens the link of the first
+  start may talk with her in that group and in private from then on.
+- **Without it,** they stand in `identity.toml` and `policy.toml` too.
 
 ## The models
 
@@ -114,6 +120,9 @@ What each bot has to be allowed at its platform is in [Connect a platform](platf
   variables in a `compose.override.yaml` beside `compose.yaml`, under `services.nora.environment`.
 - **The second model** checks what she learns and has to be another than the one she reflects with. It is `model` under
   `[judge]`, or a choice in the web app. Until it answers, nothing that has to be checked is kept.
+
+- **How strong it has to be.** She works by calling tools with exact fields. On our own walk `qwen3:8b` under Ollama answered
+  in the web app and could not set a reminder. Take a stronger one where she is to keep promises.
 
 Without a model she runs and answers nobody.
 
@@ -188,13 +197,14 @@ release does not start on a database that a newer one has changed.** What belong
 
 ## What is still missing
 
-**A walk through it all** on a clean Linux and a clean macOS: from the install to an answer in an allowed room and
-silence in any other, a restart, an upgrade and a restore. Until somebody has done it, nobody knows that a stranger can
-follow this page from nothing to an answer ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
+**The rest of the walk:** a clean Linux and a clean macOS, a chat platform with an answer in an allowed room and silence in
+any other, and an upgrade from one release to a later one
+([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
 
-Two checks help meanwhile, and neither asks whether a model answers or a platform takes its token:
+Two checks help meanwhile:
 
-- `nora doctor` looks at Docker, the files and who may read them, the passwords, and how she is while she runs.
+- `nora doctor` looks at Docker, the files and who may read them, the passwords, a start that stopped halfway, and, while she
+  runs, whether she has a model and each platform its account.
 - `docker compose exec nora uv run --no-sync python -m nora config validate` checks the keys and values of `config.toml` alone.
 
 ## Other ways to run her

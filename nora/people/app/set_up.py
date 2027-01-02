@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import Any
 
 from nora.domain.access_contract import (
+    ACCESS_ACTIONS,
     Action,
     Effect,
     Identity,
@@ -143,11 +144,15 @@ class SetUp:
             return unavailable(outcome.detail), None
         kept, given = False, self._topology.management_actions
         try:
+            # A group that is there already gives them what making one would: to talk with her there
+            # and in private.
+            primary = (await self._topology.registry()).primary_unit()
             ended = await self._links.look_after(
                 secret, ceremony, operation=_looks_after(first.person_id, given), statements=[
-                    Statement(
-                        Identity(first.person_id), action, INSTANCE, Effect.ALLOW, authored())
-                    for action in sorted(given, key=lambda one: one.value)])
+                    Statement(Identity(first.person_id), action, place, Effect.ALLOW, authored())
+                    for place, actions in ((INSTANCE, given), (primary, ACCESS_ACTIONS))
+                    if place is not None
+                    for action in sorted(actions, key=lambda one: one.value)])
             if ended is not Ended.YOURS:
                 return _over(ended), None
             log.info("somebody looks after this Nora now, by the set-up link")

@@ -133,7 +133,8 @@ answer without a shell.
 
 1. **The install** makes the inside secrets and the master key, starts every process and prints the **set-up link**.
 2. **The first person** opens it, says what they are called and makes a passkey. That registers them and gives them
-   every management action on the instance, and nothing else yet.
+   every management action on the instance. Where the primary unit is there already, because the install or a file made
+   it, they also get what step 4 would give them in it. Otherwise nothing else yet.
 3. **A model.** They give the key of a provider in the [catalogue](settings.md#the-models-she-uses), it is tried, and they
    choose what she thinks with.
 4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). The same
