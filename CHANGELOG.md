@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.149](https://github.com/mikeng-io/nora/compare/v8.0.148...v8.0.149) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** give the reflection's search her zone ([df521d2](https://github.com/mikeng-io/nora/commit/df521d2d633b079ffcd8a51d9cdc756dcf0af01d))
+
 ## [8.0.148](https://github.com/mikeng-io/nora/compare/v8.0.147...v8.0.148) (2027-01-02)
 
 
