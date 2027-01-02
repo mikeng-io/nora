@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.142](https://github.com/mikeng-io/nora/compare/v8.0.141...v8.0.142) (2027-01-02)
+
+
+### Maintenance
+
+* **portal:** two tests no longer race the clock on a slow machine ([b260d28](https://github.com/mikeng-io/nora/commit/b260d28eb26df1c1466f5e68fdc9831ec1af513a))
+
 ## [8.0.141](https://github.com/mikeng-io/nora/compare/v8.0.140...v8.0.141) (2027-01-01)
 
 
