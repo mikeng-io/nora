@@ -150,7 +150,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("graph_deed", "text"): "deed summary text only, no media custody",
     ("graph_deed", "started_by"): "graph reference to the pass trigger",
     ("graph_deed", "intention_id"): "graph reference to the served intention",
-    ("graph_deed", "handoff_note_id"): "graph reference to the pass handoff note",
     ("graph_exchange", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",
     ("media_objects", "provenance"): (

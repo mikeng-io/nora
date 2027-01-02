@@ -17,7 +17,6 @@ def graph_deed_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("needs_answer", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("started_by", sa.Text()),
         sa.Column("intention_id", sa.Text()),
-        sa.Column("handoff_note_id", sa.Text()),
         sa.Column("items", pg.ARRAY(sa.Text()), nullable=False, server_default="{}"),
         sa.CheckConstraint("revision >= 1", name="ck_graph_deed_revision"),
         sa.CheckConstraint(

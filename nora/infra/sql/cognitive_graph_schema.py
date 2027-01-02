@@ -525,7 +525,7 @@ NORA_PASS_OUTPUT = sa.Table(
     sa.Column("content", pg.JSONB(none_as_null=True)),
     sa.CheckConstraint(
         "output_kind IN ('expression', 'silence', 'tool_call', 'failure',"
-        " 'handoff_note', 'deed_answer', 'lost_tool', 'started')",
+        " 'deed_answer', 'lost_tool', 'started')",
         name="ck_nora_pass_output_kind",
     ),
     sa.CheckConstraint(

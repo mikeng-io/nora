@@ -67,7 +67,6 @@ $$;
 $$;
 $$;
 $$;
-$$;
 $_$;
 $_$;
 $_$;
@@ -1309,7 +1308,6 @@ AND (NOT (OLD.status = 'unknown'
 AND (actor <> 'nora' OR unit_id IS NOT NULL OR unplaced));
 AND (i.ended_at IS NOT NULL OR i.last_sign_at < now() - no_sign_for)
 AND (p_unit IS NULL OR r.unit = p_unit OR r.unit = ''))
-AND (r.id IN (p_started, p_intention) OR r.id IN (
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND NOT (by_owner AND NEW.taken_up_by_id IS NULL)
@@ -1349,7 +1347,6 @@ AND coalesce((SELECT state FROM document_state WHERE document_id = d.id
 AND coalesce(h.image->>'graph_id', h.image->>'id') = p_graph
 AND coalesce(now_state IN ('superseded', 'retired'), false)))
 AND e.type IN ('rests_on', 'cites')
-AND e.type IN ('rests_on', 'cites') AND e.state = 'live')))
 AND entry->0 = '"message"'::jsonb
 AND entry.actor = 'nora' AND entry.unit_id IS NULL AND NOT entry.unplaced THEN
 AND h.image->>'graph_id' = ANY(p_targets)
@@ -1381,7 +1378,6 @@ AND superseded_at IS NULL;
 AND superseded_at IS NULL;
 AND table_name IS NULL) THEN
 AND text IS DISTINCT FROM candidate.text;
-AS $$
 AS $$
 AS $$
 AS $$
@@ -1950,7 +1946,7 @@ CONSTRAINT ck_nora_pass_output_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_nora_pass_output_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
 CONSTRAINT ck_nora_pass_output_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_nora_pass_output_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
-CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text, 'handoff_note'::text, 'deed_answer'::text, 'lost_tool'::text, 'started'::text])))
+CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text, 'deed_answer'::text, 'lost_tool'::text, 'started'::text])))
 CONSTRAINT ck_notified_device_due CHECK (((due_at IS NULL) OR (owed_line IS NOT NULL))),
 CONSTRAINT ck_notified_device_ids CHECK (((length(person_id) > 0) AND (length(session_id) > 0))),
 CONSTRAINT ck_notified_device_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
@@ -2297,7 +2293,6 @@ CREATE FUNCTION public.nora_graph_visibility_hold() RETURNS void
 CREATE FUNCTION public.nora_graph_visibility_lock(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_graph_word_keys(unit text, room text, words text[]) RETURNS bigint[]
 CREATE FUNCTION public.nora_graph_words(body text, singles boolean) RETURNS text[]
-CREATE FUNCTION public.nora_handoff_note_revoked(p_unit text, p_started text, p_intention text) RETURNS boolean
 CREATE FUNCTION public.nora_mark_aggregate_target(p_unit text, p_graph text, p_native_message bigint, p_at timestamp with time zone, p_restored boolean) RETURNS void
 CREATE FUNCTION public.nora_mark_message_rollups(p_unit text, p_item jsonb, p_at timestamp with time zone, p_restored boolean, p_family text) RETURNS void
 CREATE FUNCTION public.nora_mark_presence_rollups(p_unit text, p_subject text, p_start bigint, p_end bigint, p_at timestamp with time zone, p_restored boolean) RETURNS void
@@ -3509,7 +3504,6 @@ LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
-LANGUAGE sql STABLE
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
@@ -3643,7 +3637,6 @@ OR EXISTS (SELECT FROM edge e
 OR EXISTS (SELECT FROM forget_request
 OR EXISTS (SELECT FROM graph_restore_revocation r
 OR EXISTS (SELECT FROM jsonb_array_elements_text(p_items) item(id)
-OR EXISTS (SELECT FROM registry r
 OR NEW.parent_id IS NOT NULL AND NEW.parent_id IS DISTINCT FROM OLD.parent_id
 OR NEW.person_id IS NOT NULL AND NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.status IS NULL
@@ -3852,7 +3845,6 @@ SELECT count(*) FROM gone
 SELECT destination INTO dest FROM nora_act
 SELECT digest FROM messages m
 SELECT digest FROM row_history h
-SELECT e.dst_id FROM edge e
 SELECT f.unit,
 SELECT h.image INTO item FROM row_history h
 SELECT id FROM audit_log
@@ -3876,7 +3868,6 @@ SELECT jsonb_build_object(
 SELECT jsonb_path_query(o.lineage, CASE jsonb_typeof(o.lineage)
 SELECT jsonb_populate_record(NULL::graph_search, p_image || jsonb_build_object(
 SELECT m.unit,
-SELECT nora_deed_revoked(p_unit, p_started, p_intention, '[]'::jsonb)
 SELECT nora_graph_notice_image('claim', c.part, c.exposure, c.origin_room,
 SELECT nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 SELECT nora_graph_revoked(p_unit, p_started) OR nora_graph_revoked(p_unit, p_intention)
@@ -4129,7 +4120,6 @@ WHERE c.unit = p_unit AND c.replaces IS NOT NULL
 WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
 WHERE e->>0 = place ORDER BY 1
 WHERE e.type IN ('cites', 'draws_on', 'rests_on', 'serves', 'closed_by') AND nora_graph_notice_shown('edge', e.state, e.exposure, NULL)
-WHERE e.unit = p_unit AND e.src_id = p_intention
 WHERE e.unit = p_unit AND e.src_id = p_intention AND e.state = 'live'
 WHERE every.document_id = d.id AND every.sources IS NOT NULL
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets && family.ids
@@ -4164,7 +4154,6 @@ WHERE place.id = s.place_id AND place.unit = s.unit
 WHERE r.key_kind = 'media_objects' AND r.key_value = p_sha
 WHERE r.sha256 = p_sha AND (p_unit IS NULL OR r.unit = p_unit))
 WHERE r.unit = p_unit AND r.graph_id = p_id
-WHERE r.unit = p_unit AND r.state = 'tombstoned'
 WHERE r.unit IN (coalesce(p_unit, ''), '')
 WHERE s.source = p_source AND s.scope = p_scope
 WHERE s.source = p_source AND s.scope = p_scope
@@ -4914,7 +4903,6 @@ guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
-handoff_note_id text,
 head constant text := '{"contract":"graph","collections":["holdings","threads"],"scope":[';
 head_observation_id bigint,
 heard timestamp with time zone,
