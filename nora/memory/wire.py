@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import LiveRoom
 from nora.domain.live import LiveSet
 from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
@@ -217,9 +218,11 @@ def admission(
     metrics: Metrics | None = None,
     consent: SightingConsent | None = None,
     event_places: PlaceNames | None = None,
+    who_is_there: Callable[[str, str], Awaitable[LiveRoom]] | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
+        who_is_there=who_is_there,
     )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,

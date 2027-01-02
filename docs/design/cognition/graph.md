@@ -210,7 +210,7 @@ review is unavailable and writes nothing. It has no verdict of its own: its
 track record is its children's verdicts.
 
 **Conditions** are one of a closed set of forms, each evaluated by code to
-true, false or unknown; a person's response only once a pass has named it. The
+true, false or unknown; what somebody said only once a pass has named it. The
 form decides the witness and who writes the ending:
 
 | what it waits for | form | closing witness | written by |
@@ -219,7 +219,8 @@ form decides the witness and who writes the ending:
 | a person's response, such as accepting a suggestion | a named item of theirs | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute, once a pass names the item |
 | a state reached | predicate over an aggregate or current head, such as a poll having a winner or an [offer](../web/cards.md#offers) being answered by everyone asked | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |
-| nothing code can evaluate | untyped | none | study's verify, at its deadline |
+| that Nora says it when it comes up | her own delivery | her message that said it | observe's compute, once a pass names it |
+| nothing code can evaluate | untyped | a person's later message | observe's compute, once a pass names it; else study's verify, at its deadline |
 
 **An answer is named, never matched by its words.** Nobody can predict how a
 person will say yes. Only an achieve intention waits this way, and its condition
@@ -229,6 +230,7 @@ if that person wrote it, in that room, after the intention was opened, and it
 still stands. Whether it says yes is Nora's reading; that they said it is
 observed. A no is a drop citing the item. Nothing else ends the wait, so such an
 intention carries a deadline, and one nobody answers ends unknown: silence is no answer.
+What Nora said in passing and what is untyped are named the same way: a message sent after the intention was opened, that closes no other. Her own word shows only that she said it, so it never closes an untyped one.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.
@@ -246,12 +248,10 @@ the **window** of a typed achieve intention ends with neither its done-when nor
 its drop-when met, it is leaked — or unknown, if a source it depended on was
 unhealthy or it waited for a person's answer. Untyped and maintain intentions keep their own endings below.
 
-A condition in none of these forms is **untyped** and cannot close
-mechanically. An untyped achieve intention must carry a deadline; when it
-passes, the intention ends unknown, never leaked. An untyped maintain intention
+A condition in none of these forms is **untyped** and never closes by itself. An untyped achieve intention must carry a
+deadline; when it passes, the intention ends unknown, never leaked. An untyped maintain intention
 must carry a deadline in its drop-when; each review keeps or drops it
-explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too. Untyped conditions are counted
-as loose.
+explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too. Untyped conditions are counted as loose.
 
 An intention has at most one scheduled delivery at a time, and every delivery
 passes the unit-wide arbitration in [the loops](loop.md). An intention grants

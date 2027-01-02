@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.146](https://github.com/mikeng-io/nora/compare/v8.0.145...v8.0.146) (2027-01-02)
+
+
+### Bug Fixes
+
+* **memory:** a plan that was carried out can end as kept, and none is made that its room may not hear ([67f0fb1](https://github.com/mikeng-io/nora/commit/67f0fb14ca9471308de7a07293810b29ce27ae77))
+* **memory:** one message keeps one plan, and Nora's own word only what she meant to say ([dd3087b](https://github.com/mikeng-io/nora/commit/dd3087b5d6f91946e39ff9d88ebcf271273620d4))
+
+## [8.0.145](https://github.com/mikeng-io/nora/compare/v8.0.144...v8.0.145) (2027-01-02)
+
+
+### Bug Fixes
+
+* **location:** a night is one to five by the clock, also after it changed ([ec99091](https://github.com/mikeng-io/nora/commit/ec99091c174b862e1d938e7005f6b5d36079abfc))
+
 ## [8.0.144](https://github.com/mikeng-io/nora/compare/v8.0.143...v8.0.144) (2027-01-02)
 
 

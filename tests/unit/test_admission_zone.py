@@ -20,6 +20,6 @@ def test_what_is_written_is_read_by_the_zone_of_the_graphs_reads(monkeypatch) ->
     given = composition_pipelines.build_graph_admission(
         SimpleNamespace(admission=lambda *_, **given: given), None, cfg, None, None, None, None,
         SimpleNamespace(get=lambda **_: Doctrine((), "", "", "fixture", "", 0)), False, None, None,
-        None, skills=None)  # type: ignore[arg-type]
+        None, skills=None, who_is_there=None)  # type: ignore[arg-type]
     assert given["zone"] == HER_ZONE
     assert given["counted_by"].key == "America/New_York"

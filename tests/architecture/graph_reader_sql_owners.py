@@ -294,6 +294,8 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_message"),
+    ("nora.memory.adapters.condition_matcher", "_opened"),
     # Transaction inputs for an item match: whether retention removed its items, and the health
     # of their sources. Its items themselves are opened through the engine; no row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),

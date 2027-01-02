@@ -247,7 +247,7 @@ export const components = {
   Countdown: {
     props: z.strictObject({ label: text(80), date: day, time: clock.optional(), detail: text(120).optional() }),
     description:
-      "Time left until a dated event, counted on the reader's device in Hong Kong time (days, then hours); after the date it reads as passed. `date` is YYYY-MM-DD and `time` is HH:MM, 24 hours (default 00:00).",
+      "Time left until a dated event, counted on the reader's device (days, then hours); after the date it reads as passed. `date` is YYYY-MM-DD and `time` is HH:MM, 24 hours (default 00:00), both in your own time zone, wherever the reader is.",
   },
   Contact: {
     props: z.strictObject({
