@@ -78,10 +78,23 @@ def test_her_clock_is_in_her_zone_whatever_the_container_was_given(monkeypatch) 
 
 def test_what_starts_with_a_config_lives_where_it_says(example_config_path: Path) -> None:
     text = example_config_path.read_text()
-    assert text.count('\ntimezone = "UTC"') == 1
+    assert text.count("\n# timezone = ") == 1
     example_config_path.write_text(text.replace(
-        '\ntimezone = "UTC"', '\ntimezone = "America/New_York"'))
+        "\n# timezone = ", '\ntimezone = "America/New_York"  # '))
     cli._config(argparse.Namespace(config=str(example_config_path)))
     assert zone_name() == "America/New_York"
     cfg = load(example_config_path, require_secrets=False)
     assert cfg.analytics.tz_name == "America/New_York", "the location summaries follow it"
+
+
+@pytest.mark.parametrize(("given", "lives"), [
+    ("Europe/London", "Europe/London"), (None, "Asia/Hong_Kong"),
+    ("Nowhere/Else", "Asia/Hong_Kong"),
+])
+def test_without_the_setting_the_containers_zone_counts(
+        example_config_path: Path, monkeypatch, given: str | None, lives: str) -> None:
+    monkeypatch.delenv("TZ", raising=False)
+    if given:
+        monkeypatch.setenv("TZ", given)
+    cli._config(argparse.Namespace(config=str(example_config_path)))
+    assert zone_name() == lives

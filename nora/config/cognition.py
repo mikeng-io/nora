@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Literal
@@ -210,6 +211,14 @@ class ClaimReviserConfig(BaseModel):
     max_tokens: int = Field(default=20000, ge=1000)
 
 
+def _zone_of_the_process() -> str:
+    """What the container was given in `TZ`, for whoever sets that alone; else Hong Kong."""
+    from zoneinfo import available_timezones
+
+    name = os.environ.get("TZ", "").lstrip(":")
+    return name if name in available_timezones() else "Asia/Hong_Kong"
+
+
 class CognitionConfig(BaseModel):
     """Graph wake and review settings. Wake enablement follows the Dreamer."""
 
@@ -226,7 +235,7 @@ class CognitionConfig(BaseModel):
     wake: WakeConfig = Field(default_factory=WakeConfig)
     reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
-    timezone: str = "Asia/Hong_Kong"
+    timezone: str = Field(default_factory=_zone_of_the_process)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     intention_events: bool = False  # An intention may say when and where it takes place.
     # The pass timeout must expire before this deadline. An expired wake releases its

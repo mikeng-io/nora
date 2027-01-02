@@ -1207,12 +1207,13 @@ def test_no_sidecars_loads_and_fails_closed(toml_path):
 # ── [cognition] ───────────────────────────────────────────────────────────────
 
 
-def test_cognition_ships_with_20s_starting_values(toml_path):
+def test_cognition_ships_with_20s_starting_values(toml_path, monkeypatch):
     """`quiet_seconds` (settled) is 1800 by operator decision."""
+    monkeypatch.setenv("TZ", "Europe/Lisbon")
     c = load(toml_path).cognition
     assert (c.quiet_seconds, c.cue_quiet_seconds, c.batch_max, c.max_age_seconds,
             c.cooldown_seconds, c.max_concurrent_sessions) == (1800, 120, 80, 3600, 300, 2)
-    assert c.timezone == "UTC"
+    assert c.timezone == "Europe/Lisbon", "the zone the container was given"
 
 
 def test_cognition_config_bare_default_is_1800():
@@ -1249,8 +1250,9 @@ def test_the_retired_cognition_keys_refuse_to_load(toml_path):
 
 
 def test_an_unknown_zone_refuses_to_start(toml_path):
-    toml_path.write_text(_set_key(toml_path.read_text(), "timezone", '"Mars/Olympus"'))
-    with pytest.raises(ConfigError):
+    toml_path.write_text(_set_key(toml_path.read_text(), "# timezone", "").replace(
+        "# timezone = ", 'timezone = "Mars/Olympus"'))
+    with pytest.raises(ConfigError, match="unknown timezone"):
         load(toml_path)
 
 
